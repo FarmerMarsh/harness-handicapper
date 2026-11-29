@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=34';
+import { fmtTime } from './parse.js?v=35';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -277,6 +277,27 @@ export function horseMetrics(h, race, today, year) {
   m.avg_fin4 = f4.length ? mean(f4) : null;
   const bl = real.slice(0, 4).map((p) => (p.finish === 1 ? 0 : p.brk || p.dnf ? 15 : Math.min(15, p.beaten ?? (p.finish ? 2 * (p.finish - 1) : 15))));
   m.beaten4 = bl.length ? mean(bl) : null;
+  // v35 (Marshall): display-only "key numbers" for the new Full Race Grid — a plain last-5-real-starts
+  // window. Deliberately separate from the scoring engine's own windows above (avg_mark/close_q/open_q use
+  // a recency-filtered "clean last 4"; avg_fin3 uses last 3) so this never feeds W/comp/score — same
+  // display-only pattern as the v31 "Days off" column, just for a new set of numbers Marshall wants to see.
+  const real5 = real.slice(0, 5);
+  const fins5 = real5.map((p) => p.finish || p.field || 8);
+  m.avg_fin5 = fins5.length ? mean(fins5) : null;
+  // timing fields (mark/open/close) drop broken or DNF lines — a break only times a partial, garbage mile
+  // (same exclusion isClean() already applies to the scoring windows above); finish position above does NOT
+  // drop them, since a broken trip still produced a real, meaningful finish.
+  const timed5 = real5.filter((p) => !p.brk && !p.dnf);
+  const mk5 = timed5.filter((p) => p.horse_time).map((p) => adj(p, 'horse_time'));
+  m.avg_mark5 = mk5.length ? mean(mk5) : null;
+  const oq5 = timed5.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
+  m.avg_open5 = oq5.length ? mean(oq5) : null;
+  const cq5 = timed5.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));
+  m.avg_close5 = cq5.length ? mean(cq5) : null;
+  // v35: purse step up/down vs. the horse's own recent starts (from Marshall's original project notes)
+  const recentPurses = real.slice(0, 3).filter((p) => p.purse).map((p) => p.purse);
+  m.purse_recent = recentPurses.length ? mean(recentPurses) : null;
+  m.purse_step = race.purse != null && m.purse_recent != null ? race.purse - m.purse_recent : null;
   const lo = real.find((p) => p.odds != null);
   m.last_odds = lo ? lo.odds : null;
   m.last_fav = !!(lo && lo.fav);
@@ -683,62 +704,64 @@ function favoriteCall(race) {
   return { pgm: fav.pgm, label, fade: label === 'WEAK' || label === 'VULNERABLE', why };
 }
 
-// Longshots (Marshall, Nov 16): 3 exactas + 3 trifectas per race, straight 50¢-style tickets built on
-// information. Every horse on a ticket has to be "live" — never a bad horse just for variety — and each
-// ticket needs a price horse (5-1+ on the morning line) the numbers like at least as much as the line does.
-function longshotCall(race) {
-  const rk = race.ranked, s = race.sim, k = rk.length;
-  if (k < 4 || rk[0].ml_prob == null) return [];
-  const q = rk.map((h) => h.ml_prob);
-  const liveN = Math.max(4, Math.ceil(k * 0.6));
-  const live = (i) => i < liveN && rk[i].win_prob >= 0.05 && rk[i].value !== 'bad';
-  const price = (i) => live(i) && rk[i].mkt_dec != null && rk[i].mkt_dec >= 5 && (rk[i].value === 'good' || rk[i].mkt_dec >= 0.9 * rk[i].line_dec);
-  const edge = 1 + 0.25 * (1 - (race.blend || 0));   // the blend already pulls our chances toward the public's
-  const idx = rk.map((h, i) => i);
-  if (!idx.some(price)) return [];
-  const ex = (a, b) => { let t = 0; for (let c = 0; c < k; c++) if (c !== a && c !== b) t += s.tri(a, b, c); return t; };
-  const mEx = (a, b) => q[a] * (q[b] / (1 - q[a]));
-  const mTri = (a, b, c) => mEx(a, b) * (q[c] / (1 - q[a] - q[b]));
-  const inLegs = (legs, arr) => !!legs && legs.length === arr.length && legs.every((l, i) => l.includes(rk[arr[i]].pgm));
-  const out = [];
-  const pick = (cands, bet, base, mainLegs) => {
-    cands = cands.filter((c) => !inLegs(mainLegs, c.t)).sort((a, b) => b.sc - a.sc);
-    const chosen = [], shape = new Set(), topCount = {};
-    for (const pass of [0, 1]) for (const c of cands) {
-      if (chosen.length >= 3) break;
-      if (chosen.includes(c)) continue;
-      const sig = c.t.map((i) => (price(i) ? 'P' : 'x')).join('');           // where the price horses finish
-      const tc = topCount[c.t[0]] || 0;
-      if (pass === 0 && (shape.has(sig) || tc >= 1)) continue;                 // first pass: mix shapes and winners
-      if (pass === 1 && tc >= 2) continue;
-      shape.add(sig); topCount[c.t[0]] = tc + 1; chosen.push(c);
-    }
-    for (const c of chosen) {
-      const legs = c.t.map((i) => [rk[i].pgm]);
-      const pr = c.t.filter(price).map((i) => rk[i].pgm);
-      out.push({ bet, legs, text: legsText(legs), combos: 1, cost: base, base, hit: c.p, market: c.m, overlay: c.m ? c.p / c.m : null,
-        label: `price horse${pr.length > 1 ? 's' : ''} #${pr.join(', #')}`, kind: bet === 'ex' ? 'exacta' : 'straight', value: pr });
-    }
-  };
-  // exactas
-  const exC = [];
-  for (const a of idx) for (const b of idx) {
-    if (a === b || !live(a) || !live(b) || !(price(a) || price(b))) continue;
-    const p = ex(a, b), m = mEx(a, b);
-    if (p < 0.015 || 1 / m < 12 || p < edge * m) continue;   // our chance must beat the line's by 25%+
-    exC.push({ t: [a, b], p, m, sc: (p / m) * Math.sqrt(p) });
-  }
-  pick(exC, 'ex', wagerBase(race, 'EXACTA') ?? 1, race.exacta && race.exacta.legs);
-  // trifectas
-  const triC = [];
-  for (const a of idx) for (const b of idx) for (const c of idx) {
-    if (a === b || b === c || a === c || !live(a) || !live(b) || !live(c) || !(price(a) || price(b) || price(c))) continue;
-    const p = s.tri(a, b, c), m = mTri(a, b, c);
-    if (p < 0.004 || 1 / m < 30 || p < edge * m) continue;
-    triC.push({ t: [a, b, c], p, m, sc: (p / m) * Math.sqrt(p) });
-  }
-  pick(triC, 'tri', wagerBase(race, 'TRIFECTA') ?? 1.0, race.trifecta && race.trifecta.legs);
-  return out;
+// v35 (Marshall, Nov 29): Core Contenders grade/badges — the HarnessElite-style dashboard concept, built as a
+// thin re-presentation of fields the engine already trusts (h.score/h.comp/h.m), not a parallel model.
+// Grade cutline (A=rank1, B=ranks2-3, C=ranks4-6, none=rank7+) is checked against Marshall's 207-race Record
+// export (Nov 29): real ITM rate by predicted rank is 65.7% / 55.1% / 30.8% / 12.3% for those four bands, with
+// the sharpest break in the data landing right at the B/C line (rank 3 at 51.2% vs rank 4 at 38.2%) — so this
+// is validated, not guessed. "Power Rating" (score*10) is a within-race relative number only, not comparable
+// race-to-race (the export has no historical score magnitudes to calibrate an absolute scale against).
+function bandTier(vals, idx) {
+  // simple 4-tier rank banding (best/mid/neutral/worst) used ONLY to decide badge on/off thresholds below —
+  // NOT the same algorithm as the Full Race Grid's own color bands (see hvBand() in app.js), which reuses the
+  // site's real ahead-count/tie-aware highlights() algorithm for visual coloring. Badges are pass/fail pills,
+  // not colored cells, so this simpler rank cut is enough for them.
+  const sorted = vals.map((v, i) => ({ v, i })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
+  const rank = sorted.findIndex((x) => x.i === idx) + 1;
+  if (rank === 0) return null;
+  if (rank === 1) return 'best';
+  if (rank <= 3) return 'mid';
+  if (rank <= 6) return 'neutral';
+  return 'worst';
+}
+function coreContenders(race) {
+  const hs = race.ranked;
+  const top3Band = (b) => b === 'best' || b === 'mid';
+  const postVals = hs.map((h) => h.comp.post), drvVals = hs.map((h) => h.comp.driver), trnVals = hs.map((h) => h.comp.trainer);
+  const t3Vals = hs.map((h) => (h.m.life_starts >= 5 ? h.m.life_top3 : null));
+  const trendVals = hs.map((h) => h.comp.trend), earlyVals = hs.map((h) => h.comp.early);
+  hs.forEach((h, i) => {
+    const sep = i === 0 && hs[1] ? h.win_prob / hs[1].win_prob : null;
+    const paceBonus = (h.m.adj || []).some(([k]) => ['lone_speed', 'speed_duel', 'closer_setup'].includes(k));
+    const toughBonus = (h.m.tough || []).length > 0;
+    const postBand = bandTier(postVals, i), drvBand = bandTier(drvVals, i), trnBand = bandTier(trnVals, i);
+    const t3Band = bandTier(t3Vals, i), trendBand = bandTier(trendVals, i), earlyBand = bandTier(earlyVals, i);
+    const badges = {
+      top3: h.rank <= 3,
+      dominant: i === 0 && sep != null && sep >= 1.35,
+      fa: top3Band(trendBand),
+      sit: paceBonus || toughBonus || top3Band(earlyBand),
+      value: h.value === 'good',
+      post: top3Band(postBand),
+      driver: top3Band(drvBand) || top3Band(trnBand),
+      itm: top3Band(t3Band),
+    };
+    h.grade = h.rank === 1 ? 'A' : h.rank <= 3 ? 'B' : h.rank <= 6 ? 'C' : null;
+    h.power = Math.round(h.score * 10);
+    h.badges = badges;
+    // profile tag: first rule that matches, in priority order
+    const isFav = race.fav && race.fav.pgm === h.pgm;
+    h.tag = isFav && h.grade !== 'A' ? 'Favorite, Not Our Top Pick'
+      : badges.dominant ? 'Dominant Favorite'
+      : h.rank === 1 ? 'Leading Chance'
+      : badges.value ? 'Live Value'
+      : badges.fa ? 'On The Improve'
+      : badges.itm ? 'Carries Form'
+      : badges.sit ? 'Good Trip Shape'
+      : h.grade === 'B' ? 'Solid Contender'
+      : h.grade === 'C' ? 'Depth Play'
+      : null;
+  });
 }
 
 // Multi-race wagers listed in the program header, e.g. "50 CENT PICK 4 (1-2-3-4)".
@@ -1019,7 +1042,13 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.superfecta = superfectaCall(race);
   race.value = valueCall(race);
   race.fav = favoriteCall(race);
-  race.longshots = longshotCall(race);
+  // v35 (Marshall, Nov 29): longshot straight tickets removed site-wide — replaced by Core Contenders
+  // grade/badges below plus the plain-English "Picks to consider" list in app.js. race.longshots is kept as
+  // an always-empty array (rather than deleted) so any code still reading r.longshots.length/.map() — the
+  // Record page's historical grading of snapshots saved before this change included — degrades to "nothing
+  // here" instead of throwing.
+  race.longshots = [];
+  coreContenders(race);
   for (const h of hs) [h.pros, h.cons] = prosCons(h, hs, race, year);
   return race;
 }
