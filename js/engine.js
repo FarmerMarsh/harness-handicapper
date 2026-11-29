@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=33';
+import { fmtTime } from './parse.js?v=34';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -648,6 +648,41 @@ function valueCall(race) {
   return { good: good.map((h) => h.pgm), bad: bad.map((h) => h.pgm) };
 }
 
+// v34 (Marshall): "is the favorite actually good" — he saw a competitor site flag this and wanted it here too.
+// Answers one question: does OUR line back up the market's own favorite (shortest morning-line/live odds), or
+// does it think the public is overbetting him? Reuses machinery that already exists rather than inventing new
+// scoring: valueCall()'s bad-value flag is the strongest signal (our own line already prices him too short), and
+// the 1.35×-clear / 25%-to-key bar is the same one trifectaCall() uses to decide KEY vs BOX, so "STRONG" here
+// lines up with races we'd already key on top.
+//   STRONG      — the favorite is also our top pick, clear of the next-best horse (1.35×+, same as a KEY trifecta)
+//   AVERAGE     — the favorite is our top pick too, but without real separation — a contestable chalk
+//   WEAK        — the favorite isn't even our top pick, though we stop short of calling him bad value outright
+//   VULNERABLE  — the favorite is one of our flagged bad-value horses (our line already thinks he's overbet)
+function favoriteCall(race) {
+  const rk = race.ranked;
+  const withOdds = rk.filter((h) => h.mkt_dec != null);
+  if (!withOdds.length) return { pgm: null, label: null, fade: false, why: 'no morning line or live odds to compare against' };
+  const fav = withOdds.reduce((a, b) => (b.mkt_dec < a.mkt_dec ? b : a));
+  const isTop = fav.rank === 1;
+  const second = rk[1];
+  const sep = isTop && second && second.win_prob > 0 ? fav.win_prob / second.win_prob : null;
+  let label, why;
+  if (fav.value === 'bad') {
+    label = 'VULNERABLE';
+    why = `#${fav.pgm} is one of our bad-value horses — our own line has him around ${fav.line}, well above his ${toLine(fav.mkt_dec).text} morning line.`;
+  } else if (isTop && fav.win_prob > KEY_AT && sep != null && sep >= 1.35) {
+    label = 'STRONG';
+    why = `#${fav.pgm} is also our top pick, clear of the field (${Math.round(fav.win_prob * 100)}% vs ${Math.round(second.win_prob * 100)}% for #${second.pgm}).`;
+  } else if (isTop) {
+    label = 'AVERAGE';
+    why = `#${fav.pgm} is our top pick too, but without much separation from #${second ? second.pgm : '?'} — a contestable favorite.`;
+  } else {
+    label = 'WEAK';
+    why = `#${fav.pgm} isn't our top pick — #${rk[0].pgm} rates higher on our numbers.`;
+  }
+  return { pgm: fav.pgm, label, fade: label === 'WEAK' || label === 'VULNERABLE', why };
+}
+
 // Longshots (Marshall, Nov 16): 3 exactas + 3 trifectas per race, straight 50¢-style tickets built on
 // information. Every horse on a ticket has to be "live" — never a bad horse just for variety — and each
 // ticket needs a price horse (5-1+ on the morning line) the numbers like at least as much as the line does.
@@ -983,6 +1018,7 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.exacta = exactaCall(race);
   race.superfecta = superfectaCall(race);
   race.value = valueCall(race);
+  race.fav = favoriteCall(race);
   race.longshots = longshotCall(race);
   for (const h of hs) [h.pros, h.cons] = prosCons(h, hs, race, year);
   return race;

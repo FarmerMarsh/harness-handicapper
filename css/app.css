@@ -387,6 +387,9 @@ table.ht .s.gv, table.ht .s.bv { font-weight: 700; }
 .valuebox li.g { color: var(--green-ink); } .valuebox li.r { color: var(--red-ink); }
 .valuebox li.g b { color: var(--green); } .valuebox li.r b { color: var(--red); }
 .valuebox { background: var(--box-green-l, #f3f6f4); border-left-color: #8cc5a3; }
+.favflag { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(0,0,0,.08); }
+.favflag .hv { font-size: 12.5px; padding: 2px 7px; border-radius: 5px; }
+.favflag .det { display: inline; margin-left: 6px; }
 .longbox { background: var(--box-purple-l, #f6f3fb); border-left-color: #9d86c9; }
 .longbox li b { font-size: 14px; }
 .exsup { margin-top: 5px; padding-top: 5px; border-top: 1px dashed rgba(20, 33, 61, .18); font-size: 12px; color: var(--ink); }

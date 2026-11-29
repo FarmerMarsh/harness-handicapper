@@ -1,12 +1,12 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=33';
+import { parseProgram, fmtTime } from './parse.js?v=34';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-} from './engine.js?v=33';
-import { learnAll, learnedMult } from './learn.js?v=33';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=33';
+} from './engine.js?v=34';
+import { learnAll, learnedMult } from './learn.js?v=34';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=34';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -451,7 +451,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=33', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=34', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1293,13 +1293,21 @@ function triTile(r) {
     <div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>
     ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})</span> ${chk('superfecta')}</div>` : ''}</div>`;
 }
+// v34 (Marshall): is the favorite actually good? best/mid/worst reuse the same green/yellow/red the stat
+// columns already use, so STRONG/AVERAGE read as "trust the chalk" and WEAK/VULNERABLE both read as "fade it."
+const FAV_HV = { STRONG: 'best', AVERAGE: 'mid', WEAK: 'worst', VULNERABLE: 'worst' };
+function favTile(r) {
+  const f = r.fav;
+  if (!f || !f.label) return '';
+  return `<div class="favflag">${hv(FAV_HV[f.label], `FAVORITE: ${f.label}`)} <span class="det">${esc(f.why)}</span></div>`;
+}
 function valueTile(r) {
   const line = (p, good) => {
     const h = horseOf(r, p);
     return `<li class="${good ? 'g' : 'r'}"><b>#${h.pgm} ${esc(tc(h.name))}</b> ${r.live && h.live_dec != null ? 'live' : 'ML'} <b>${esc(r.live && h.live_dec != null ? oddsStr(h.live_dec) : h.ml.replace('/', '-'))}</b> · our line <b>${esc(h.line)}</b> <span class="faint">· ranked ${ord(h.rank)}</span></li>`;
   };
   const g = r.value.good, b = r.value.bad;
-  return `<div class="bet valuebox"><div class="lbl">VALUE vs ${r.live ? 'LIVE ODDS' : 'MORNING LINE'}</div>
+  return `<div class="bet valuebox">${favTile(r)}<div class="lbl">VALUE vs ${r.live ? 'LIVE ODDS' : 'MORNING LINE'}</div>
     ${g.length || b.length ? `<ul>${g.map((p) => line(p, true)).join('')}${b.map((p) => line(p, false)).join('')}</ul>
       <div class="det"><span class="gv">Good</span> = morning line much longer than our line · <span class="bv">Bad</span> = morning line much shorter than our line</div>`
     : '<div class="det">No big gaps between the numbers and the morning line in this race.</div>'}</div>`;
