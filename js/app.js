@@ -1,12 +1,12 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=35';
+import { parseProgram, fmtTime } from './parse.js?v=36';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-} from './engine.js?v=35';
-import { learnAll, learnedMult } from './learn.js?v=35';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=35';
+} from './engine.js?v=36';
+import { learnAll, learnedMult } from './learn.js?v=36';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=36';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -451,7 +451,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=35', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=36', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1153,6 +1153,35 @@ function whyHtml(r) {
   return `<b>Why #${h.pgm} ${esc(tc(h.name))}:</b> ${esc(pros)}. <b>Risk:</b> ${esc(risk)}. <b>Edge over #${h2.pgm}:</b> ${edge} (${gap.toFixed(1)} pts) — ${esc(reasonOver(h, h2))}.${over3} <b>Pace:</b> ${esc(pace)}.${moved}`;
 }
 
+// v36 (Marshall): "a bit of expansion" on why/trip — walks the full projected top 5, not just the winner's
+// case over #2/#3. Reuses reasonOver() for each horse's separation from the one directly below it (same
+// mechanism whyHtml already uses for #1), and tags a horse with its trip role when it matches one of the
+// four named roles tripHtml already projects, so the two sections read as one picture instead of repeating it.
+function shakeOutHtml(r) {
+  const top5 = r.ranked.slice(0, 5);
+  if (top5.length < 2) return '';
+  const labels = ['WIN', '2ND', '3RD', '4TH', '5TH'];
+  const t = r.trip;
+  const tripRole = (pgm) => {
+    if (!t || pgm == null) return '';
+    if (t.leader === pgm) return 'projected to leave and get the front';
+    if (t.pocket === pgm) return 'figures to sit the pocket and save ground';
+    if (t.firstOver === pgm) return 'likely first-over — has to find the leader first';
+    if (t.cover === pgm) return 'best closing kick in the race, needs a fair trip in';
+    return '';
+  };
+  const rows = top5.map((h, i) => {
+    const next = top5[i + 1];
+    const topPro = h.pros && h.pros[0] ? h.pros[0][0] : 'rates here on the overall read of the field';
+    const role = tripRole(h.pgm);
+    const over = next ? ` Over #${next.pgm} ${esc(tc(next.name))}: ${esc(reasonOver(h, next))}.` : '';
+    const valueNote = h.value === 'good' ? ' A value price against our line.' : h.value === 'bad' ? ' Odds shorter than our numbers like for this spot.' : '';
+    return `<div class="shake-row"><div class="shake-id"><span class="shake-lbl">${labels[i]}</span><span class="shake-who"><b>#${h.pgm}</b> ${esc(tc(h.name))}</span><span class="shake-pct">${Math.round(h.win_prob * 100)}%</span></div>
+      <div class="shake-txt">${esc(topPro)}.${role ? ` ${esc(role)}.` : ''}${over}${valueNote}</div></div>`;
+  }).join('');
+  return `<div class="sec-label">How We See It Playing Out</div><div class="shakeout">${rows}</div>`;
+}
+
 const pcList = (items, cls) => `<ul class="${cls}">${items.length ? items.map(([t, imp, cat]) => `<li class="${imp >= 3 ? 'b' : imp === 2 ? 'm' : ''}">${cat ? `<span class="cat">${esc(cat)}</span>` : ''}${esc(t)}</li>`).join('') : '<li class="faint none">—</li>'}</ul>`;
 
 function statCells(h, hl) {
@@ -1161,14 +1190,12 @@ function statCells(h, hl) {
   const lp = m.late_pairs.length ? `last ${m.late_pairs[0][0]}→${m.late_pairs[0][1]}` : '';
   const yy = `'${String(S.year).slice(2)}`;
   const wt = (w, t3, kw, kt) => (w == null ? '—' : `${hv(c(kw), pct0(w))}/${hv(c(kt), pct0(t3))}`);
+  // v36 (Marshall): Life mark/Yr mark/Open¼/Close¼/Avg fin L3 were trimmed from this table — the Full Race
+  // Grid now owns that ground (same topic, its own last-5-real-starts window). Avg mark*, ¾→Fin, Days off,
+  // Life/Yr W-T3% and Class stay here since the grid doesn't show them (or shows a different window).
   return [
-    ['Life mark', m.life_mark ? hv(c('life'), fmtTime(m.life_mark)) : '—', trk(m.life_mark_trk)],
-    [`${yy} mark`, m.yr_mark ? hv(c('yr'), fmtTime(m.yr_mark)) : '—', trk(m.yr_mark_trk)],
     ['Avg mark*', m.avg_mark ? hv(c('avg'), fmtTime(m.avg_mark)) : '—', `${m.clean_n} clean`],
-    ['Open ¼*', m.open_q ? hv(c('open'), m.open_q.toFixed(1)) : '—', m.open_pos ? `avg pos ${m.open_pos.toFixed(1)}` : ''],
-    ['Close ¼*', m.close_q ? hv(c('close'), m.close_q.toFixed(1)) : '—', m.close_best ? `best ${m.close_best.toFixed(1)}` : ''],
     ['¾→Fin', m.late_gain == null ? '—' : hv(c('late'), lateTxt), lp],
-    ['Avg fin L3', m.avg_fin3 ? hv(c('fin'), m.avg_fin3.toFixed(1)) : '—', m.fins3.join('-')],
     ['Days off', m.days_real != null ? hv(c('fresh'), `${m.days_real}d`) : '—', 'ideal 7–21d'],
     ['Life W/T3', wt(m.life_win, m.life_top3, 'lw', 'lt'), `${m.life_starts} starts`],
     [`${yy} W/T3`, wt(m.yr_win, m.yr_top3, 'yw', 'yt'), `${m.yr_starts} starts`],
@@ -1226,7 +1253,7 @@ function horseCard(h, r, scr, hl) {
 function horseTable(r, sorted, scrSet, forPrint = false) {
   const hl = highlights(r);
   const yy = String(S.year).slice(2);
-  const head = ['Scr', '#', 'Horse / Driver · Trainer', 'ML', 'Proj', 'Life mark', `'${yy} mark`, 'Avg mark*', 'Open ¼*', 'Close ¼*', '¾→Fin', 'Avg fin L3', 'Days off', 'Life W/T3', `'${yy} W/T3`, 'Pros', 'Cons'];
+  const head = ['Scr', '#', 'Horse / Driver · Trainer', 'ML', 'Proj', 'Avg mark*', '¾→Fin', 'Days off', 'Life W/T3', `'${yy} W/T3`, 'Class', 'Pros', 'Cons'];
   const rows = sorted.map((h) => {
     const scr = scrSet.has(h.pgm);
     const cls = scr ? 'scr' : h.rank === 1 ? 'r1' : h.rank <= 3 ? 'r23' : '';
@@ -1239,7 +1266,7 @@ function horseTable(r, sorted, scrSet, forPrint = false) {
       <td class="l"><span class="h-name"><b>${esc(tc(h.name))}</b></span><span class="s">${esc(tc(h.driver))} · ${esc(tc(h.trainer))}${h.trn_w != null ? ` (${hv(hlClass(hl, 'trn', h.pgm), `${h.trn_w}%`)})` : ''}</span><span class="s faint">${esc(extraLine(h))}</span>${scr ? '' : `<span class="s">${tmLine(h, hl)}</span>${connLine(h, 's')}`}</td>
       <td>${esc(h.ml)}${vt}</td>
       <td>${scr ? 'SCR' : `<b>${h.rank}</b><span class="s">${Math.round(h.win_prob * 100)}%</span>`}</td>
-      ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<td>${c(i)}</td>`).join('')}
+      ${[0, 1, 2, 3, 4, 5].map((i) => `<td>${c(i)}</td>`).join('')}
       <td class="pcol">${!scr && h.pros ? pcList(h.pros, 'pro') : ''}</td><td class="pcol">${!scr && h.cons ? pcList(h.cons, 'con') : ''}</td>
     </tr>`;
   }).join('');
@@ -1494,7 +1521,7 @@ function parseOdds(t) {
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
+  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -2125,7 +2152,7 @@ function buildPrint() {
     const scrSet = new Set(S.st.scratches[r.number] || []);
     const sorted = [...r.horses].sort((a, b) => a.pgm - b.pgm);
     const res = S.st.results[r.number] || [];
-    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}<div class="why">${whyHtml(r)}</div>
+    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
       ${horseTable(r, sorted, scrSet, true)}
       <div class="pnotes"><span class="ord">OFFICIAL ORDER ${['1st', '2nd', '3rd', '4th'].map((l, i) => `${l}<span>${res[i] || ''}</span>`).join('')}</span>NOTES — RACE ${r.number} <span class="faint">· green = best in race, red = worst</span><br>${esc(S.st.notes[r.number] || '')}</div></section>`;
   }).join('');

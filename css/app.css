@@ -245,7 +245,7 @@ table.ht .pro li { color: var(--green-ink); } table.ht .con li { color: var(--re
   .h-stats { grid-template-columns: repeat(4, 1fr); }
 }
 @media (min-width: 1100px) { .horses.hview-cards.auto { display: none; } }
-table.ht { min-width: 1080px; }
+table.ht { min-width: 860px; } /* v36: trimmed from 11 to 6 stat columns, narrower minimum to match */
 .hview-cards.force { display: flex !important; }
 .hview-table.force { display: block !important; }
 .hview-cards.hide, .hview-table.hide { display: none !important; }
@@ -528,6 +528,19 @@ table.tracks select { max-width: 220px; }
 .tp .hint { font-size: 11.5px; color: #6b7280; }
 .print-root .trip { box-shadow: none; padding: 4px 8px; margin-top: 5px; font-size: 7.8pt; }
 .print-root .trip .who { font-size: 8pt; } .print-root .trip .hint { display: none; } .print-root .trip-h .shape { font-size: 7.8pt; }
+
+/* v36: "How We See It Playing Out" — the top-5 running-order narrative, right under Why/Trip */
+.shakeout { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 2px 12px; }
+.shake-row { padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.shake-row:last-child { border-bottom: none; }
+.shake-id { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.shake-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; color: var(--muted); min-width: 32px; }
+.shake-who { font-size: 13.5px; }
+.shake-pct { font-size: 12px; color: var(--muted); margin-left: auto; }
+.shake-txt { font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
+.print-root .shakeout { box-shadow: none; padding: 1px 8px; font-size: 7.8pt; }
+.print-root .shake-row { padding: 3px 0; }
+.print-root .shake-who { font-size: 8pt; } .print-root .shake-txt { font-size: 7.4pt; }
 /* v17: live odds — tucked away on purpose */
 details.live { margin-top: 12px; font-size: 13px; color: #4b5563; }
 details.live summary { cursor: pointer; width: fit-content; }
