@@ -617,6 +617,18 @@ table.frg td { padding: 6px 8px; border-top: 1px solid var(--rule); }
 table.frg tr:hover td { background: var(--tint); }
 table.ust tr.topval td { background: var(--pill-green-l, #e2f3e9); }
 .grid-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+/* v37: Full Race Grid color-key legend — reuses the horse table's own existing .legend/.hv markup
+   convention (see the Expand-all bar) so the key is exactly the colors the grid cells render with. */
+.grid-legend { margin: 2px 0 6px; }
+/* v37: merged Power/Grade cell — grade letter colored the same way .cc-grade already is, power rating kept
+   banded via the normal .hv classes next to it. */
+.frg-pg { display: inline-flex; align-items: center; gap: 5px; }
+.frg-grade { font-weight: 800; }
+.grade-A .frg-grade { color: var(--green); }
+.grade-B .frg-grade { color: var(--blue); }
+.grade-C .frg-grade { color: #a3790f; }
+/* v37: short trip-role tag next to a horse's name in the Full Race Grid (Leader/Pocket/1st-Over/Closer) */
+.frg-tag { font-size: 10px; font-weight: 700; color: var(--muted); background: var(--panel2); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
 @media (max-width: 719px) {
   .cc-grid { grid-template-columns: 1fr; }
 }

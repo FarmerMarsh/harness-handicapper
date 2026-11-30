@@ -1,12 +1,12 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=36';
+import { parseProgram, fmtTime } from './parse.js?v=37';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-} from './engine.js?v=36';
-import { learnAll, learnedMult } from './learn.js?v=36';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=36';
+} from './engine.js?v=37';
+import { learnAll, learnedMult } from './learn.js?v=37';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=37';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -451,7 +451,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=36', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=37', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1388,6 +1388,17 @@ function bandAhead(vals, dir) {
   }
   return out;
 }
+// v37: short trip-role tag for the Full Race Grid's Horse column — same four roles shakeOutHtml's own
+// tripRole() describes in a full sentence, here as a 1-2 word tag. Reads r.trip directly rather than
+// sharing code with shakeOutHtml, since the two contexts need different lengths of text.
+function tripTag(trip, pgm) {
+  if (!trip || pgm == null) return '';
+  if (trip.leader === pgm) return 'Leader';
+  if (trip.pocket === pgm) return 'Pocket';
+  if (trip.firstOver === pgm) return '1st-Over';
+  if (trip.cover === pgm) return 'Closer';
+  return '';
+}
 function fullRaceGridHtml(r) {
   const hs = r.ranked;
   if (hs.length < 2) return '';
@@ -1408,11 +1419,14 @@ function fullRaceGridHtml(r) {
     beaten4: bandAhead(col((h) => h.m.beaten4), -1),
   };
   const c = (map, i, html) => hv(map.get(i) || '', html);
+  const trendCell = (h) => (h.m.trend_label == null ? '—' : hv(h.m.trend_combo > 0 ? 'best' : h.m.trend_combo < 0 ? 'worst' : '', h.m.trend_label));
   const rows = hs.map((h, i) => {
     const wt = (w, t3, wCls, tCls) => (w == null ? '—' : `${hv(wCls, pct0(w))}/${hv(tCls, pct0(t3))}`);
     const pstepTxt = h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`;
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td>` +
-      `<td>${c(bands.power, i, h.power)}</td><td>${h.grade || '—'}</td>` +
+    const tag = tripTag(r.trip, h.pgm);
+    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td><td>${esc(h.ml)}</td>` +
+      `<td>${h.grade ? `<span class="grade-${h.grade} frg-pg"><b class="frg-grade">${h.grade}</b>${c(bands.power, i, h.power)}</span>` : c(bands.power, i, h.power)}</td>` +
+      `<td>${trendCell(h)}</td>` +
       `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.mark5, i, fmtTime(h.m.avg_mark5))}</td>` +
       `<td>${c(bands.open5, i, h.m.avg_open5 != null ? h.m.avg_open5.toFixed(1) : '—')}</td>` +
@@ -1426,10 +1440,11 @@ function fullRaceGridHtml(r) {
       `<td>${c(bands.beaten4, i, h.m.beaten4 != null ? h.m.beaten4.toFixed(1) : '—')}</td>` +
       `<td>${h.rank}</td></tr>`;
   }).join('');
-  return `<div class="sec-label">Full Race Grid</div><div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Power Rtg</th><th>Grade</th><th>L5 Fin</th><th>L5 Mile</th><th>L5 Open¼</th><th>L5 Close¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Life Mark</th><th>Yr Mark</th><th>Purse Step</th><th>Post Rtg</th><th>Beaten L4</th><th>Rank</th></tr></thead>
+  const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
+  return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
+    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>L5 Mile</th><th>L5 Open¼</th><th>L5 Close¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Life Mark</th><th>Yr Mark</th><th>Purse Step</th><th>Post Rtg</th><th>Beaten L4</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">L5 = plain average over the horse's last 5 real starts (separate from the scoring engine's own windows). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here.</div>`;
+    <div class="grid-note">L5 = plain average over the horse's last 5 real starts (separate from the scoring engine's own windows). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. Trend combines speed-figure and finish-position direction over recent starts. Power/Grade: the Grade letter and Power Rating shown together — see Core Contenders above for what the grade means. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
 }
 function underneathHtml(r) {
   const hs = r.ranked;

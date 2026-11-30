@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=36';
+import { fmtTime } from './parse.js?v=37';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -366,6 +366,23 @@ export function horseMetrics(h, race, today, year) {
     tr.forEach((y, x) => { num += (x - mx) * (y - my); den += (x - mx) ** 2; });
     m.sr_trend = num / den;
   } else m.sr_trend = null;
+  // finish-position trend: same least-squares approach over the last 4 real starts without a break/DNF,
+  // sign flipped so positive = improving (finish position getting lower/better over time)
+  const trF = real.filter((p) => (p.finish || p.field) && !p.brk && !p.dnf).slice(0, 4).map((p) => p.finish || p.field || 8).reverse();
+  m.fin_seq = trF;
+  if (trF.length >= 3) {
+    const n2 = trF.length, mx2 = (n2 - 1) / 2, my2 = mean(trF);
+    let num2 = 0, den2 = 0;
+    trF.forEach((y, x) => { num2 += (x - mx2) * (y - my2); den2 += (x - mx2) ** 2; });
+    m.fin_trend = -(num2 / den2);
+  } else m.fin_trend = null;
+  // v37 (Marshall): combined Improving/Declining/Steady signal for the Full Race Grid's Trend column — a
+  // vote from speed trend and finish-position trend each (-1/0/+1), summed. Reuses the same sr_trend
+  // threshold (2.5) that already drives the existing Improving/Declining pro/con text below.
+  const trendVote = (v, soft) => (v == null ? 0 : v >= soft ? 1 : v <= -soft ? -1 : 0);
+  m.trend_combo = trendVote(m.sr_trend, 2.5) + trendVote(m.fin_trend, 0.6);
+  m.trend_label = (m.sr_trend == null && m.fin_trend == null) ? null
+    : m.trend_combo > 0 ? 'Improving' : m.trend_combo < 0 ? 'Declining' : 'Steady';
   // trotters: breaks over the last 10 lines (qualifiers count — manners are manners)
   const l10 = starts.slice(0, 10);
   m.brk_l10 = l10.filter((p) => p.brk).length;
