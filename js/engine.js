@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=37';
+import { fmtTime } from './parse.js?v=38';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -543,12 +543,12 @@ function undercardConf(sim) {
   return 5;
 }
 
-// v18: winner stars follow the win chance, so they always agree with the key rule (over 25% = key):
-// 5 = 32%+, 4 = over 25%, 3 = 22%+, 2 = 19%+, 1 = less. One star off when there is little to go on.
+// v18: winner stars follow the win chance, so they always agree with the key rule (over 30% = key, v38):
+// 5 = 37%+, 4 = over 30%, 3 = 22%+, 2 = 19%+, 1 = less. One star off when there is little to go on.
 function confidence(ranked) {
   if (ranked.length < 2) return 3;
   const p = ranked[0].win_prob, top = ranked[0].m;
-  let c = p >= 0.32 ? 5 : p > KEY_AT ? 4 : p >= 0.22 ? 3 : p >= 0.19 ? 2 : 1;
+  let c = p >= 0.37 ? 5 : p > KEY_AT ? 4 : p >= 0.22 ? 3 : p >= 0.19 ? 2 : 1;
   if (ranked[1].win_prob >= p * 0.9 && c > 1 && c < 4) c -= 1;                       // a second horse right with him
   if (top.clean_n <= 2 || top.stale || top.brk_l5 >= 2) c -= 1;
   return Math.max(1, Math.min(5, c));
@@ -571,7 +571,9 @@ export function wagerBase(race, name) {
 }
 
 // Marshall (Nov 16): key the top pick when he's over 25% to win, otherwise box the best picks.
-export const KEY_AT = 0.25;
+// v38 (Dec 2): raised to 30% (Marshall's call) — also moved the 5-star cutoff to 37% so the
+// 4-star band (over 30% but under 5-star) doesn't collapse to a near-unused 2-point sliver.
+export const KEY_AT = 0.30;
 const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob > KEY_AT;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
@@ -608,11 +610,11 @@ function trifectaCall(race) {
     const under = [pg(1), pg(2), pg(3)];
     const legs = [[pg(0)], under, under];
     return { type: 'KEY', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs, combos: 6, cost: 6 * base, hit: s.key_1_over_234, base, caution, conf: starsFor(s.key_1_over_234, TRI_CUTS),
-      strength: `Winner ${pc(0)}% to win (over 25%) — key him on top over the next three.` };
+      strength: `Winner ${pc(0)}% to win (over 30%) — key him on top over the next three.` };
   }
   const top = [pg(0), pg(1), pg(2)];
   return { type: 'BOX', text: top.map((x) => '#' + x).join('-'), legs: [top, top, top], combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-    strength: `Top pick ${pc(0)}% to win (25% or less) — box the top three: ${pc(0)}% / ${pc(1)}% / ${pc(2)}%.` };
+    strength: `Top pick ${pc(0)}% to win (30% or less) — box the top three: ${pc(0)}% / ${pc(1)}% / ${pc(2)}%.` };
 }
 
 function exactaCall(race) {
@@ -690,7 +692,7 @@ function valueCall(race) {
 // Answers one question: does OUR line back up the market's own favorite (shortest morning-line/live odds), or
 // does it think the public is overbetting him? Reuses machinery that already exists rather than inventing new
 // scoring: valueCall()'s bad-value flag is the strongest signal (our own line already prices him too short), and
-// the 1.35×-clear / 25%-to-key bar is the same one trifectaCall() uses to decide KEY vs BOX, so "STRONG" here
+// the 1.35×-clear / 30%-to-key bar is the same one trifectaCall() uses to decide KEY vs BOX, so "STRONG" here
 // lines up with races we'd already key on top.
 //   STRONG      — the favorite is also our top pick, clear of the next-best horse (1.35×+, same as a KEY trifecta)
 //   AVERAGE     — the favorite is our top pick too, but without real separation — a contestable chalk
