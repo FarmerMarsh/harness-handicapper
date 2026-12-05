@@ -1,12 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=38';
+import { parseProgram, fmtTime } from './parse.js?v=39';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-} from './engine.js?v=38';
-import { learnAll, learnedMult } from './learn.js?v=38';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=38';
+  bestBetOfCard,
+} from './engine.js?v=39';
+import { learnAll, learnedMult } from './learn.js?v=39';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=39';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -125,7 +126,7 @@ function oddsStr(x) {
 }
 const baseLabel = (b) => (b == null ? '' : b === 0.5 ? '50¢' : b >= 1 ? `$${b.toFixed(0)}` : `${Math.round(b * 100)}¢`);
 const trk = (t) => esc((t || '').replace('Á', '⅝').replace('Â', '⅞'));
-const kind = (t) => (t.type.startsWith('KEY') ? 'key' : t.type.startsWith('BOX') ? 'box' : 'pass');
+const kind = (t) => (t.type.startsWith('KEY') ? 'key' : t.type.startsWith('PART') ? 'part' : t.type.startsWith('BOX') ? 'box' : t.type.startsWith('OVERLAY') ? 'overlay' : 'pass');
 const raceOf = (n) => S.card && S.card.races.find((r) => r.number === n);
 const horseOf = (r, pgm) => r.horses.find((h) => h.pgm === pgm);
 const curRace = () => +(location.hash.match(/race\/(\d+)/) || [])[1];
@@ -451,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=38', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=39', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1089,7 +1090,11 @@ function summaryCard() {
       <table class="rec sliptab"><tbody>${Object.entries(byRace).map(([rn, xs]) => `<tr><td>${lnk(+rn, `<b>Race ${rn}</b>`)}</td><td>${xs.map((x) => `<span class="sl"><b>${esc(x.label.replace(/^R\d+ /, ''))}</b> ${esc(x.text)} <span class="muted">${dollars(x.cost)}</span></span>`).join('')}</td><td class="r"><b>${dollars(xs.reduce((a, x) => a + x.cost, 0))}</b></td></tr>`).join('')}</tbody></table>
       <div class="row" style="margin-top:8px"><button class="btn small" data-act="plan-played">Mark these as played</button><span class="note" id="planMsg">Ticks every bet on the slip so the Record can show what you really played.</span></div>
       ${P.out.length ? `<p class="note faint">Left out: ${P.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')}</p>` : ''}</details></div>`;
-  return `<section class="panel summary" aria-label="Card summary"><div class="sum-head"><h2>Summary</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${planBox}<div class="sgrid">
+  const bb = H.bestBet;
+  const bestBetHtml = bb ? `<div class="bestbet"><div class="lbl">BEST BET OF THE CARD</div>
+    <div class="call"><a href="#/race/${bb.race}">Race ${bb.race} — #${bb.pgm} ${esc(tc(horseOf(S.card.races.find((r) => r.number === bb.race), bb.pgm).name))}</a> · ${Math.round(bb.win_prob * 100)}% to win</div>
+    <div class="det">${esc(bb.why)}</div></div>` : '';
+  return `<section class="panel summary" aria-label="Card summary"><div class="sum-head"><h2>Summary</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${bestBetHtml}${planBox}<div class="sgrid">
     ${box('Best bets', ol(H.best.map((r) => { const h = r.ranked[0]; return `<li>${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span></li>`; })))}
     ${box('Best trifectas', ol(H.tris.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span></li>`)))}
     ${box('Best exactas', ol(H.exs.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span></li>`)))}
@@ -1297,20 +1302,44 @@ function projHtml(r) {
       <div class="od">ML ${esc(h.ml)}${h.live_dec != null ? ` · <b>live ${esc(oddsStr(h.live_dec))}</b>` : ''} · our line ${esc(h.line)} · ${Math.round(h.win_prob * 100)}%${h.value === 'good' ? ' · <b class="gv">GOOD VALUE</b>' : h.value === 'bad' ? ' · <b class="bv">BAD VALUE</b>' : ''}</div></div>`).join('')}</div>`;
 }
 
+// v39: a trifecta/exacta call's type is now KEY, PART (part-wheel) or BOX; label/verb both follow it.
+const CALL_LABEL = { KEY: 'KEY', PART: 'PART-WHEEL', BOX: 'BOX' };
+const CALL_VERB = { KEY: 'Key', PART: 'Part-wheel', BOX: 'Box' };
 function triTile(r) {
   const t = r.trifecta, ex = r.exacta, su = r.superfecta;
   if (t.type === 'N/A') return `<div class="bet"><div class="lbl">EXACTA &amp; TRIFECTA</div><div class="call faint">Field too small</div></div>`;
   const st = (x) => (x.conf ? `<span class="stars sm">${stars(x.conf)}</span> <b>${x.conf}/5</b>` : '');
   const pd = (S.st.played || {})[r.number] || {};
   const chk = (k) => `<label class="plchk"><input type="checkbox" data-played="${k}" data-n="${r.number}" ${pd[k] ? 'checked' : ''}> played</label>`;
-  const line = (name, x) => `<div class="playrow"><div class="pl-h"><span class="lbl">${name} — ${x.type === 'KEY' ? 'KEY' : 'BOX'}</span><span class="pl-c">${st(x)} ${chk(name.toLowerCase())}</span></div>
-    <div class="call">${x.type === 'KEY' ? 'Key' : 'Box'} ${esc(x.text)}</div>
-    <div class="det">${x.combos} combos · ${dollars(x.cost)} at ${baseLabel(x.base)} · model hit ~${Math.round(x.hit * 100)}%</div></div>`;
+  const suggest = (x) => (x.suggest ? ` · suggested stake <b>${dollars(x.suggest)}</b>` : '');
+  const line = (name, x) => `<div class="playrow"><div class="pl-h"><span class="lbl">${name} — ${CALL_LABEL[x.type] || x.type}</span><span class="pl-c">${st(x)} ${chk(name.toLowerCase())}</span></div>
+    <div class="call">${CALL_VERB[x.type] || x.type} ${esc(x.text)}</div>
+    <div class="det">${x.combos} combos · ${dollars(x.cost)} at ${baseLabel(x.base)} · model hit ~${Math.round(x.hit * 100)}%${suggest(x)}</div></div>`;
   return `<div class="bet ${kind(t)} main">
     ${ex.type === 'N/A' ? '' : line('EXACTA', ex)}
     ${line('TRIFECTA', t)}
     <div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>
-    ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})</span> ${chk('superfecta')}</div>` : ''}</div>`;
+    ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})${suggest(su)}</span> ${chk('superfecta')}</div>` : ''}
+    ${overlayTile(r)}</div>`;
+}
+// v39 (Marshall, Dec 5): a ticket deliberately built around a horse the market is mispricing, outside our
+// own top 3 — shown as its own small block under the main trifecta/exacta tile, only when race.overlay
+// exists (engine.js's overlayCall() already decided whether there's a real one to show).
+function overlayTile(r) {
+  const o = r.overlay;
+  if (!o) return '';
+  const st = (x) => (x.conf ? `<span class="stars sm">${stars(x.conf)}</span> <b>${x.conf}/5</b>` : '');
+  const suggest = (x) => (x.suggest ? ` · suggested stake <b>${dollars(x.suggest)}</b>` : '');
+  return `<div class="overlay-block">
+    <div class="pl-h"><span class="lbl">OVERLAY — around #${o.pgm}</span></div>
+    <div class="det">${esc(o.why)}</div>
+    <div class="playrow"><div class="pl-h"><span class="lbl">EXACTA</span><span class="pl-c">${st(o.exacta)}</span></div>
+      <div class="call">${esc(o.exacta.text)}</div>
+      <div class="det">${o.exacta.combos} combo · ${dollars(o.exacta.cost)} at ${baseLabel(o.exacta.base)} · model hit ~${Math.round(o.exacta.hit * 100)}%${suggest(o.exacta)}</div></div>
+    <div class="playrow"><div class="pl-h"><span class="lbl">TRIFECTA</span><span class="pl-c">${st(o.trifecta)}</span></div>
+      <div class="call">${esc(o.trifecta.text)}</div>
+      <div class="det">${o.trifecta.combos} combos · ${dollars(o.trifecta.cost)} at ${baseLabel(o.trifecta.base)} · model hit ~${Math.round(o.trifecta.hit * 100)}%${suggest(o.trifecta)}</div></div>
+  </div>`;
 }
 // v34 (Marshall): is the favorite actually good? best/mid/worst reuse the same green/yellow/red the stat
 // columns already use, so STRONG/AVERAGE read as "trust the chalk" and WEAK/VULNERABLE both read as "fade it."
@@ -1341,8 +1370,9 @@ function picksTile(r) {
   const top = rk[0], second = rk[1], third = rk[2];
   const rows = [`<div class="pick-row">Race ${r.number} — $2 WIN — #${top.pgm} ${esc(tc(top.name))}</div>`];
   if (second && third) rows.push(`<div class="pick-row">Race ${r.number} — $2 EXACTA BOX — #${top.pgm}, #${second.pgm}, #${third.pgm}</div>`);
-  const valuePick = rk.slice(3).find((h) => h.value === 'good');
-  if (valuePick) rows.push(`<div class="pick-row">Race ${r.number} — $1 EXACTA — ${top.pgm} w/${valuePick.pgm} (value horse, ${esc(valuePick.ml)} against our line of about ${esc(valuePick.line)})</div>`);
+  // v39: the old ad hoc "value horse outside top 3" line is now the full Overlay tile below (race.overlay,
+  // engine.js's overlayCall()) — same good-value bar, just promoted to a real priced ticket instead of a note.
+  if (r.overlay) rows.push(`<div class="pick-row">Race ${r.number} — see the Overlay ticket below for #${r.overlay.pgm}</div>`);
   return `<div class="sec-label">Picks to consider</div><div class="picks-list">${rows.join('')}</div>`;
 }
 function betsHtml(r) {
@@ -1479,7 +1509,8 @@ function renderRace(n) {
     const mark = (v) => (v == null ? '<span class="faint">no play</span>' : v ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
     // v25 (Marshall): a KEY'd top pick has to win outright to count — 2nd/3rd is a miss, not partial "in the
     // money" credit. A BOX'd top pick still gets "in the money" short of an outright win. Matches the quick grid.
-    const keyed = snap.plays.trifecta && snap.plays.trifecta.type === 'KEY';
+    // v39: a PART-WHEEL top pick is keyed exactly the same way (win-or-bust), so it's treated the same as KEY here.
+    const keyed = snap.plays.trifecta && (snap.plays.trifecta.type === 'KEY' || snap.plays.trifecta.type === 'PART');
     const pickStatus = g.win ? '<span class="ok">won</span>' : keyed ? '<span class="no">miss</span>' : g.itm ? '<span class="ok">in the money</span>' : '<span class="no">out</span>';
     graded = `<div class="graded">Pick #${snap.order[0]}: ${pickStatus} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)} · Superfecta ${mark(g.superfecta)}</div>`;
   }
@@ -1683,7 +1714,8 @@ function quickResultsGrid() {
       const g = gradeRace(snap, res.filter(Boolean).map(Number));
       // v25 (Marshall): a KEY'd top pick has to win outright to count — finishing 2nd or 3rd is a miss, not
       // partial "in the money" credit. A BOX'd top pick still gets "in the money" short of an outright win.
-      const keyed = snap.plays.trifecta && snap.plays.trifecta.type === 'KEY';
+      // v39: a PART-WHEEL top pick is keyed exactly the same way (win-or-bust), so it's treated the same as KEY here.
+      const keyed = snap.plays.trifecta && (snap.plays.trifecta.type === 'KEY' || snap.plays.trifecta.type === 'PART');
       status = g.win ? '<span class="ok">won</span>'
         : keyed ? '<span class="no">miss</span>'
         : g.itm ? '<span class="ok">in the money</span>'
@@ -2000,9 +2032,12 @@ function methodHtml() {
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
   <p><b>Added points</b>: lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
-  <p><b>Exacta &amp; trifecta</b>: every race gets both. If the top pick is over 30% to win, KEY him — exacta over the next two, trifecta over the next three. Otherwise BOX — exacta the top two, trifecta the top three. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Exacta &amp; trifecta</b>: every race gets both, and the trifecta now has three tiers (v39). Over 30% to win: KEY him — exacta over the next two, trifecta over the next three. 22%-30% (a real but not clear-cut standout): PART-WHEEL — still keyed on top, win-or-bust, but with a narrower underneath than a full key (2 horses in smaller fields, 3 in fields of 9+, same width a full key always uses). Under 22% (bunched field): BOX — exacta the top two, trifecta the top three. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (ML 5-1, our line 10-1).</p>
-  <p><b>Picks to consider</b> (replaces the old longshot straight tickets, v35): a $2 Win on the top pick, a $2 Exacta box of the top 3, and — only when a genuine good-value horse exists outside the top 3 — a $1 keyed Exacta pairing the top pick with that horse.</p>
+  <p><b>Overlay ticket</b> (v39, replaces the old ad hoc value-exacta note from v35): when a genuine good-value horse sits outside the top 3, it gets its own small ticket block — a straight $1 exacta of the top pick over it, and a $3 trifecta boxing the top 2 picks with it. Only shown when a horse actually clears the good-value bar above.</p>
+  <p><b>Best bet of the card</b> (v39): one headline pick, shown at the top of the Summary — the single KEY-tier race with the highest win% on the card (ties broken by trifecta hit%, then by a STRONG favorite flag). Nothing shows here on a card with no true standout tonight.</p>
+  <p><b>Picks to consider</b> (v35, trimmed in v39 now that the value horse has its own Overlay ticket): a $2 Win on the top pick and a $2 Exacta box of the top 3.</p>
   <p><b>Grade (A/B/C)</b>: A = our top pick, B = ranks 2–3, C = ranks 4–6 — checked against 207 of your graded races (Nov 29): real in-the-money rate is 65.7% / 55.1% / 30.8% for those three bands, with the sharpest break in the data landing right at the B/C line. <b>Power Rating</b> is our score ×10 — compare it within a race, not race to race. The 8 badges (Top 3, Dominant, FA+, Sit+, Value, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, value flag, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
   <p><b>Multi-race tickets</b> single a horse when he's 5/5 and 35%+ (or clears the style's coverage alone) and otherwise add horses in projected order until the leg covers 45% (tight), 60% (balanced) or 75% (wide) of the model's win chance.</p>
   <p><b>Opening speed</b> combines average position at the first quarter with the estimated opening-quarter time. Season and lifetime marks are shown but no longer scored — recent races say more.</p>
@@ -2098,7 +2133,8 @@ function cardHighlights() {
     picks: plans.filter((x) => x.t.verdict === 'PLAY').reduce((a, x) => a + x.t.cost, 0),
   };
   const plan = cardPlan(races, plans);
-  return { best, tris, exs, sups, good, bad, plans, spend, plan };
+  const bestBet = bestBetOfCard(c);   // v39: computed fresh each render, same as everything else here
+  return { best, tris, exs, sups, good, bad, plans, spend, plan, bestBet };
 }
 
 // $50-per-program plan (Marshall, Nov 5): fill the budget in priority order —
@@ -2140,7 +2176,9 @@ function buildPrint() {
   const mk = (id) => (H.plan.ids.has(id) ? '<span class="gv">✓</span> ' : '');
   const head = (sub) => `<h1>${esc(c.track)} <span class="muted" style="font-size:11pt">${esc(c.date)} · ${sub}</span></h1>
     <p class="muted" style="margin:2px 0 6px">${esc(weightsText(effMult()))}${S.st.cond === 'off' ? ' · track set to OFF' : ''}${nScr ? ` · ${nScr} scratch${nScr > 1 ? 'es' : ''} applied` : ''} · Model estimates from the program — check scratches and changes before you bet.</p>`;
-  const page1 = `<section class="pp cover">${head('Card summary (1 of 2)')}
+  const bb = H.bestBet;
+  const bestBetLine = bb ? `<p class="s2box" style="background:var(--teal-l);border-left:4px solid var(--teal);padding:6px 10px;margin:4px 0 10px"><b>BEST BET OF THE CARD:</b> R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))} — ${Math.round(bb.win_prob * 100)}% to win. <span class="muted">${esc(bb.why)}</span></p>` : '';
+  const page1 = `<section class="pp cover">${head('Card summary (1 of 2)')}${bestBetLine}
     <table><thead><tr><th>Race</th><th>Post</th><th>Win / Under</th><th>Projected top 5</th><th>Trifecta</th><th>Exacta · Super</th><th>Good value (ML→line)</th><th>Bad value (ML→line)</th></tr></thead><tbody>
     ${c.races.map((r) => { const rk = r.ranked;
       return `<tr class="${r.confidence >= 5 ? 'hi' : ''}"><td><b style="font-size:11pt">${r.number}</b></td><td>${esc(r.post_time)}<br><span class="muted">${esc(tc(r.gait))}</span></td>
@@ -2154,9 +2192,9 @@ function buildPrint() {
   const page2 = `<section class="pp cover sum2">${head('Best bets & plays (2 of 2)')}
     <div class="s2">
       <div class="s2box"><h2>Best bets</h2><ol>${H.best.map((r) => li(`<b>R${r.number} #${r.ranked[0].pgm} ${esc(tc(r.ranked[0].name))}</b> <span class="muted">ML ${esc(r.ranked[0].ml)} · line ${esc(r.ranked[0].line)} · ${r.confidence}/5</span><br><span class="small">${esc((r.ranked[0].pros[0] || ['best overall profile'])[0])}</span>`)).join('')}</ol></div>
-      <div class="s2box"><h2>Best trifectas</h2><ol>${H.tris.map((r) => li(`<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b> <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · model hit ~${Math.round(r.trifecta.hit * 100)}%</span>`)).join('')}</ol></div>
-      <div class="s2box"><h2>Best exactas</h2><ol>${H.exs.map((r) => li(`<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b> <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · model hit ~${Math.round(r.exacta.hit * 100)}%</span>`)).join('')}</ol></div>
-      <div class="s2box"><h2>Superfectas</h2>${H.sups.length ? `<ol>${H.sups.map((r) => li(`<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b> <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%</span>`)).join('')}</ol>` : '<p class="muted">No superfecta plays on this card.</p>'}</div>
+      <div class="s2box"><h2>Best trifectas</h2><ol>${H.tris.map((r) => li(`<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b> <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · model hit ~${Math.round(r.trifecta.hit * 100)}%${r.trifecta.suggest ? ` · suggested ${dollars(r.trifecta.suggest)}` : ''}</span>`)).join('')}</ol></div>
+      <div class="s2box"><h2>Best exactas</h2><ol>${H.exs.map((r) => li(`<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b> <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · model hit ~${Math.round(r.exacta.hit * 100)}%${r.exacta.suggest ? ` · suggested ${dollars(r.exacta.suggest)}` : ''}</span>`)).join('')}</ol></div>
+      <div class="s2box"><h2>Superfectas</h2>${H.sups.length ? `<ol>${H.sups.map((r) => li(`<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b> <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%${r.superfecta.suggest ? ` · suggested ${dollars(r.superfecta.suggest)}` : ''}</span>`)).join('')}</ol>` : '<p class="muted">No superfecta plays on this card.</p>'}</div>
       <div class="s2box"><h2>Good value <span class="muted">(ML → our line)</span></h2>${H.good.length ? `<ol>${H.good.slice(0, 8).map(({ r, h }) => li(`<b class="gv">R${r.number} #${h.pgm} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
       <div class="s2box"><h2>Bad value — bet against <span class="muted">(ML → our line)</span></h2>${H.bad.length ? `<ol>${H.bad.slice(0, 8).map(({ r, h }) => li(`<b class="bv">R${r.number} #${h.pgm} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
       <div class="s2box"><h2>Pick 3 / 4 / 5 &amp; doubles</h2>${H.plans.length ? `<ul class="plain">${H.plans.map(({ b, t, alt }) => li(`${t.verdict === 'PLAY' ? '<b class="gv">PLAY</b>' : '<span class="muted">PASS</span>'} <b>${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</b> ${t.verdict === 'PLAY' ? `${ticketLine(t)} = <b>${dollars(t.cost)}</b> <span class="muted">(~${pctP(t.hit, 1)})</span>` : `<span class="muted">— ${esc(t.why)}</span>`}${alt ? `<br><span class="small">At $10: ${ticketLine(alt)} = ${dollars(alt.cost)} (~${pctP(alt.hit, 1)})</span>` : ''}`)).join('')}</ul>` : '<p class="muted">No multi-race wagers on this card.</p>'}</div>

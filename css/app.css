@@ -20,6 +20,11 @@
   --green-ink: #174d2e;
   --red: #b3261e;
   --red-ink: #7a1c16;
+  /* v39: part-wheel (between KEY and BOX) and overlay-ticket tiers get their own identity */
+  --purple-l: #ece4f7;
+  --purple: #7e5aa8;
+  --teal-l: #dff3f1;
+  --teal: #1f7a6c;
   --bg: #f6f7f9;
   --card: #ffffff;
   --panel2: #eceef2;
@@ -46,12 +51,16 @@
   --pill-gold-border: #5a4b1e; --pill-gold-l2: #2a2411;
   --box-green-l: #142a20; --box-purple-l: #241c33; --box-green-l2: #16301f;
   --row-hot: #123524; --row-cold: #3a1a18;
+  /* v39 */
+  --purple-l: #2a2140; --purple: #b79ddc; --pill-purple-ink: #d9c6f0;
+  --teal-l: #103029; --teal: #5fd4bf;
 }
 /* printed/emailed PDF preview stays on the light palette no matter the on-screen theme — it's a page, not a UI */
 .print-root {
   --ink: #1b2230; --muted: #5b6577; --faint: #8a93a3; --rule: #d9dee7; --tint: #eef2f7;
   --gold: #f2b134; --gold-l: #fdf1d6; --green: #1e7a46; --red: #b3261e;
   --navy: #14213d; --card: #ffffff; --bg: #f6f7f9;
+  --purple-l: #ece4f7; --purple: #7e5aa8; --teal-l: #dff3f1; --teal: #1f7a6c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); }
@@ -100,7 +109,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .faint { color: var(--faint); }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--tint); color: var(--ink); }
 .pill.key { background: var(--gold-l); color: var(--pill-gold-ink, #7a5205); }
+.pill.part { background: var(--purple-l); color: var(--pill-purple-ink, #5c3d85); }
 .pill.box { background: var(--blue-l); color: var(--pill-blue-ink, #2c4a7a); }
+.pill.overlay { background: var(--teal-l); color: var(--teal); }
 .pill.pass { background: var(--panel2); color: var(--muted); }
 .pill.value { background: var(--pill-green-l, #e2f3e9); color: var(--green); }
 h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 22px 0 10px; }
@@ -155,11 +166,20 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 .bets { display: grid; grid-template-columns: 1fr 1.3fr; gap: 6px; margin-top: 8px; }
 .bet { border-radius: 10px; padding: 8px 10px; background: var(--panel2); border-left: 4px solid var(--rule); min-width: 0; }
 .bet.key { background: var(--gold-l); border-left-color: var(--gold); }
+.bet.part { background: var(--purple-l); border-left-color: var(--purple); }
 .bet.box { background: var(--blue-l); border-left-color: var(--blue); }
 .bet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
 .bet .call { font-weight: 700; font-size: 15px; }
 .bet.main .call { font-size: 17px; }
 .bet .det { font-size: 12px; color: var(--muted); }
+/* v39: overlay ticket (around a market-mispriced horse outside the top 3) and the card-level best-bet headline */
+.overlay-block { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--rule); }
+.overlay-block .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--teal); }
+.overlay-block .playrow { margin-top: 4px; }
+.bestbet { background: var(--teal-l); border-left: 4px solid var(--teal); border-radius: 10px; padding: 10px 14px; margin: 10px 0 14px; }
+.bestbet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--teal); }
+.bestbet .call { font-weight: 700; font-size: 16px; margin-top: 2px; }
+.bestbet .det { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .why { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 9px 12px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; }
 .seg { display: inline-flex; background: var(--card); border: 1px solid var(--rule); border-radius: 9px; overflow: hidden; }

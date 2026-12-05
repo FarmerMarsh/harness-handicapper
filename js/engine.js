@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=38';
+import { fmtTime } from './parse.js?v=39';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -579,6 +579,34 @@ const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
 const EX_CUTS = [0.078, 0.09, 0.10, 0.117], TRI_CUTS = [0.046, 0.058, 0.07, 0.083];   // v17: re-cut to fifths after the blend
 
+// v39 (Marshall, Dec 5): part-wheel tier — a real but not-clear-cut standout (reuses the existing 3-star
+// cut, 22%, as the floor — already the "real signal, not just noise" bar everywhere else in the app) still
+// gets keyed on top rather than lumped into a box with horses we don't actually favor. Narrower underneath
+// than a full KEY, though: 2 horses in smaller fields, 3 in bigger ones (9+), scaling with field size.
+export const PART_AT = 0.22;
+const partWheelWidth = (n) => (n >= 9 ? 3 : 2);
+// Exact combo hit probability for ANY trifecta leg construction (key/part-wheel/box/overlay alike),
+// reusing the same validated Plackett-Luce simulation every other trifecta number already comes from
+// (race.sim.tri — exact 1-2-3 finish orders over 40,000 draws) rather than approximating a new one.
+function triLegsHit(race, legs) {
+  const tri = race.sim.tri;
+  const [A, B, C] = legs;
+  let p = 0;
+  for (const a of A) for (const b of B) { if (b === a) continue; for (const c of C) { if (c === a || c === b) continue; p += tri(a, b, c); } }
+  return p;
+}
+
+// v39 (Marshall, Dec 5): a suggested overall $ stake per ticket, scaled by the ticket's own /5 confidence
+// (the same rating every ticket already carries) — independent of its combos×base total, which is untouched.
+// This is "how much would I actually put on this," sitting alongside the existing $50 card-plan fill, not a
+// replacement for it or for how any ticket itself is built.
+const STAKE_UNIT = 2;
+const STAKE_MULT = { 1: 0.5, 2: 1, 3: 1.5, 4: 2, 5: 3 };
+export function suggestedStake(t) {
+  if (!t || !t.conf) return null;
+  return Math.round(STAKE_UNIT * STAKE_MULT[t.conf] * 2) / 2;   // nearest 50 cents
+}
+
 // number of distinct tickets a set of legs covers (each finisher must be a different horse)
 export function countCombos(legs) {
   let n = 0;
@@ -612,9 +640,21 @@ function trifectaCall(race) {
     return { type: 'KEY', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs, combos: 6, cost: 6 * base, hit: s.key_1_over_234, base, caution, conf: starsFor(s.key_1_over_234, TRI_CUTS),
       strength: `Winner ${pc(0)}% to win (over 30%) — key him on top over the next three.` };
   }
+  // v39: a real but not-clear-cut standout (22%-30% to win) still gets keyed on top, win-or-bust, instead of
+  // boxed in with horses we don't actually favor — just with a field-size-scaled underneath narrower than a
+  // full KEY (the w=3 case below IS the full-KEY construction, so this is the same math, just lighter).
+  if (rk[0].win_prob >= PART_AT && rk.length >= 4) {
+    const w = partWheelWidth(rk.length);
+    const underIdx = Array.from({ length: w }, (_, i) => i + 1);
+    const under = underIdx.map(pg);
+    const hit = triLegsHit(race, [[0], underIdx, underIdx]);
+    const combos = w * (w - 1);
+    return { type: 'PART', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs: [[pg(0)], under, under], combos, cost: combos * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
+      strength: `Winner ${pc(0)}% to win (22%-30%, a real but not clear-cut standout) — key him on top over the next ${w === 2 ? 'two' : 'three'}, lighter than a full key.` };
+  }
   const top = [pg(0), pg(1), pg(2)];
   return { type: 'BOX', text: top.map((x) => '#' + x).join('-'), legs: [top, top, top], combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-    strength: `Top pick ${pc(0)}% to win (30% or less) — box the top three: ${pc(0)}% / ${pc(1)}% / ${pc(2)}%.` };
+    strength: `Top pick ${pc(0)}% to win (22% or less) — box the top three: ${pc(0)}% / ${pc(1)}% / ${pc(2)}%.` };
 }
 
 function exactaCall(race) {
@@ -623,7 +663,10 @@ function exactaCall(race) {
   // every race gets an exacta (Marshall, Nov 16); $1 when the program doesn't print a minimum
   const b = base ?? 1;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base: b, legs: null };
-  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${pg(0)} over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
+  // v39: a part-wheel trifecta still has the top horse genuinely keyed on top, so the exacta follows the
+  // same key-style construction it always has for a KEY trifecta — only the trifecta's own underneath width
+  // changes between the two, not whether the exacta treats the top horse as singled.
+  if (race.trifecta.type === 'KEY' || race.trifecta.type === 'PART') return { type: 'KEY', text: `#${pg(0)} over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
   const t = [pg(0), pg(1)];   // Marshall: exacta box is always two horses
   return { type: 'BOX', text: t.map((x) => '#' + x).join('-'), legs: [t, t], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
 }
@@ -641,6 +684,36 @@ function superfectaCall(race) {
     return { type: 'KEY', text: `#${pg(0)} over ${u.map((x) => '#' + x).join(', ')}`, legs: [[pg(0)], u, u, u], combos: 6, cost: 6 * base, hit: s.sf_key_1_over_234, base };
   }
   return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: s.sf_key_1_over_234, base, legs: null, why: race.trifecta.type === 'KEY' ? 'needs two strong horses behind the key' : 'only played when the trifecta is a key' };
+}
+
+// v39 (Marshall, Dec 5): a ticket deliberately built around a horse the market is mispricing, even when our
+// own numbers don't have it in the top 3 — reuses the existing good-value definition (valueCall(), same bar
+// the Value tile already flags elsewhere) rather than inventing a new price-finding step. Only exists when
+// such a horse is genuinely sitting outside the top 3; otherwise there's nothing real to build around, so
+// race.overlay is null rather than forcing a ticket on a race that doesn't have one.
+function overlayCall(race) {
+  const rk = race.ranked;
+  if (rk.length < 4) return null;
+  const candidates = rk.filter((h) => h.value === 'good' && h.rank > 3).sort((a, b) => b.value_ratio - a.value_ratio);
+  if (!candidates.length) return null;
+  const ov = candidates[0];
+  const oi = rk.findIndex((h) => h.pgm === ov.pgm);
+  const all = Array.from({ length: rk.length }, (_, i) => i);
+  const top = rk[0], second = rk[1];
+  const exBase = wagerBase(race, 'EXACTA') ?? 1;
+  const triBase = wagerBase(race, 'TRIFECTA') ?? 1.0;
+  // exacta: top pick over the value horse, straight (1 combo) — cheap, backs the market's mispricing
+  const exHit = triLegsHit(race, [[0], [oi], all]);
+  // trifecta: top two picks plus the value horse, boxed among themselves (6 combos) — lets the overlay
+  // land in any of the three spots rather than betting on exactly where
+  const box = [0, 1, oi];
+  const triHit = triLegsHit(race, [box, box, box]);
+  const why = `#${ov.pgm} is rated rank ${ov.rank} by our numbers but priced at ${ov.ml} on the morning line — our own line has him around ${ov.line}.`;
+  return {
+    pgm: ov.pgm, why,
+    exacta: { type: 'OVERLAY', text: `#${top.pgm} over #${ov.pgm}`, legs: [[top.pgm], [ov.pgm]], combos: 1, cost: 1 * exBase, hit: exHit, base: exBase, conf: starsFor(exHit, EX_CUTS) },
+    trifecta: { type: 'OVERLAY', text: `#${top.pgm}, #${second.pgm}, #${ov.pgm} box`, legs: [[top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm]], combos: 6, cost: 6 * triBase, hit: triHit, base: triBase, conf: starsFor(triHit, TRI_CUTS) },
+  };
 }
 
 // Morning-line probabilities, normalized so they add to 100% across the starters.
@@ -1061,6 +1134,11 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.superfecta = superfectaCall(race);
   race.value = valueCall(race);
   race.fav = favoriteCall(race);
+  race.overlay = overlayCall(race);   // v39: needs race.value's good/bad flags, so it runs right after valueCall
+  // v39: suggested $ stake per ticket, sits alongside the existing $50 card-plan fill (see suggestedStake()).
+  for (const t of [race.trifecta, race.exacta, race.superfecta, race.overlay && race.overlay.exacta, race.overlay && race.overlay.trifecta]) {
+    if (t) t.suggest = suggestedStake(t);
+  }
   // v35 (Marshall, Nov 29): longshot straight tickets removed site-wide — replaced by Core Contenders
   // grade/badges below plus the plain-English "Picks to consider" list in app.js. race.longshots is kept as
   // an always-empty array (rather than deleted) so any code still reading r.longshots.length/.map() — the
@@ -1298,6 +1376,20 @@ function prosCons(h, hs, race, year) {
   return [pros.slice(0, 4), cons.slice(0, 4)];
 }
 
+// v39 (Marshall, Dec 5): one headline pick across the whole card, for a night you only want to make one
+// real bet on. Must clear the same bar as a KEYed trifecta (anything looser isn't a genuine standout) —
+// among those, highest win% first, ties broken by the race's own trifecta hit%, then by whether the
+// favorite call itself is STRONG (an extra, independent check that the market agrees).
+export function bestBetOfCard(card) {
+  const cands = card.races.filter((r) => r.ranked && r.ranked.length >= 3 && r.trifecta && r.trifecta.type === 'KEY');
+  if (!cands.length) return null;
+  cands.sort((a, b) => (b.ranked[0].win_prob - a.ranked[0].win_prob) || (b.trifecta.hit - a.trifecta.hit)
+    || ((b.fav && b.fav.label === 'STRONG' ? 1 : 0) - (a.fav && a.fav.label === 'STRONG' ? 1 : 0)));
+  const r = cands[0], top = r.ranked[0];
+  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob,
+    why: `#${top.pgm} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
+}
+
 export function scoreCard(card, opts = {}) {
   const today = cardDate(card);
   const year = new Date(today).getUTCFullYear();
@@ -1306,5 +1398,6 @@ export function scoreCard(card, opts = {}) {
     scoreRace(r, { today, year, mult: opts.mult, driverTable, scratched: (opts.scratches || {})[r.number] || [], cond: opts.cond || 'fast',
       books: opts.books || null, season: opts.season !== false });
   }
+  card.bestBet = bestBetOfCard(card);
   return card;
 }
