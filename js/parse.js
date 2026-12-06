@@ -254,7 +254,9 @@ export async function parseProgram(pdfDoc) {
     const rn = ws.filter((w) => w.size > 33 && w.top < 45 && isDigits(w.text));
     const footTxt = ws.filter((w) => w.top > height - 40).sort((a, b) => a.x0 - b.x0).map((w) => w.text).join(' ');
     const fm = footTxt.match(/Race (\d+)\s*-\s*Page/);
-    const hasHorses = ws.some((w) => w.size > 25 && w.size < 33 && w.x0 < 40 && isDigits(w.text));
+    // Program-number digit box shrinks from size ~30.6 to ~20.4 when the number is two digits (e.g. "10"),
+    // to keep it fitting the same fixed-width box as a single digit.
+    const hasHorses = ws.some((w) => w.size > 18 && w.size < 33 && w.x0 < 40 && isDigits(w.text));
     let race;
     if (rn.length) {
       race = { number: parseInt(rn[0].text, 10) };
@@ -282,7 +284,7 @@ export async function parseProgram(pdfDoc) {
     }
     const footTops = ws.filter((w) => w.text === 'Help' || w.text === '©').map((w) => w.top);
     const footer = footTops.length ? Math.min(...footTops) : height;
-    const nums = ws.filter((w) => w.size > 25 && w.size < 33 && w.x0 < 40 && w.top > (isCont ? 10 : 60) && isDigits(w.text)).sort((a, b) => a.top - b.top);
+    const nums = ws.filter((w) => w.size > 18 && w.size < 33 && w.x0 < 40 && w.top > (isCont ? 10 : 60) && isDigits(w.text)).sort((a, b) => a.top - b.top);
     const horses = race.horses;
     nums.forEach((nw, i) => {
       const b0 = nw.top - 21;
