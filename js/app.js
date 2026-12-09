@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=40';
+import { parseProgram, fmtTime } from './parse.js?v=41';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard,
-} from './engine.js?v=40';
-import { learnAll, learnedMult } from './learn.js?v=40';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=40';
+} from './engine.js?v=41';
+import { learnAll, learnedMult } from './learn.js?v=41';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=41';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=40', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=41', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1492,6 +1492,25 @@ function underneathHtml(r) {
     <div class="grid-note">Ranks every horse by Market (ML) position vs our own rank — the horses whose rank beats their market price the most are the ones worth building underneath in an exacta/trifecta.</div>`;
 }
 
+// v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
+// colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
+// red when we rate it weaker (our decimal odds longer than ML's / "weak"). Uses the same decimal-odds pair
+// (mkt_dec/line_dec) the good/bad-value calls already compare, just surfaced for the whole field at a glance
+// rather than only the flagged value horses.
+function mlVsLineHtml(r) {
+  const hs = r.ranked.filter((h) => h.mkt_dec != null && h.line_dec != null);
+  if (!hs.length) return '';
+  const rows = hs.map((h) => {
+    const cls = h.line_dec < h.mkt_dec ? 'gv' : h.line_dec > h.mkt_dec ? 'bv' : '';
+    const tag = cls === 'gv' ? ' <span class="muted">(stronger)</span>' : cls === 'bv' ? ' <span class="muted">(weak)</span>' : '';
+    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}"><b>${esc(h.line)}</b>${tag}</td></tr>`;
+  }).join('');
+  return `<div class="sec-label">ML vs Our Line</div><div class="grid-wrap"><table class="frg">
+    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Our Line</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <div class="grid-note">Green our-line = we rate the horse stronger than the morning line (shorter odds). Red = weaker (longer odds) than the ML.</div>`;
+}
+
 // shared by the race-page "Official order" selects and the all-races-at-once results grid
 function resultOpts(r, scrSet, sel) {
   return `<option value="">—</option>` + r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => `<option ${+sel === h.pgm ? 'selected' : ''}>${h.pgm}</option>`).join('');
@@ -1567,7 +1586,7 @@ function parseOdds(t) {
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
+  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
