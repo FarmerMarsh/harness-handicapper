@@ -147,6 +147,10 @@ function parsePPRow(ws) {
     row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? mar : 0);
     row.open_pos = c1.pos;
   } else { row.open_q = null; row.open_pos = null; }
+  // v41 (Marshall): mid (2nd quarter / half-mile) time, same margin-vs-leader derivation as open_q above,
+  // but off the 2nd call and lead_q2 — feeds the new pure-data Power/Grade column.
+  const c2 = calls[1];
+  row.mid_q = (c2 && row.lead_q2 != null && c2.pos) ? row.lead_q2 + 0.2 * (c2.pos > 1 ? (c2.margin || 0) : 0) : null;
   return row;
 }
 
@@ -464,6 +468,8 @@ function parseUSTARow(ws, dateText, year) {
     row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? (c1.margin || 0) : 0);
     row.open_pos = c1.pos;
   } else { row.open_q = null; row.open_pos = null; }
+  const c2 = row.calls[1];
+  row.mid_q = (c2 && row.lead_q2 != null && c2.pos) ? row.lead_q2 + 0.2 * (c2.pos > 1 ? (c2.margin || 0) : 0) : null;
   row.sr = row.qua || row.brk || row.dnf ? null : usaSR(row.horse_time, row.size, varSec);
   return row;
 }
@@ -732,6 +738,9 @@ function wbRow(ws, T, cardYear, cardMonth) {
   const c1 = row.calls[0];
   if (c1 && row.lead_q1 != null && c1.pos) { row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? c1.margin || 0 : 0); row.open_pos = c1.pos; }
   else { row.open_q = row.ind_q[0]; row.open_pos = c1 ? c1.pos : null; }
+  // this format prints each horse's own individual quarter splits, so the 2nd quarter is read straight
+  // off ind_q[1] rather than derived from the leader's time + margin like the other parsers.
+  row.mid_q = row.ind_q[1] ?? null;
   row.sr = row.qua || row.brk || row.dnf ? null : usaSR(row.horse_time, row.size, varSec);
   return row;
 }

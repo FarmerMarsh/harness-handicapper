@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=41';
+import { fmtTime } from './parse.js?v=42';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -245,6 +245,10 @@ export function horseMetrics(h, race, today, year) {
   m.close_best = cq.length ? Math.min(...cq) : null;
   const oq = clean.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
   m.open_q = oq.length ? mean(oq) : null;
+  // v41 (Marshall): mid (2nd quarter) average, same recency/clean window as open_q/close_q — feeds the
+  // new pure-data Power/Grade column (speed + early + mid + close, no model score involved).
+  const mq = clean.filter((p) => p.mid_q).map((p) => adj(p, 'mid_q', 0.25));
+  m.mid_q = mq.length ? mean(mq) : null;
   const op = clean.filter((p) => p.open_pos).map((p) => p.open_pos);
   m.open_pos = op.length ? mean(op) : null;
   // v17 leave rate: how often he is 1st–3rd at the quarter (clean last 4); leaving from post 6+ earns a little extra
@@ -381,7 +385,11 @@ export function horseMetrics(h, race, today, year) {
   // threshold (2.5) that already drives the existing Improving/Declining pro/con text below.
   const trendVote = (v, soft) => (v == null ? 0 : v >= soft ? 1 : v <= -soft ? -1 : 0);
   m.trend_combo = trendVote(m.sr_trend, 2.5) + trendVote(m.fin_trend, 0.6);
+  // v41 (Marshall): "falling off a cliff" tier — strict/rare on purpose, requires BOTH the speed-figure
+  // slope and the finish-position slope to each be ~3x the normal decline threshold, not just one of them.
+  m.trend_cliff = m.sr_trend != null && m.fin_trend != null && m.sr_trend <= -2.5 * 3 && m.fin_trend <= -0.6 * 3;
   m.trend_label = (m.sr_trend == null && m.fin_trend == null) ? null
+    : m.trend_cliff ? 'Cliff'
     : m.trend_combo > 0 ? 'Improving' : m.trend_combo < 0 ? 'Declining' : 'Steady';
   // trotters: breaks over the last 10 lines (qualifiers count — manners are manners)
   const l10 = starts.slice(0, 10);
@@ -438,6 +446,27 @@ function norm(vals, higherBetter = true, missing = 0.25) {
     const t = (v - lo) / (hi - lo);
     return higherBetter ? t : 1 - t;
   });
+}
+
+// v41 (Marshall): Full Race Grid's "Power/Grade" column, rebuilt to be pure data — no model score/rank
+// involved at all. Composite of 4 field-relative components, each already real-data metrics computed in
+// horseMetrics(): speed (sr_avg, higher better), early (open_q, lower better), mid (mid_q, lower better),
+// close (close_q, lower better). Equal-weighted average of the 4 norm()'d components, 0-100 scale; Grade
+// letter uses the same A/B/C band as before (rank1/ranks2-3/ranks4-6) but off THIS ranking, not h.rank.
+// Deliberately separate from h.power/h.grade (score*10 / model-rank), which still drive Core Contenders'
+// badges, tags and the ITM-rate-validated grade cutline there — this is a different column, different data.
+function dataPowerGrade(hs) {
+  const speed = norm(hs.map((h) => h.m.sr_avg), true);
+  const early = norm(hs.map((h) => h.m.open_q), false);
+  const mid = norm(hs.map((h) => h.m.mid_q), false);
+  const close = norm(hs.map((h) => h.m.close_q), false);
+  hs.forEach((h, i) => {
+    const has = h.m.sr_avg != null || h.m.open_q != null || h.m.mid_q != null || h.m.close_q != null;
+    h.dataPower = has ? Math.round(25 * (speed[i] + early[i] + mid[i] + close[i])) : null;
+  });
+  const byPower = [...hs].filter((h) => h.dataPower != null).sort((a, b) => b.dataPower - a.dataPower);
+  byPower.forEach((h, i) => { h.dataGrade = i === 0 ? 'A' : i <= 2 ? 'B' : i <= 5 ? 'C' : null; });
+  hs.filter((h) => h.dataPower == null).forEach((h) => { h.dataGrade = null; });
 }
 
 function driverKey(name) {
@@ -1123,6 +1152,7 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   }
   ranked.forEach((h, i) => { h.fair_odds = 1 / h.own_prob - 1; h.rank = i + 1; h.pick = CUR_TEMP * Math.log(h.win_prob); });
   race.ranked = ranked;
+  dataPowerGrade(ranked);
   race.active = hs;
   race.confidence = confidence(ranked);
   race.trip = tripPicture(race, ranked, early);

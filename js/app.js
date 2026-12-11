@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=41';
+import { parseProgram, fmtTime } from './parse.js?v=42';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard,
-} from './engine.js?v=41';
-import { learnAll, learnedMult } from './learn.js?v=41';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=41';
+} from './engine.js?v=42';
+import { learnAll, learnedMult } from './learn.js?v=42';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=42';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=41', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=42', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1434,7 +1434,7 @@ function fullRaceGridHtml(r) {
   if (hs.length < 2) return '';
   const col = (f) => hs.map(f);
   const bands = {
-    power: bandAhead(col((h) => h.power), 1),
+    power: bandAhead(col((h) => h.dataPower), 1),
     fin5: bandAhead(col((h) => h.m.avg_fin5), -1),
     mark5: bandAhead(col((h) => h.m.avg_mark5), -1),
     open5: bandAhead(col((h) => h.m.avg_open5), -1),
@@ -1449,13 +1449,18 @@ function fullRaceGridHtml(r) {
     beaten4: bandAhead(col((h) => h.m.beaten4), -1),
   };
   const c = (map, i, html) => hv(map.get(i) || '', html);
-  const trendCell = (h) => (h.m.trend_label == null ? '—' : hv(h.m.trend_combo > 0 ? 'best' : h.m.trend_combo < 0 ? 'worst' : '', h.m.trend_label));
+  const TREND_DOT = { Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' };
+  const trendCell = (h) => {
+    const lbl = h.m.trend_label;
+    if (lbl == null) return '—';
+    return `<span class="trend-dot trend-${TREND_DOT[lbl]}" title="${lbl}"></span>`;
+  };
   const rows = hs.map((h, i) => {
     const wt = (w, t3, wCls, tCls) => (w == null ? '—' : `${hv(wCls, pct0(w))}/${hv(tCls, pct0(t3))}`);
     const pstepTxt = h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`;
     const tag = tripTag(r.trip, h.pgm);
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td><td>${esc(h.ml)}</td>` +
-      `<td>${h.grade ? `<span class="grade-${h.grade} frg-pg"><b class="frg-grade">${h.grade}</b>${c(bands.power, i, h.power)}</span>` : c(bands.power, i, h.power)}</td>` +
+    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td>` +
+      `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
       `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.mark5, i, fmtTime(h.m.avg_mark5))}</td>` +
@@ -1472,9 +1477,9 @@ function fullRaceGridHtml(r) {
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>L5 Mile</th><th>L5 Open¼</th><th>L5 Close¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Life Mark</th><th>Yr Mark</th><th>Purse Step</th><th>Post Rtg</th><th>Beaten L4</th><th>Rank</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>L5 Mile</th><th>L5 Open¼</th><th>L5 Close¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Life Mark</th><th>Yr Mark</th><th>Purse Step</th><th>Post Rtg</th><th>Beaten L4</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">L5 = plain average over the horse's last 5 real starts (separate from the scoring engine's own windows). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. Trend combines speed-figure and finish-position direction over recent starts. Power/Grade: the Grade letter and Power Rating shown together — see Core Contenders above for what the grade means. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
+    <div class="grid-note">L5 = plain average over the horse's last 5 real starts (separate from the scoring engine's own windows). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus early/mid/close quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
 }
 function underneathHtml(r) {
   const hs = r.ranked;

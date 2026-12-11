@@ -25,6 +25,8 @@
   --purple: #7e5aa8;
   --teal-l: #dff3f1;
   --teal: #1f7a6c;
+  /* v41: Full Race Grid's Trend dot needs its own orange (gold is already used elsewhere for "steady") */
+  --orange: #c05a1e;
   --bg: #f6f7f9;
   --card: #ffffff;
   --panel2: #eceef2;
@@ -54,6 +56,7 @@
   /* v39 */
   --purple-l: #2a2140; --purple: #b79ddc; --pill-purple-ink: #d9c6f0;
   --teal-l: #103029; --teal: #5fd4bf;
+  --orange: #ff9052;
 }
 /* printed/emailed PDF preview stays on the light palette no matter the on-screen theme — it's a page, not a UI */
 .print-root {
@@ -61,6 +64,7 @@
   --gold: #f2b134; --gold-l: #fdf1d6; --green: #1e7a46; --red: #b3261e;
   --navy: #14213d; --card: #ffffff; --bg: #f6f7f9;
   --purple-l: #ece4f7; --purple: #7e5aa8; --teal-l: #dff3f1; --teal: #1f7a6c;
+  --orange: #c05a1e;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); }
@@ -397,6 +401,13 @@ a.pill { text-decoration: none; }
 /* value colors */
 .gv { color: var(--green); font-weight: 700; }
 .bv { color: var(--red); font-weight: 700; }
+
+/* v41: Full Race Grid Trend column — a plain colored dot instead of text */
+.trend-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
+.trend-dot.trend-green { background: var(--green); }
+.trend-dot.trend-yellow { background: var(--gold); }
+.trend-dot.trend-red { background: var(--red); }
+.trend-dot.trend-orange { background: var(--orange); }
 .pill.badv { background: var(--pill-red-l, #fbe4e2); color: var(--red); }
 table.ht .s.gv, table.ht .s.bv { font-weight: 700; }
 
