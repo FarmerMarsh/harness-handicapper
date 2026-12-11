@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=43';
+import { parseProgram, fmtTime } from './parse.js?v=44';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, KEY_AT,
-} from './engine.js?v=43';
-import { learnAll, learnedMult } from './learn.js?v=43';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=43';
+} from './engine.js?v=44';
+import { learnAll, learnedMult } from './learn.js?v=44';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=44';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=43', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=44', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1390,8 +1390,9 @@ function betsHtml(r) {
   return `${picksTile(r)}<div class="bets">${triTile(r)}${valueTile(r)}</div>`;
 }
 
-// v35 (Marshall, Nov 29): Core Contenders grade cards + the expanded Full Race Grid + Underneath Strategy
-// Table — the HarnessElite-style dashboard concept. Grade/power/tag/badges were computed once in engine.js
+// v35 (Marshall, Nov 29): Core Contenders grade cards + the expanded Full Race Grid — the HarnessElite-style
+// dashboard concept (the Underneath Strategy Table that used to sit alongside these was removed in v43,
+// redundant once ML vs Our Line carried price + Pro/Con for every horse). Grade/power/tag/badges were computed once in engine.js
 // (coreContenders()); everything here is display only.
 const BADGE_DEFS = [['top3', 'Top 3'], ['dominant', 'Dominant'], ['fa', 'FA+'], ['sit', 'Sit+'], ['value', 'Value'], ['post', 'Post+'], ['driver', 'Driver+'], ['itm', 'ITM+']];
 function coreContendersHtml(r) {
@@ -1446,12 +1447,15 @@ function fullRaceGridHtml(r) {
   const col = (f) => hs.map(f);
   const bands = {
     power: bandAhead(col((h) => h.dataPower), 1),
+    fin5: bandAhead(col((h) => h.m.avg_fin5), -1),
     open5: bandAhead(col((h) => h.m.avg_open5), -1),
     mid5: bandAhead(col((h) => h.m.avg_midhalf5), -1),
     close5: bandAhead(col((h) => h.m.avg_close5), -1),
     yrW: bandAhead(col((h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null)), 1),
     yrT3: bandAhead(col((h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null)), 1),
     lifeW: bandAhead(col((h) => (h.m.life_starts >= 5 ? h.m.life_win : null)), 1),
+    yrMark: bandAhead(col((h) => h.m.yr_mark_adj), -1),
+    lifeMark: bandAhead(col((h) => h.m.life_mark_adj), -1),
     srYr: bandAhead(col((h) => h.m.sr_best_year), 1),
     pstep: bandAhead(col((h) => h.m.purse_step), -1),
     days: bandAhead(col((h) => h.m.days_real), -1),
@@ -1472,11 +1476,13 @@ function fullRaceGridHtml(r) {
     return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td>` +
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
+      `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.open5, i, h.m.avg_open5 != null ? h.m.avg_open5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.mid5, i, h.m.avg_midhalf5 != null ? h.m.avg_midhalf5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.close5, i, h.m.avg_close5 != null ? h.m.avg_close5.toFixed(1) : '—')}</td>` +
       `<td>${wt(h.m.yr_starts >= 3 ? h.m.yr_win : null, h.m.yr_top3, bands.yrW.get(i) || '', bands.yrT3.get(i) || '')}</td>` +
       `<td>${h.m.life_starts >= 5 ? c(bands.lifeW, i, pct0(h.m.life_win)) : '—'}</td>` +
+      `<td>${c(bands.yrMark, i, fmtTime(h.m.yr_mark))}/${c(bands.lifeMark, i, fmtTime(h.m.life_mark))}</td>` +
       `<td>${c(bands.srYr, i, h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—')}</td>` +
       `<td>${c(bands.pstep, i, pstepTxt)}</td>` +
       `<td>${c(bands.days, i, h.m.days_real != null ? `${h.m.days_real}d` : '—')}</td>` +
@@ -1486,26 +1492,10 @@ function fullRaceGridHtml(r) {
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Middle Race is the 1/4-to-3/4-pole stretch. Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
+    <div class="grid-note">L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
 }
-function underneathHtml(r) {
-  const hs = r.ranked;
-  if (hs.length < 4) return '';
-  const withMl = hs.filter((h) => h.mkt_dec != null);
-  if (withMl.length < 4) return '';
-  const byMl = [...withMl].sort((a, b) => a.mkt_dec - b.mkt_dec);
-  const mlRank = new Map(byMl.map((h, i) => [h.pgm, i + 1]));
-  const rows = [...withMl].map((h) => ({ h, mlR: mlRank.get(h.pgm), ourR: h.rank, gap: mlRank.get(h.pgm) - h.rank }))
-    .sort((a, b) => b.gap - a.gap);
-  const top = rows[0];
-  return `<div class="sec-label">Underneath Strategy Table</div><div class="grid-wrap"><table class="frg ust">
-    <thead><tr><th>ML Rank</th><th>Value Rank</th><th>Horse</th><th>ML</th><th>Power Rtg</th><th>Note</th></tr></thead>
-    <tbody>${rows.map((x) => `<tr class="${x === top && x.gap > 0 ? 'topval' : ''}"><td>${x.mlR}</td><td>${x.ourR}</td><td>${x === top && x.gap > 0 ? `<b>${esc(tc(x.h.name))}</b>` : esc(tc(x.h.name))}</td><td>${esc(x.h.ml)}</td><td>${x.h.power}</td><td>${x === top && x.gap > 0 ? 'Biggest gap between market rank and our rank — the exotics value play underneath.' : (x.h.pgm === r.fav?.pgm && x.ourR > 1 ? 'Market favorite, but our rank has him lower.' : '—')}</td></tr>`).join('')}</tbody></table></div>
-    <div class="grid-note">Ranks every horse by Market (ML) position vs our own rank — the horses whose rank beats their market price the most are the ones worth building underneath in an exacta/trifecta.</div>`;
-}
-
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
 // red when we rate it weaker (our decimal odds longer than ML's / "weak"). Uses the same decimal-odds pair
@@ -1605,7 +1595,7 @@ function parseOdds(t) {
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
+  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -2239,7 +2229,7 @@ function buildPrint() {
   </section>`;
   const races = c.races.map((r) => {
     const res = S.st.results[r.number] || [];
-    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
+    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
       <div class="pnotes"><span class="ord">OFFICIAL ORDER ${['1st', '2nd', '3rd', '4th'].map((l, i) => `${l}<span>${res[i] || ''}</span>`).join('')}</span>NOTES — RACE ${r.number} <span class="faint">· green = best in race, red = worst</span><br>${esc(S.st.notes[r.number] || '')}</div></section>`;
   }).join('');
   const root = $('#print');
