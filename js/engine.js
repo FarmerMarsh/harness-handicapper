@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=42';
+import { fmtTime } from './parse.js?v=43';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -245,10 +245,11 @@ export function horseMetrics(h, race, today, year) {
   m.close_best = cq.length ? Math.min(...cq) : null;
   const oq = clean.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
   m.open_q = oq.length ? mean(oq) : null;
-  // v41 (Marshall): mid (2nd quarter) average, same recency/clean window as open_q/close_q — feeds the
-  // new pure-data Power/Grade column (speed + early + mid + close, no model score involved).
-  const mq = clean.filter((p) => p.mid_q).map((p) => adj(p, 'mid_q', 0.25));
-  m.mid_q = mq.length ? mean(mq) : null;
+  // v43 (Marshall): "Middle Race" — the 1/4-to-3/4-pole stretch (quarters 2+3 combined) average, same
+  // recency/clean window as open_q/close_q — feeds the pure-data Power/Grade column and its own Full Race
+  // Grid column.
+  const mq = clean.filter((p) => p.midhalf_q).map((p) => adj(p, 'midhalf_q', 0.25));
+  m.midhalf_q = mq.length ? mean(mq) : null;
   const op = clean.filter((p) => p.open_pos).map((p) => p.open_pos);
   m.open_pos = op.length ? mean(op) : null;
   // v17 leave rate: how often he is 1st–3rd at the quarter (clean last 4); leaving from post 6+ earns a little extra
@@ -274,6 +275,10 @@ export function horseMetrics(h, race, today, year) {
   m.sr_avg = srs.length ? mean(srs) : null;
   const srall = last4.filter((p) => p.sr && !p.qua).map((p) => p.sr);
   m.sr_best = srall.length ? Math.max(...srall) : null;
+  // v43 (Marshall): fastest speed rating in the current calendar year (every qualifying start this year,
+  // not just the last 4) — a new Full Race Grid column, display-only like the other "key numbers" below.
+  const yearSRs = starts.filter((p) => p.sr && !p.qua && pdate(p.date) && new Date(pdate(p.date)).getUTCFullYear() === year).map((p) => p.sr);
+  m.sr_best_year = yearSRs.length ? Math.max(...yearSRs) : null;
   const fins = real.slice(0, 3).map((p) => p.finish || p.field || 8);
   m.avg_fin3 = fins.length ? mean(fins) : null;
   m.fins3 = fins;
@@ -288,6 +293,10 @@ export function horseMetrics(h, race, today, year) {
   const real5 = real.slice(0, 5);
   const fins5 = real5.map((p) => p.finish || p.field || 8);
   m.avg_fin5 = fins5.length ? mean(fins5) : null;
+  // v43 (Marshall): "Avg Lengths beaten last 5" — same construction as beaten4 (which stays untouched,
+  // it's a real scoring input), just over the 5-start display window the rest of this block already uses.
+  const bl5 = real5.map((p) => (p.finish === 1 ? 0 : p.brk || p.dnf ? 15 : Math.min(15, p.beaten ?? (p.finish ? 2 * (p.finish - 1) : 15))));
+  m.beaten5 = bl5.length ? mean(bl5) : null;
   // timing fields (mark/open/close) drop broken or DNF lines — a break only times a partial, garbage mile
   // (same exclusion isClean() already applies to the scoring windows above); finish position above does NOT
   // drop them, since a broken trip still produced a real, meaningful finish.
@@ -298,6 +307,9 @@ export function horseMetrics(h, race, today, year) {
   m.avg_open5 = oq5.length ? mean(oq5) : null;
   const cq5 = timed5.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));
   m.avg_close5 = cq5.length ? mean(cq5) : null;
+  // v43 (Marshall): "Middle Race" (1/4-to-3/4 pole) 5-start display window, same pattern as avg_open5/avg_close5.
+  const mq5 = timed5.filter((p) => p.midhalf_q).map((p) => adj(p, 'midhalf_q', 0.25));
+  m.avg_midhalf5 = mq5.length ? mean(mq5) : null;
   // v35: purse step up/down vs. the horse's own recent starts (from Marshall's original project notes)
   const recentPurses = real.slice(0, 3).filter((p) => p.purse).map((p) => p.purse);
   m.purse_recent = recentPurses.length ? mean(recentPurses) : null;
@@ -450,23 +462,37 @@ function norm(vals, higherBetter = true, missing = 0.25) {
 
 // v41 (Marshall): Full Race Grid's "Power/Grade" column, rebuilt to be pure data — no model score/rank
 // involved at all. Composite of 4 field-relative components, each already real-data metrics computed in
-// horseMetrics(): speed (sr_avg, higher better), early (open_q, lower better), mid (mid_q, lower better),
-// close (close_q, lower better). Equal-weighted average of the 4 norm()'d components, 0-100 scale; Grade
-// letter uses the same A/B/C band as before (rank1/ranks2-3/ranks4-6) but off THIS ranking, not h.rank.
-// Deliberately separate from h.power/h.grade (score*10 / model-rank), which still drive Core Contenders'
-// badges, tags and the ITM-rate-validated grade cutline there — this is a different column, different data.
+// horseMetrics(): speed (sr_avg, higher better), early (open_q, lower better), middle race (midhalf_q, the
+// 1/4-to-3/4-pole stretch, lower better), close (close_q, lower better). Equal-weighted average of the 4
+// norm()'d components, 0-100 scale; Grade letter uses the same A/B/C band as before (rank1/ranks2-3/ranks4-6)
+// but off THIS ranking, not h.rank. Deliberately separate from h.power/h.grade (score*10 / model-rank), which
+// still drive Core Contenders' badges, tags and the ITM-rate-validated grade cutline there — this is a
+// different column, different data.
 function dataPowerGrade(hs) {
   const speed = norm(hs.map((h) => h.m.sr_avg), true);
   const early = norm(hs.map((h) => h.m.open_q), false);
-  const mid = norm(hs.map((h) => h.m.mid_q), false);
+  const mid = norm(hs.map((h) => h.m.midhalf_q), false);
   const close = norm(hs.map((h) => h.m.close_q), false);
   hs.forEach((h, i) => {
-    const has = h.m.sr_avg != null || h.m.open_q != null || h.m.mid_q != null || h.m.close_q != null;
+    const has = h.m.sr_avg != null || h.m.open_q != null || h.m.midhalf_q != null || h.m.close_q != null;
     h.dataPower = has ? Math.round(25 * (speed[i] + early[i] + mid[i] + close[i])) : null;
   });
   const byPower = [...hs].filter((h) => h.dataPower != null).sort((a, b) => b.dataPower - a.dataPower);
   byPower.forEach((h, i) => { h.dataGrade = i === 0 ? 'A' : i <= 2 ? 'B' : i <= 5 ? 'C' : null; });
   hs.filter((h) => h.dataPower == null).forEach((h) => { h.dataGrade = null; });
+  // v43 (Marshall): adjust each horse's post-position rating (h.m.post_idx, the track win-index number that
+  // already drives scoring) by their own opening-quarter speed rank — a fast-opening horse in an outside
+  // post is less exposed to that post's usual bias than a slow-opening horse drawn in the very same post, so
+  // the post rating shifts toward the field's best (for fast-early horses) or worst (for slow-early horses),
+  // scaled to about a third of the field's own best-to-worst post-index spread ("moderate", Marshall's call).
+  // Reuses the same `early` rank dataPower already computed above — this is display-only, it doesn't feed
+  // back into win_prob (post_idx itself already does that).
+  const postVals = hs.map((h) => h.m.post_idx).filter((v) => v != null);
+  const postSpread = postVals.length > 1 ? Math.max(...postVals) - Math.min(...postVals) : 0;
+  hs.forEach((h, i) => {
+    if (h.m.post_idx == null) { h.m.post_adj = null; return; }
+    h.m.post_adj = h.m.post_idx + (early[i] - 0.5) * 2 * (postSpread / 3);
+  });
 }
 
 function driverKey(name) {
@@ -608,13 +634,26 @@ const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
 const EX_CUTS = [0.078, 0.09, 0.10, 0.117], TRI_CUTS = [0.046, 0.058, 0.07, 0.083];   // v17: re-cut to fifths after the blend
 
-// v39 (Marshall, Dec 5): part-wheel tier — a real but not-clear-cut standout (reuses the existing 3-star
-// cut, 22%, as the floor — already the "real signal, not just noise" bar everywhere else in the app) still
-// gets keyed on top rather than lumped into a box with horses we don't actually favor. Narrower underneath
-// than a full KEY, though: 2 horses in smaller fields, 3 in bigger ones (9+), scaling with field size.
-export const PART_AT = 0.22;
-const partWheelWidth = (n) => (n >= 9 ? 3 : 2);
-// Exact combo hit probability for ANY trifecta leg construction (key/part-wheel/box/overlay alike),
+// v43 (Marshall, Dec 11): exotics are no longer forced onto every race. A trifecta/exacta only gets
+// recommended in one of two situations: (1) a genuine KEY — the top horse clears the 30% win bar on his
+// own, keyed over the rest; or (2) a CLUSTER — no single standout, but 2-3 horses sit clearly bunched
+// together and clearly clear of the rest of the field (Marshall's own example: 25/23/22 to win, everyone
+// else sub-15 — box those three). Anything short of both is a PASS: no forced trifecta/exacta on a race
+// that doesn't actually have a real read. CLUSTER_GAP is how much clear air the cluster needs over the
+// next horse down; CLUSTER_SPREAD is how tight the cluster itself has to be to still count as "bunched."
+const CLUSTER_GAP = 0.07, CLUSTER_SPREAD = 0.10;
+function clusterBox(race) {
+  const rk = race.ranked;
+  if (keyWinner(race) || rk.length < 4) return null;   // a true standout is a KEY, not a cluster
+  for (const k of [3, 2]) {
+    if (rk.length < k + 1) continue;
+    const spread = rk[0].win_prob - rk[k - 1].win_prob;
+    const gap = rk[k - 1].win_prob - rk[k].win_prob;
+    if (spread <= CLUSTER_SPREAD && gap >= CLUSTER_GAP) return { k, idxs: Array.from({ length: k }, (_, i) => i) };
+  }
+  return null;
+}
+// Exact combo hit probability for ANY trifecta leg construction (key/cluster/overlay alike),
 // reusing the same validated Plackett-Luce simulation every other trifecta number already comes from
 // (race.sim.tri — exact 1-2-3 finish orders over 40,000 draws) rather than approximating a new one.
 function triLegsHit(race, legs) {
@@ -660,6 +699,7 @@ export function legsText(legs) {
 function trifectaCall(race) {
   const rk = race.ranked, s = race.sim, base = wagerBase(race, 'TRIFECTA') ?? 1.0;
   const pg = (i) => rk[i].pgm;
+  const pass = (why) => ({ type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '', why });
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '' };
   const pc = (i) => Math.round((rk[i] ? rk[i].win_prob : 0) * 100);
   const caution = race.confidence <= 2 && race.undercard <= 2;
@@ -669,35 +709,30 @@ function trifectaCall(race) {
     return { type: 'KEY', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs, combos: 6, cost: 6 * base, hit: s.key_1_over_234, base, caution, conf: starsFor(s.key_1_over_234, TRI_CUTS),
       strength: `Winner ${pc(0)}% to win (over 30%) — key him on top over the next three.` };
   }
-  // v39: a real but not-clear-cut standout (22%-30% to win) still gets keyed on top, win-or-bust, instead of
-  // boxed in with horses we don't actually favor — just with a field-size-scaled underneath narrower than a
-  // full KEY (the w=3 case below IS the full-KEY construction, so this is the same math, just lighter).
-  if (rk[0].win_prob >= PART_AT && rk.length >= 4) {
-    const w = partWheelWidth(rk.length);
-    const underIdx = Array.from({ length: w }, (_, i) => i + 1);
-    const under = underIdx.map(pg);
-    const hit = triLegsHit(race, [[0], underIdx, underIdx]);
-    const combos = w * (w - 1);
-    return { type: 'PART', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs: [[pg(0)], under, under], combos, cost: combos * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
-      strength: `Winner ${pc(0)}% to win (22%-30%, a real but not clear-cut standout) — key him on top over the next ${w === 2 ? 'two' : 'three'}, lighter than a full key.` };
+  // v43: no single standout, but a tight top cluster clearly clear of the rest — box it rather than force
+  // either a key (there isn't one) or a box of horses we don't actually favor (the old unconditional fallback).
+  const cl = race.cluster && race.cluster.k === 3 ? race.cluster : null;
+  if (cl) {
+    const top = cl.idxs.map(pg);
+    return { type: 'CLUSTER', text: top.map((x) => '#' + x).join('-'), legs: [top, top, top], combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
+      strength: `No clear standout, but ${top.map((_, i) => `${pc(i)}%`).join(' / ')} are clearly bunched and clearly clear of the rest — box the three.` };
   }
-  const top = [pg(0), pg(1), pg(2)];
-  return { type: 'BOX', text: top.map((x) => '#' + x).join('-'), legs: [top, top, top], combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-    strength: `Top pick ${pc(0)}% to win (22% or less) — box the top three: ${pc(0)}% / ${pc(1)}% / ${pc(2)}%.` };
+  return pass(rk.length < 4 ? 'needs at least 4 horses' : 'no clear standout and no real top cluster to box');
 }
 
 function exactaCall(race) {
   const rk = race.ranked, s = race.sim, base = wagerBase(race, 'EXACTA');
   const pg = (i) => rk[i].pgm;
-  // every race gets an exacta (Marshall, Nov 16); $1 when the program doesn't print a minimum
   const b = base ?? 1;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base: b, legs: null };
-  // v39: a part-wheel trifecta still has the top horse genuinely keyed on top, so the exacta follows the
-  // same key-style construction it always has for a KEY trifecta — only the trifecta's own underneath width
-  // changes between the two, not whether the exacta treats the top horse as singled.
-  if (race.trifecta.type === 'KEY' || race.trifecta.type === 'PART') return { type: 'KEY', text: `#${pg(0)} over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
-  const t = [pg(0), pg(1)];   // Marshall: exacta box is always two horses
-  return { type: 'BOX', text: t.map((x) => '#' + x).join('-'), legs: [t, t], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
+  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${pg(0)} over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
+  // v43: a cluster also covers the exacta — box the top 2 of the cluster (same "exacta box is always two
+  // horses" convention as before), even for the k=2 cluster case where there's no 3rd horse for a trifecta.
+  if (race.cluster) {
+    const t = race.cluster.idxs.slice(0, 2).map(pg);
+    return { type: 'CLUSTER', text: t.map((x) => '#' + x).join('-'), legs: [t, t], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
+  }
+  return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: 0, base: b, legs: null, why: 'no clear standout and no real top cluster to box' };
 }
 
 function superfectaCall(race) {
@@ -1159,6 +1194,7 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   if (!sim) return race;
   race.sim = simulate(ranked);
   race.undercard = undercardConf(race.sim);
+  race.cluster = clusterBox(race);
   race.trifecta = trifectaCall(race);
   race.exacta = exactaCall(race);
   race.superfecta = superfectaCall(race);

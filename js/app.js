@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=42';
+import { parseProgram, fmtTime } from './parse.js?v=43';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard,
-} from './engine.js?v=42';
-import { learnAll, learnedMult } from './learn.js?v=42';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=42';
+  bestBetOfCard, KEY_AT,
+} from './engine.js?v=43';
+import { learnAll, learnedMult } from './learn.js?v=43';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=43';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -126,7 +126,7 @@ function oddsStr(x) {
 }
 const baseLabel = (b) => (b == null ? '' : b === 0.5 ? '50¢' : b >= 1 ? `$${b.toFixed(0)}` : `${Math.round(b * 100)}¢`);
 const trk = (t) => esc((t || '').replace('Á', '⅝').replace('Â', '⅞'));
-const kind = (t) => (t.type.startsWith('KEY') ? 'key' : t.type.startsWith('PART') ? 'part' : t.type.startsWith('BOX') ? 'box' : t.type.startsWith('OVERLAY') ? 'overlay' : 'pass');
+const kind = (t) => (t.type.startsWith('KEY') ? 'key' : t.type.startsWith('CLUSTER') ? 'cluster' : t.type.startsWith('OVERLAY') ? 'overlay' : 'pass');
 const raceOf = (n) => S.card && S.card.races.find((r) => r.number === n);
 const horseOf = (r, pgm) => r.horses.find((h) => h.pgm === pgm);
 const curRace = () => +(location.hash.match(/race\/(\d+)/) || [])[1];
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=42', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=43', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1303,11 +1303,20 @@ function projHtml(r) {
 }
 
 // v39: a trifecta/exacta call's type is now KEY, PART (part-wheel) or BOX; label/verb both follow it.
-const CALL_LABEL = { KEY: 'KEY', PART: 'PART-WHEEL', BOX: 'BOX' };
-const CALL_VERB = { KEY: 'Key', PART: 'Part-wheel', BOX: 'Box' };
+const CALL_LABEL = { KEY: 'KEY', CLUSTER: 'CLUSTER' };
+const CALL_VERB = { KEY: 'Key', CLUSTER: 'Box' };
+// v43 (Marshall, Dec 11): exotics aren't forced onto every race anymore — trifecta and/or exacta can each
+// independently come back PASS (no genuine KEY standout and no real top CLUSTER to box). When BOTH pass,
+// this tile either disappears entirely (nothing to show) or, if there's still an Overlay, shows just that
+// plus a one-line "passing on this one" note instead of a priced ticket that isn't really there.
 function triTile(r) {
   const t = r.trifecta, ex = r.exacta, su = r.superfecta;
   if (t.type === 'N/A') return `<div class="bet"><div class="lbl">EXACTA &amp; TRIFECTA</div><div class="call faint">Field too small</div></div>`;
+  const tPass = t.type === 'PASS', exPass = ex.type === 'PASS' || ex.type === 'N/A';
+  if (tPass && exPass) {
+    if (!r.overlay) return '';
+    return `<div class="bet pass"><div class="lbl">EXACTA &amp; TRIFECTA</div><div class="call faint">No clear standout or cluster — passing on this one.</div>${overlayTile(r)}</div>`;
+  }
   const st = (x) => (x.conf ? `<span class="stars sm">${stars(x.conf)}</span> <b>${x.conf}/5</b>` : '');
   const pd = (S.st.played || {})[r.number] || {};
   const chk = (k) => `<label class="plchk"><input type="checkbox" data-played="${k}" data-n="${r.number}" ${pd[k] ? 'checked' : ''}> played</label>`;
@@ -1315,10 +1324,10 @@ function triTile(r) {
   const line = (name, x) => `<div class="playrow"><div class="pl-h"><span class="lbl">${name} — ${CALL_LABEL[x.type] || x.type}</span><span class="pl-c">${st(x)} ${chk(name.toLowerCase())}</span></div>
     <div class="call">${CALL_VERB[x.type] || x.type} ${esc(x.text)}</div>
     <div class="det">${x.combos} combos · ${dollars(x.cost)} at ${baseLabel(x.base)} · model hit ~${Math.round(x.hit * 100)}%${suggest(x)}</div></div>`;
-  return `<div class="bet ${kind(t)} main">
-    ${ex.type === 'N/A' ? '' : line('EXACTA', ex)}
-    ${line('TRIFECTA', t)}
-    <div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>
+  return `<div class="bet ${kind(tPass ? ex : t)} main">
+    ${exPass ? '' : line('EXACTA', ex)}
+    ${tPass ? '' : line('TRIFECTA', t)}
+    ${tPass ? '' : `<div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>`}
     ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})${suggest(su)}</span> ${chk('superfecta')}</div>` : ''}
     ${overlayTile(r)}</div>`;
 }
@@ -1364,15 +1373,17 @@ function valueTile(r) {
 // list — Win on the top pick, an Exacta box of the top 3, and (when a genuine value horse exists outside the
 // top 3) a keyed Exacta pairing the top pick with that value horse. Reuses race.value (valueCall) rather than
 // inventing a new price-finding step.
+// v43 (Marshall, Dec 11): no more fixed WIN + EXACTA BOX template on every race. WIN only shows when the top
+// horse actually clears the 30% key bar; the exacta/trifecta line is just a pointer to the detailed card
+// below (triTile already has the real numbers) and only appears when there's a real KEY or CLUSTER case —
+// a race with neither, and no overlay, plainly says so rather than forcing a bet that isn't really there.
 function picksTile(r) {
   const rk = r.ranked;
-  if (rk.length < 3) return '';
-  const top = rk[0], second = rk[1], third = rk[2];
-  const rows = [`<div class="pick-row">Race ${r.number} — $2 WIN — #${top.pgm} ${esc(tc(top.name))}</div>`];
-  if (second && third) rows.push(`<div class="pick-row">Race ${r.number} — $2 EXACTA BOX — #${top.pgm}, #${second.pgm}, #${third.pgm}</div>`);
-  // v39: the old ad hoc "value horse outside top 3" line is now the full Overlay tile below (race.overlay,
-  // engine.js's overlayCall()) — same good-value bar, just promoted to a real priced ticket instead of a note.
+  const rows = [];
+  if (rk.length && rk[0].win_prob > KEY_AT) rows.push(`<div class="pick-row">Race ${r.number} — $2 WIN — #${rk[0].pgm} ${esc(tc(rk[0].name))}</div>`);
+  if (r.trifecta && (r.trifecta.type === 'KEY' || r.trifecta.type === 'CLUSTER')) rows.push(`<div class="pick-row">Race ${r.number} — see the Exacta/Trifecta below</div>`);
   if (r.overlay) rows.push(`<div class="pick-row">Race ${r.number} — see the Overlay ticket below for #${r.overlay.pgm}</div>`);
+  if (!rows.length) rows.push(`<div class="pick-row faint">No strong read on this race — nothing recommended.</div>`);
   return `<div class="sec-label">Picks to consider</div><div class="picks-list">${rows.join('')}</div>`;
 }
 function betsHtml(r) {
@@ -1399,7 +1410,7 @@ function coreContendersHtml(r) {
       <div class="cc-badges">${badges}</div></div>`;
   };
   const dropped = r.ranked.filter((h) => !h.grade);
-  const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${h.pgm} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the field table below, same as always.</div>` : '';
+  const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${h.pgm} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the ML vs Our Line table below, same as always.</div>` : '';
   return `<div class="sec-label">Core Contenders</div><div class="cc-grid">${rk.map(card).join('')}</div>${droppedNote}`;
 }
 
@@ -1435,18 +1446,17 @@ function fullRaceGridHtml(r) {
   const col = (f) => hs.map(f);
   const bands = {
     power: bandAhead(col((h) => h.dataPower), 1),
-    fin5: bandAhead(col((h) => h.m.avg_fin5), -1),
-    mark5: bandAhead(col((h) => h.m.avg_mark5), -1),
     open5: bandAhead(col((h) => h.m.avg_open5), -1),
+    mid5: bandAhead(col((h) => h.m.avg_midhalf5), -1),
     close5: bandAhead(col((h) => h.m.avg_close5), -1),
     yrW: bandAhead(col((h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null)), 1),
     yrT3: bandAhead(col((h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null)), 1),
     lifeW: bandAhead(col((h) => (h.m.life_starts >= 5 ? h.m.life_win : null)), 1),
-    lifeMark: bandAhead(col((h) => h.m.life_mark_adj), -1),
-    yrMark: bandAhead(col((h) => h.m.yr_mark_adj), -1),
+    srYr: bandAhead(col((h) => h.m.sr_best_year), 1),
     pstep: bandAhead(col((h) => h.m.purse_step), -1),
-    post: bandAhead(col((h) => h.m.post_rating), 1),
-    beaten4: bandAhead(col((h) => h.m.beaten4), -1),
+    days: bandAhead(col((h) => h.m.days_real), -1),
+    post: bandAhead(col((h) => h.m.post_adj), 1),
+    beaten5: bandAhead(col((h) => h.m.beaten5), -1),
   };
   const c = (map, i, html) => hv(map.get(i) || '', html);
   const TREND_DOT = { Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' };
@@ -1462,24 +1472,23 @@ function fullRaceGridHtml(r) {
     return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td>` +
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
-      `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
-      `<td>${c(bands.mark5, i, fmtTime(h.m.avg_mark5))}</td>` +
       `<td>${c(bands.open5, i, h.m.avg_open5 != null ? h.m.avg_open5.toFixed(1) : '—')}</td>` +
+      `<td>${c(bands.mid5, i, h.m.avg_midhalf5 != null ? h.m.avg_midhalf5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.close5, i, h.m.avg_close5 != null ? h.m.avg_close5.toFixed(1) : '—')}</td>` +
       `<td>${wt(h.m.yr_starts >= 3 ? h.m.yr_win : null, h.m.yr_top3, bands.yrW.get(i) || '', bands.yrT3.get(i) || '')}</td>` +
       `<td>${h.m.life_starts >= 5 ? c(bands.lifeW, i, pct0(h.m.life_win)) : '—'}</td>` +
-      `<td>${c(bands.lifeMark, i, fmtTime(h.m.life_mark))}</td>` +
-      `<td>${c(bands.yrMark, i, fmtTime(h.m.yr_mark))}</td>` +
+      `<td>${c(bands.srYr, i, h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—')}</td>` +
       `<td>${c(bands.pstep, i, pstepTxt)}</td>` +
-      `<td>${c(bands.post, i, h.m.post_rating != null ? h.m.post_rating.toFixed(1) : '—')}</td>` +
-      `<td>${c(bands.beaten4, i, h.m.beaten4 != null ? h.m.beaten4.toFixed(1) : '—')}</td>` +
+      `<td>${c(bands.days, i, h.m.days_real != null ? `${h.m.days_real}d` : '—')}</td>` +
+      `<td>${c(bands.post, i, h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—')}</td>` +
+      `<td>${c(bands.beaten5, i, h.m.beaten5 != null ? h.m.beaten5.toFixed(1) : '—')}</td>` +
       `<td>${h.rank}</td></tr>`;
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>L5 Mile</th><th>L5 Open¼</th><th>L5 Close¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Life Mark</th><th>Yr Mark</th><th>Purse Step</th><th>Post Rtg</th><th>Beaten L4</th><th>Rank</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">L5 = plain average over the horse's last 5 real starts (separate from the scoring engine's own windows). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus early/mid/close quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
+    <div class="grid-note">Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Middle Race is the 1/4-to-3/4-pole stretch. Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
 }
 function underneathHtml(r) {
   const hs = r.ranked;
@@ -1502,18 +1511,24 @@ function underneathHtml(r) {
 // red when we rate it weaker (our decimal odds longer than ML's / "weak"). Uses the same decimal-odds pair
 // (mkt_dec/line_dec) the good/bad-value calls already compare, just surfaced for the whole field at a glance
 // rather than only the flagged value horses.
+// v43 (Marshall): Pro/Con moved here from the removed bottom cards/table section — every horse still gets
+// its full pros/cons list (important ones still bold, via the existing pcList()), just living next to the
+// ML/Our Line read instead of a separate section. Widened from "horses with a market price" to every ranked
+// horse so a scratch-adjacent or no-ML horse doesn't silently lose its Pro/Con.
 function mlVsLineHtml(r) {
-  const hs = r.ranked.filter((h) => h.mkt_dec != null && h.line_dec != null);
+  const hs = r.ranked;
   if (!hs.length) return '';
   const rows = hs.map((h) => {
-    const cls = h.line_dec < h.mkt_dec ? 'gv' : h.line_dec > h.mkt_dec ? 'bv' : '';
+    const hasLine = h.mkt_dec != null && h.line_dec != null;
+    const cls = hasLine ? (h.line_dec < h.mkt_dec ? 'gv' : h.line_dec > h.mkt_dec ? 'bv' : '') : '';
     const tag = cls === 'gv' ? ' <span class="muted">(stronger)</span>' : cls === 'bv' ? ' <span class="muted">(weak)</span>' : '';
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}"><b>${esc(h.line)}</b>${tag}</td></tr>`;
+    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}">${h.line ? `<b>${esc(h.line)}</b>${tag}` : '—'}</td>` +
+      `<td class="pcol">${h.pros ? pcList(h.pros, 'pro') : ''}</td><td class="pcol">${h.cons ? pcList(h.cons, 'con') : ''}</td></tr>`;
   }).join('');
   return `<div class="sec-label">ML vs Our Line</div><div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Our Line</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Our Line</th><th>Pro</th><th>Con</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">Green our-line = we rate the horse stronger than the morning line (shorter odds). Red = weaker (longer odds) than the ML.</div>`;
+    <div class="grid-note">Green our-line = we rate the horse stronger than the morning line (shorter odds). Red = weaker (longer odds) than the ML. Bolded pros/cons are the bigger factors.</div>`;
 }
 
 // shared by the race-page "Official order" selects and the all-races-at-once results grid
@@ -1531,11 +1546,11 @@ function renderRace(n) {
   if (snap && res.filter(Boolean).length) {
     const g = gradeRace(snap, res.filter(Boolean).map(Number));
     const mark = (v) => (v == null ? '<span class="faint">no play</span>' : v ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
-    // v25 (Marshall): a KEY'd top pick has to win outright to count — 2nd/3rd is a miss, not partial "in the
-    // money" credit. A BOX'd top pick still gets "in the money" short of an outright win. Matches the quick grid.
-    // v39: a PART-WHEEL top pick is keyed exactly the same way (win-or-bust), so it's treated the same as KEY here.
-    const keyed = snap.plays.trifecta && (snap.plays.trifecta.type === 'KEY' || snap.plays.trifecta.type === 'PART');
-    const pickStatus = g.win ? '<span class="ok">won</span>' : keyed ? '<span class="no">miss</span>' : g.itm ? '<span class="ok">in the money</span>' : '<span class="no">out</span>';
+    // v43 (Marshall): there's no more unconditional win recommendation — we only called a win pick on this
+    // horse if it cleared the 30% key bar at the time (snap.top.p is exactly what scoreRace saw then), so
+    // grade it that way: no key pick at all reads as "no play," same as an exacta/trifecta we didn't call.
+    const hadKey = snap.top.p > KEY_AT;
+    const pickStatus = !hadKey ? '<span class="faint">no play</span>' : g.win ? '<span class="ok">won</span>' : '<span class="no">miss</span>';
     graded = `<div class="graded">Pick #${snap.order[0]}: ${pickStatus} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)} · Superfecta ${mark(g.superfecta)}</div>`;
   }
   return `
@@ -1545,7 +1560,6 @@ function renderRace(n) {
   <div id="raceTop">${raceTopHtml(r)}</div>
   <div class="tunebar"><button class="btn small ${S.tuneOpen ? 'primary' : ''}" data-act="tune" aria-expanded="${S.tuneOpen}">${S.tuneOpen ? 'Hide weights' : 'Tune weights'}</button><span id="wbadge">${weightsBadge()}</span>${r.base_parts && r.base_parts.length ? `<span class="note">Normal here: ${esc(r.base_parts.join(' · '))}</span>` : ''}</div>
   ${S.tuneOpen ? tuneHtml(true) : ''}
-  <div id="raceBody">${raceBodyHtml(r)}</div>
   <div class="notes">
     <div class="panel"><h3>Notes — Race ${n}</h3><textarea data-notes="${n}" placeholder="Your notes for this race…">${esc(S.st.notes[n] || '')}</textarea></div>
     <div class="panel"><h3>Official order</h3><div class="order">
@@ -1736,14 +1750,12 @@ function quickResultsGrid() {
     let status = '<span class="faint">—</span>', tix = '<span class="faint">—</span>';
     if (snap && res.filter(Boolean).length) {
       const g = gradeRace(snap, res.filter(Boolean).map(Number));
-      // v25 (Marshall): a KEY'd top pick has to win outright to count — finishing 2nd or 3rd is a miss, not
-      // partial "in the money" credit. A BOX'd top pick still gets "in the money" short of an outright win.
-      // v39: a PART-WHEEL top pick is keyed exactly the same way (win-or-bust), so it's treated the same as KEY here.
-      const keyed = snap.plays.trifecta && (snap.plays.trifecta.type === 'KEY' || snap.plays.trifecta.type === 'PART');
-      status = g.win ? '<span class="ok">won</span>'
-        : keyed ? '<span class="no">miss</span>'
-        : g.itm ? '<span class="ok">in the money</span>'
-        : '<span class="no">out</span>';
+      // v43 (Marshall): no more unconditional win recommendation — only grade a win pick when this horse
+      // actually cleared the 30% key bar at the time (snap.top.p, same number scoreRace saw then).
+      const hadKey = snap.top.p > KEY_AT;
+      status = !hadKey ? '<span class="faint">no play</span>'
+        : g.win ? '<span class="ok">won</span>'
+        : '<span class="no">miss</span>';
       // Exacta/trifecta hit already means "KEY'd horse won outright" / "BOX'd horses landed in any order" —
       // legsHit() enforces that distinction, this just surfaces it as a quick green/red read.
       const pill = (hit) => (hit == null ? '<span class="faint">—</span>' : hit ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
@@ -2056,7 +2068,7 @@ function methodHtml() {
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
   <p><b>Added points</b>: lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
-  <p><b>Exacta &amp; trifecta</b>: every race gets both, and the trifecta now has three tiers (v39). Over 30% to win: KEY him — exacta over the next two, trifecta over the next three. 22%-30% (a real but not clear-cut standout): PART-WHEEL — still keyed on top, win-or-bust, but with a narrower underneath than a full key (2 horses in smaller fields, 3 in fields of 9+, same width a full key always uses). Under 22% (bunched field): BOX — exacta the top two, trifecta the top three. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Win pick</b> (v43): only called when the top horse clears 30% to win — below that, no structured win recommendation on a race, same as exacta/trifecta below. <b>Exacta &amp; trifecta</b> (v43) are no longer forced onto every race — each only shows up in one of two situations. <b>KEY</b>: the top horse is over 30% to win — key him, exacta over the next two, trifecta over the next three. <b>CLUSTER</b>: no single standout, but 2–3 horses sit clearly bunched together (within 10 points of each other) and clearly clear of the rest of the field (at least a 7-point gap to the next horse down) — box them (exacta the top two of the cluster, trifecta all three when there are three). Neither condition met: <b>PASS</b> — nothing forced, same as a race with no good value horse. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
   <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (ML 5-1, our line 10-1).</p>
   <p><b>Overlay ticket</b> (v39, replaces the old ad hoc value-exacta note from v35): when a genuine good-value horse sits outside the top 3, it gets its own small ticket block — a straight $1 exacta of the top pick over it, and a $3 trifecta boxing the top 2 picks with it. Only shown when a horse actually clears the good-value bar above.</p>
@@ -2141,7 +2153,7 @@ function cardHighlights() {
   const races = c.races.filter((r) => r.ranked.length > 1);
   const gapOf = (r) => r.ranked[0].pick - r.ranked[1].pick;
   const best = [...races].sort((a, b) => (b.confidence - a.confidence) || (gapOf(b) - gapOf(a))).slice(0, 5);
-  const tris = [...races].filter((r) => r.trifecta.type !== 'N/A')
+  const tris = [...races].filter((r) => !['N/A', 'PASS'].includes(r.trifecta.type))
     .sort((a, b) => (b.trifecta.hit - a.trifecta.hit)).slice(0, 5);
   const exs = [...races].filter((r) => !['N/A', 'PASS'].includes(r.exacta.type))
     .sort((a, b) => (b.exacta.hit / Math.sqrt(b.exacta.combos)) - (a.exacta.hit / Math.sqrt(a.exacta.combos))).slice(0, 5);
@@ -2226,11 +2238,8 @@ function buildPrint() {
     <div class="spend"><b>Card plan ${dollars(H.plan.spent)} of ${dollars(H.plan.budget)}:</b> ${planText(H.plan)} <span class="muted">(✓ on page 1)</span>${H.plan.out.length ? `<br><span class="small muted">Left out to stay on budget: ${H.plan.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')} — playing everything would be ${dollars(H.plan.all)}.</span>` : ''}</div>
   </section>`;
   const races = c.races.map((r) => {
-    const scrSet = new Set(S.st.scratches[r.number] || []);
-    const sorted = [...r.horses].sort((a, b) => a.pgm - b.pgm);
     const res = S.st.results[r.number] || [];
-    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
-      ${horseTable(r, sorted, scrSet, true)}
+    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${underneathHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
       <div class="pnotes"><span class="ord">OFFICIAL ORDER ${['1st', '2nd', '3rd', '4th'].map((l, i) => `${l}<span>${res[i] || ''}</span>`).join('')}</span>NOTES — RACE ${r.number} <span class="faint">· green = best in race, red = worst</span><br>${esc(S.st.notes[r.number] || '')}</div></section>`;
   }).join('');
   const root = $('#print');
@@ -2323,7 +2332,7 @@ function emailBody() {
   L.push('BEST BETS');
   for (const r of H.best) L.push(`  R${r.number} #${r.ranked[0].pgm} ${tc(r.ranked[0].name)} (ML ${r.ranked[0].ml}, our line ${r.ranked[0].line}) ${r.confidence}/5`);
   L.push('', 'TRIFECTAS');
-  for (const r of S.card.races) if (r.trifecta.type !== 'N/A') L.push(`  R${r.number} ${tc(r.trifecta.type)} ${r.trifecta.text}`);
+  for (const r of S.card.races) if (!['N/A', 'PASS'].includes(r.trifecta.type)) L.push(`  R${r.number} ${tc(r.trifecta.type)} ${r.trifecta.text}`);
   if (H.good.length) { L.push('', 'GOOD VALUE (ML -> our line)'); for (const { r, h } of H.good.slice(0, 6)) L.push(`  R${r.number} #${h.pgm} ${tc(h.name)} ${h.ml.replace('/', '-')} -> ${h.line}`); }
   const plays = H.plans.filter((x) => x.t.verdict === 'PLAY');
   if (plays.length) { L.push('', 'PICK PLAYS'); for (const { b, t } of plays) L.push(`  ${b.name} R${b.races[0]}-${b.races[b.races.length - 1]}: ${ticketLine(t)} = $${t.cost.toFixed(2)}`); }

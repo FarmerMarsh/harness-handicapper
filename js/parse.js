@@ -147,10 +147,15 @@ function parsePPRow(ws) {
     row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? mar : 0);
     row.open_pos = c1.pos;
   } else { row.open_q = null; row.open_pos = null; }
-  // v41 (Marshall): mid (2nd quarter / half-mile) time, same margin-vs-leader derivation as open_q above,
-  // but off the 2nd call and lead_q2 — feeds the new pure-data Power/Grade column.
-  const c2 = calls[1];
-  row.mid_q = (c2 && row.lead_q2 != null && c2.pos) ? row.lead_q2 + 0.2 * (c2.pos > 1 ? (c2.margin || 0) : 0) : null;
+  // v43 (Marshall): "Middle Race" — the 1/4-pole-to-3/4-pole stretch (quarters 2+3 combined), computed as a
+  // single elapsed span rather than two separately-approximated quarters summed (which would double-count a
+  // margin the horse was already carrying at the first call). lead_q3 - lead_q1 is the leader's own elapsed
+  // time over that stretch; adding 0.2s/length for the horse's margin CHANGE from the 1/4 call to the 3/4
+  // call (not the raw margin at either call) nets out ground gained/lost specifically during that stretch.
+  const c1b = calls[0], c3 = calls[2];
+  row.midhalf_q = (c1b && c3 && row.lead_q1 != null && row.lead_q3 != null && c1b.pos && c3.pos)
+    ? (row.lead_q3 - row.lead_q1) + 0.2 * ((c3.margin || 0) - (c1b.margin || 0))
+    : null;
   return row;
 }
 
@@ -468,8 +473,10 @@ function parseUSTARow(ws, dateText, year) {
     row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? (c1.margin || 0) : 0);
     row.open_pos = c1.pos;
   } else { row.open_q = null; row.open_pos = null; }
-  const c2 = row.calls[1];
-  row.mid_q = (c2 && row.lead_q2 != null && c2.pos) ? row.lead_q2 + 0.2 * (c2.pos > 1 ? (c2.margin || 0) : 0) : null;
+  const c3 = row.calls[2];
+  row.midhalf_q = (c1 && c3 && row.lead_q1 != null && row.lead_q3 != null && c1.pos && c3.pos)
+    ? (row.lead_q3 - row.lead_q1) + 0.2 * ((c3.margin || 0) - (c1.margin || 0))
+    : null;
   row.sr = row.qua || row.brk || row.dnf ? null : usaSR(row.horse_time, row.size, varSec);
   return row;
 }
@@ -738,9 +745,9 @@ function wbRow(ws, T, cardYear, cardMonth) {
   const c1 = row.calls[0];
   if (c1 && row.lead_q1 != null && c1.pos) { row.open_q = row.lead_q1 + 0.2 * (c1.pos > 1 ? c1.margin || 0 : 0); row.open_pos = c1.pos; }
   else { row.open_q = row.ind_q[0]; row.open_pos = c1 ? c1.pos : null; }
-  // this format prints each horse's own individual quarter splits, so the 2nd quarter is read straight
-  // off ind_q[1] rather than derived from the leader's time + margin like the other parsers.
-  row.mid_q = row.ind_q[1] ?? null;
+  // this format prints each horse's own individual quarter splits, so the 1/4-to-3/4 "Middle Race" stretch
+  // is just the true 2nd+3rd quarter times added directly — no leader+margin approximation needed here.
+  row.midhalf_q = (row.ind_q[1] != null && row.ind_q[2] != null) ? row.ind_q[1] + row.ind_q[2] : null;
   row.sr = row.qua || row.brk || row.dnf ? null : usaSR(row.horse_time, row.size, varSec);
   return row;
 }
