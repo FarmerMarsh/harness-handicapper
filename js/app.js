@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=45';
+import { parseProgram, fmtTime } from './parse.js?v=46';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, KEY_AT,
-} from './engine.js?v=45';
-import { learnAll, learnedMult } from './learn.js?v=45';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=45';
+} from './engine.js?v=46';
+import { learnAll, learnedMult } from './learn.js?v=46';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=46';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=45', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=46', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1558,6 +1558,7 @@ function renderRace(n) {
       ${['1st', '2nd', '3rd', '4th'].map((lbl, i) => `<label>${lbl}<select data-res="${n}" data-pos="${i}">${opts(res[i])}</select></label>`).join('')}
       </div>${graded || '<div class="graded note">Enter the result after the race to grade the picks and plays — or <a href="#/results">paste the whole card\'s results</a>.</div>'}</div>
   </div>
+  ${scratchHtml(r, scrSet)}
   <div class="lategrid">${drvHtml(r, scrSet)}${liveHtml(r, scrSet)}</div>
   <div class="racenav" style="margin-top:14px">${n > 1 ? `<a class="btn" href="#/race/${n - 1}">← Race ${n - 1}</a>` : '<span></span>'}${raceOf(n + 1) ? `<a class="btn primary" href="#/race/${n + 1}">Race ${n + 1} →</a>` : ''}</div>`;
 }
@@ -1569,6 +1570,16 @@ function tripHtml(r) {
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
   return `<div class="trip ${t.shape}"><div class="trip-h"><span class="lbl">WHO GETS THE TRIP</span><span class="shape">${esc(t.text)}</span></div>
     <div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div></div>`;
+}
+// v45 (Marshall, Dec 11): scratching a horse lives here now — it used to be a button on the per-horse
+// cards/table that got removed in v43/44. Has to iterate r.horses (every entry, scratched or not), not
+// r.ranked, because scoreRace() filters scratched horses out of ranked entirely — so this is the only place
+// left on the page that can show an already-scratched horse at all, which is what lets you un-scratch one.
+function scratchHtml(r, scrSet) {
+  const any = scrSet.size > 0;
+  return `<details class="live" ${any ? 'open' : ''}><summary>Scratches${any ? ` — ${scrSet.size} scratched` : ''}</summary>
+    <p class="note">Mark a horse scratched and the race re-ranks and rescores without him. Click again to bring him back.</p>
+    <div class="livegrid wide">${[...r.horses].sort((a, b) => a.pgm - b.pgm).map((h) => { const scr = scrSet.has(h.pgm); return `<button class="scrbtn ${scr ? 'on' : ''}" data-scr="${h.pgm}" aria-pressed="${scr}">#${h.pgm} ${esc(tc(h.name))}${scr ? ' (SCR)' : ''}</button>`; }).join('')}</div></details>`;
 }
 function drvHtml(r, scrSet) {
   const d = (S.st.drivers || {})[r.number] || {};

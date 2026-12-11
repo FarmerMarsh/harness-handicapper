@@ -607,6 +607,7 @@ details.slip > summary { cursor: pointer; font-weight: 700; font-size: 13.5px; w
 @media (max-width: 900px) { .lategrid { grid-template-columns: 1fr; } }
 .livegrid.wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .livegrid select { padding: 6px 6px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; width: 100%; background: var(--card); }
+.livegrid .scrbtn { width: 100%; text-align: left; white-space: normal; }
 table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 
 .row.tpay { margin-top: 8px; gap: 14px; flex-wrap: wrap; align-items: center; }
