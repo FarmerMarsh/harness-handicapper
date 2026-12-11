@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=44';
+import { fmtTime } from './parse.js?v=45';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -310,6 +310,13 @@ export function horseMetrics(h, race, today, year) {
   // v43 (Marshall): "Middle Race" (1/4-to-3/4 pole) 5-start display window, same pattern as avg_open5/avg_close5.
   const mq5 = timed5.filter((p) => p.midhalf_q).map((p) => adj(p, 'midhalf_q', 0.25));
   m.avg_midhalf5 = mq5.length ? mean(mq5) : null;
+  // v44 (Marshall): "Avg Time Last 3" — same display-only construction as avg_mark5, just a tighter 3-start
+  // window (own real/timed slice, not real5.slice(0,3), so a horse with exactly 3-4 real starts isn't
+  // shortchanged by first filtering brk/dnf out of only 5).
+  const real3 = real.slice(0, 3);
+  const timed3 = real3.filter((p) => !p.brk && !p.dnf);
+  const mk3 = timed3.filter((p) => p.horse_time).map((p) => adj(p, 'horse_time'));
+  m.avg_mark3 = mk3.length ? mean(mk3) : null;
   // v35: purse step up/down vs. the horse's own recent starts (from Marshall's original project notes)
   const recentPurses = real.slice(0, 3).filter((p) => p.purse).map((p) => p.purse);
   m.purse_recent = recentPurses.length ? mean(recentPurses) : null;

@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=44';
+import { parseProgram, fmtTime } from './parse.js?v=45';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, KEY_AT,
-} from './engine.js?v=44';
-import { learnAll, learnedMult } from './learn.js?v=44';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=44';
+} from './engine.js?v=45';
+import { learnAll, learnedMult } from './learn.js?v=45';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=45';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=44', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=45', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1448,6 +1448,7 @@ function fullRaceGridHtml(r) {
   const bands = {
     power: bandAhead(col((h) => h.dataPower), 1),
     fin5: bandAhead(col((h) => h.m.avg_fin5), -1),
+    mark3: bandAhead(col((h) => h.m.avg_mark3), -1),
     open5: bandAhead(col((h) => h.m.avg_open5), -1),
     mid5: bandAhead(col((h) => h.m.avg_midhalf5), -1),
     close5: bandAhead(col((h) => h.m.avg_close5), -1),
@@ -1477,6 +1478,7 @@ function fullRaceGridHtml(r) {
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
       `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
+      `<td>${c(bands.mark3, i, fmtTime(h.m.avg_mark3))}</td>` +
       `<td>${c(bands.open5, i, h.m.avg_open5 != null ? h.m.avg_open5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.mid5, i, h.m.avg_midhalf5 != null ? h.m.avg_midhalf5.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.close5, i, h.m.avg_close5 != null ? h.m.avg_close5.toFixed(1) : '—')}</td>` +
@@ -1492,9 +1494,9 @@ function fullRaceGridHtml(r) {
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>Avg Time L3</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
+    <div class="grid-note">L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Avg Time L3 is the same kind of plain average mile time, just over the last 3; Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
