@@ -607,7 +607,9 @@ details.slip > summary { cursor: pointer; font-weight: 700; font-size: 13.5px; w
 @media (max-width: 900px) { .lategrid { grid-template-columns: 1fr; } }
 .livegrid.wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .livegrid select { padding: 6px 6px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; width: 100%; background: var(--card); }
-.livegrid .scrbtn { width: 100%; text-align: left; white-space: normal; }
+/* v46 (Marshall, Dec 14): taller touch target in the Scratches panel specifically (~44px guideline) — the
+   compact 5px-padding version stays as-is anywhere else this class might still render. */
+.livegrid .scrbtn { width: 100%; text-align: left; white-space: normal; padding: 11px 10px; min-height: 44px; box-sizing: border-box; }
 table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 
 .row.tpay { margin-top: 8px; gap: 14px; flex-wrap: wrap; align-items: center; }
@@ -646,6 +648,14 @@ table.frg { border-collapse: collapse; width: 100%; font-size: 12px; white-space
 table.frg th { text-align: left; padding: 6px 8px; background: var(--panel2); font-size: 10px; letter-spacing: .4px; color: var(--muted); }
 table.frg td { padding: 6px 8px; border-top: 1px solid var(--rule); }
 table.frg tr:hover td { background: var(--tint); }
+/* v46 (Marshall, Dec 14): sticky PP/Horse columns so scrolling a wide grid sideways on a touch screen (iPad)
+   doesn't lose track of which row is which horse. Solid backgrounds needed so scrolled-under content doesn't
+   show through; a right-edge shadow marks where the sticky region ends. */
+table.frg th:nth-child(1), table.frg th:nth-child(2) { position: sticky; background: var(--panel2); z-index: 2; }
+table.frg td:nth-child(1), table.frg td:nth-child(2) { position: sticky; background: var(--card); z-index: 1; }
+table.frg th:nth-child(1), table.frg td:nth-child(1) { left: 0; width: 34px; min-width: 34px; max-width: 34px; }
+table.frg th:nth-child(2), table.frg td:nth-child(2) { left: 34px; box-shadow: 2px 0 4px rgba(0,0,0,.08); }
+table.frg tr:hover td:nth-child(1), table.frg tr:hover td:nth-child(2) { background: var(--tint); }
 .grid-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
 /* v37: Full Race Grid color-key legend — reuses the horse table's own existing .legend/.hv markup
    convention (see the Expand-all bar) so the key is exactly the colors the grid cells render with. */
