@@ -113,8 +113,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .faint { color: var(--faint); }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--tint); color: var(--ink); }
 .pill.key { background: var(--gold-l); color: var(--pill-gold-ink, #7a5205); }
-.pill.cluster { background: var(--purple-l); color: var(--pill-purple-ink, #5c3d85); }
-.pill.overlay { background: var(--teal-l); color: var(--teal); }
+.pill.box { background: var(--purple-l); color: var(--pill-purple-ink, #5c3d85); }
 .pill.pass { background: var(--panel2); color: var(--muted); }
 .pill.value { background: var(--pill-green-l, #e2f3e9); color: var(--green); }
 h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 22px 0 10px; }
@@ -158,31 +157,33 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 .banner .conf .stars { font-size: 18px; }
 .banner .conf .stars.u { font-size: 14px; color: #9fb0c8; }
 .banner .conf b { font-size: 16px; margin-left: 6px; color: #fff; }
-.proj { display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); gap: 6px; margin-top: 10px; }
-.proj .p { background: var(--card); border-radius: 10px; padding: 8px 10px; border-bottom: 3px solid var(--rule); box-shadow: var(--shadow); min-width: 0; }
-.proj .p.win { background: var(--gold-l); border-bottom-color: var(--gold); }
-.proj .p.t3 { background: var(--tint); border-bottom-color: #9fb0c8; }
-.proj .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
-.proj .nm { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.proj .win .nm { font-size: 16px; }
-.proj .od { font-size: 11.5px; color: var(--muted); }
 .bets { display: grid; grid-template-columns: 1fr 1.3fr; gap: 6px; margin-top: 8px; }
 .bet { border-radius: 10px; padding: 8px 10px; background: var(--panel2); border-left: 4px solid var(--rule); min-width: 0; }
 .bet.key { background: var(--gold-l); border-left-color: var(--gold); }
-.bet.cluster { background: var(--purple-l); border-left-color: var(--purple); }
+.bet.box { background: var(--purple-l); border-left-color: var(--purple); }
 .bet.pass { background: var(--panel2); border-left-color: var(--rule); }
 .bet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
 .bet .call { font-weight: 700; font-size: 15px; }
 .bet.main .call { font-size: 17px; }
 .bet .det { font-size: 12px; color: var(--muted); }
-/* v39: overlay ticket (around a market-mispriced horse outside the top 3) and the card-level best-bet headline */
-.overlay-block { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--rule); }
-.overlay-block .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--teal); }
-.overlay-block .playrow { margin-top: 4px; }
+/* v47: card-level best-bet headline */
 .bestbet { background: var(--teal-l); border-left: 4px solid var(--teal); border-radius: 10px; padding: 10px 14px; margin: 10px 0 14px; }
 .bestbet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--teal); }
 .bestbet .call { font-weight: 700; font-size: 16px; margin-top: 2px; }
 .bestbet .det { font-size: 13px; color: var(--muted); margin-top: 2px; }
+/* v47 (Marshall, Dec 14): "Tonight's Plays" — the headline strip at the very top of the card (best bet,
+   best exacta, best trifecta, best Pick N/Double, two more straight bets). Same visual language as .bestbet
+   (teal accent, same label/call/det sizing) but as a row of cards rather than one single block. */
+.nightbest { margin-bottom: 14px; }
+.nightbest h2 { margin: 0 0 8px; font-size: 15px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.nb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.nb-card { background: var(--teal-l); border-left: 4px solid var(--teal); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.nb-lbl { font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--teal); margin-bottom: 3px; }
+.nb-card a { text-decoration: none; color: inherit; }
+.nb-card a:hover b { text-decoration: underline; }
+.nb-card b { font-size: 14px; }
+.nb-det { font-size: 12px; color: var(--muted); margin-top: 2px; }
+@media (max-width: 760px) { .nb-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
 .why { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 9px 12px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; }
 .seg { display: inline-flex; background: var(--card); border: 1px solid var(--rule); border-radius: 9px; overflow: hidden; }
@@ -318,8 +319,6 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
   .banner .cond { display: none; }
   .banner .conf { padding: 8px 10px; }
   .banner .conf .stars { font-size: 14px; } .banner .conf .stars.u { font-size: 12px; }
-  .proj { grid-template-columns: 1fr 1fr; }
-  .proj .p.win { grid-column: 1 / -1; }
   .bets { grid-template-columns: 1fr; }
   .h-stats { grid-template-columns: repeat(3, 1fr); }
   .pc { grid-template-columns: 1fr; }
@@ -336,10 +335,9 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
 .print-root .banner { border-radius: 6px; }
 .print-root .banner .num { width: 64px; } .print-root .banner .num span { font-size: 26px; }
 .print-root .banner .title { font-size: 13pt; } .print-root .banner .cond { font-size: 6.6pt; }
-.print-root .proj, .print-root .bets { margin-top: 5px; gap: 4px; }
-.print-root .proj .p, .print-root .bet, .print-root .why { box-shadow: none; padding: 4px 8px; }
-.print-root .proj .nm { font-size: 9.5pt; } .print-root .proj .win .nm { font-size: 11pt; }
-.print-root .proj .od, .print-root .bet .det { font-size: 7pt; }
+.print-root .bets { margin-top: 5px; gap: 4px; }
+.print-root .bet, .print-root .why { box-shadow: none; padding: 4px 8px; }
+.print-root .bet .det { font-size: 7pt; }
 .print-root .bet .call { font-size: 9.5pt; } .print-root .bet.main .call { font-size: 10.5pt; }
 .print-root .why { font-size: 7.8pt; margin-top: 5px; }
 .print-root .htable-wrap { box-shadow: none; margin-top: 6px; border-radius: 0; overflow: visible; }
@@ -559,18 +557,6 @@ table.tracks select { max-width: 220px; }
 .print-root .trip { box-shadow: none; padding: 4px 8px; margin-top: 5px; font-size: 7.8pt; }
 .print-root .trip .who { font-size: 8pt; } .print-root .trip .hint { display: none; } .print-root .trip-h .shape { font-size: 7.8pt; }
 
-/* v36: "How We See It Playing Out" — the top-5 running-order narrative, right under Why/Trip */
-.shakeout { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 2px 12px; }
-.shake-row { padding: 7px 0; border-bottom: 1px solid var(--rule); }
-.shake-row:last-child { border-bottom: none; }
-.shake-id { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.shake-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; color: var(--muted); min-width: 32px; }
-.shake-who { font-size: 13.5px; }
-.shake-pct { font-size: 12px; color: var(--muted); margin-left: auto; }
-.shake-txt { font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
-.print-root .shakeout { box-shadow: none; padding: 1px 8px; font-size: 7.8pt; }
-.print-root .shake-row { padding: 3px 0; }
-.print-root .shake-who { font-size: 8pt; } .print-root .shake-txt { font-size: 7.4pt; }
 /* v17: live odds — tucked away on purpose */
 details.live { margin-top: 12px; font-size: 13px; color: #4b5563; }
 details.live summary { cursor: pointer; width: fit-content; }
@@ -641,8 +627,6 @@ table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 .cc-badges .badge.on::before { content: "\2713 "; }
 .cc-badges .badge.off::before { content: "\2014 "; color: var(--faint); }
 .cc-dropped { font-size: 12px; color: var(--muted); margin-top: 6px; }
-.picks-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.pick-row { background: var(--card); border-radius: 9px; box-shadow: var(--shadow); padding: 7px 11px; font-size: 13px; font-weight: 600; }
 .grid-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-top: 4px; }
 table.frg { border-collapse: collapse; width: 100%; font-size: 12px; white-space: nowrap; }
 table.frg th { text-align: left; padding: 6px 8px; background: var(--panel2); font-size: 10px; letter-spacing: .4px; color: var(--muted); }
@@ -656,6 +640,15 @@ table.frg td:nth-child(1), table.frg td:nth-child(2) { position: sticky; backgro
 table.frg th:nth-child(1), table.frg td:nth-child(1) { left: 0; width: 34px; min-width: 34px; max-width: 34px; }
 table.frg th:nth-child(2), table.frg td:nth-child(2) { left: 34px; box-shadow: 2px 0 4px rgba(0,0,0,.08); }
 table.frg tr:hover td:nth-child(1), table.frg tr:hover td:nth-child(2) { background: var(--tint); }
+/* v47 (Marshall, Dec 14): ML vs Our Line reuses table.frg for its Pro/Con columns, but these rules were
+   never carried over from the old table.ht/.pc — pcList() already marks the bigger factors with li.b/li.m,
+   this just makes that visible here (and lets the cell's text wrap instead of the grid's default nowrap). */
+table.frg td.pcol { text-align: left; vertical-align: top; white-space: normal; }
+table.frg .pcol ul { list-style: none; margin: 0; padding: 0; }
+table.frg .pcol li { margin: 1px 0; }
+table.frg .pcol li.b { font-weight: 700; }
+table.frg .pcol li.m { font-weight: 600; }
+table.frg .pro li { color: var(--green-ink); } table.frg .con li { color: var(--red-ink); }
 .grid-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
 /* v37: Full Race Grid color-key legend — reuses the horse table's own existing .legend/.hv markup
    convention (see the Expand-all bar) so the key is exactly the colors the grid cells render with. */

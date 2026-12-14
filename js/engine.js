@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=47';
+import { fmtTime } from './parse.js?v=48';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -636,30 +636,16 @@ export function wagerBase(race, name) {
 // v38 (Dec 2): raised to 30% (Marshall's call) — also moved the 5-star cutoff to 37% so the
 // 4-star band (over 30% but under 5-star) doesn't collapse to a near-unused 2-point sliver.
 export const KEY_AT = 0.30;
+// v47 (Marshall, Dec 14): a second, higher bar just for exotics — the win-pick grading and the 5-star
+// confidence cutoff stay on KEY_AT (30%). A trifecta/exacta only gets keyed when the top horse clears
+// KEY_AT_EXOTIC (33.5%) on his own; short of that, box the top 2 (exacta) / top 3 (trifecta) by rank —
+// no more CLUSTER detection, this replaces it with Marshall's simpler two-state system.
+export const KEY_AT_EXOTIC = 0.335;
 const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob > KEY_AT;
+const keyWinnerExotic = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >= KEY_AT_EXOTIC;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
 const EX_CUTS = [0.078, 0.09, 0.10, 0.117], TRI_CUTS = [0.046, 0.058, 0.07, 0.083];   // v17: re-cut to fifths after the blend
-
-// v43 (Marshall, Dec 11): exotics are no longer forced onto every race. A trifecta/exacta only gets
-// recommended in one of two situations: (1) a genuine KEY — the top horse clears the 30% win bar on his
-// own, keyed over the rest; or (2) a CLUSTER — no single standout, but 2-3 horses sit clearly bunched
-// together and clearly clear of the rest of the field (Marshall's own example: 25/23/22 to win, everyone
-// else sub-15 — box those three). Anything short of both is a PASS: no forced trifecta/exacta on a race
-// that doesn't actually have a real read. CLUSTER_GAP is how much clear air the cluster needs over the
-// next horse down; CLUSTER_SPREAD is how tight the cluster itself has to be to still count as "bunched."
-const CLUSTER_GAP = 0.07, CLUSTER_SPREAD = 0.10;
-function clusterBox(race) {
-  const rk = race.ranked;
-  if (keyWinner(race) || rk.length < 4) return null;   // a true standout is a KEY, not a cluster
-  for (const k of [3, 2]) {
-    if (rk.length < k + 1) continue;
-    const spread = rk[0].win_prob - rk[k - 1].win_prob;
-    const gap = rk[k - 1].win_prob - rk[k].win_prob;
-    if (spread <= CLUSTER_SPREAD && gap >= CLUSTER_GAP) return { k, idxs: Array.from({ length: k }, (_, i) => i) };
-  }
-  return null;
-}
 // Exact combo hit probability for ANY trifecta leg construction (key/cluster/overlay alike),
 // reusing the same validated Plackett-Luce simulation every other trifecta number already comes from
 // (race.sim.tri — exact 1-2-3 finish orders over 40,000 draws) rather than approximating a new one.
@@ -703,28 +689,26 @@ export function legsText(legs) {
   return legs.map((l) => l.join(',')).join(' / ');
 }
 
+// v47 (Marshall, Dec 14): simplified to two states, no more CLUSTER detection. A true standout
+// (KEY_AT_EXOTIC, 33.5%+ to win) gets keyed: win horse on top, #2/#3 for 2nd, #2/#3/#4 added in for 3rd.
+// Short of that, box the top 3 by rank — the race's own order is the box, nothing else to detect.
 function trifectaCall(race) {
   const rk = race.ranked, s = race.sim, base = wagerBase(race, 'TRIFECTA') ?? 1.0;
   const pg = (i) => rk[i].pgm;
-  const pass = (why) => ({ type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '', why });
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '' };
   const pc = (i) => Math.round((rk[i] ? rk[i].win_prob : 0) * 100);
   const caution = race.confidence <= 2 && race.undercard <= 2;
-  if (keyWinner(race) && rk.length >= 4) {
-    const under = [pg(1), pg(2), pg(3)];
-    const legs = [[pg(0)], under, under];
-    return { type: 'KEY', text: `#${pg(0)} over ${under.map((x) => '#' + x).join(', ')}`, legs, combos: 6, cost: 6 * base, hit: s.key_1_over_234, base, caution, conf: starsFor(s.key_1_over_234, TRI_CUTS),
-      strength: `Winner ${pc(0)}% to win (over 30%) — key him on top over the next three.` };
+  if (keyWinnerExotic(race) && rk.length >= 4) {
+    const second = [pg(1), pg(2)], third = [pg(1), pg(2), pg(3)];
+    const legs = [[pg(0)], second, third];
+    const hit = triLegsHit(race, legs);
+    return { type: 'KEY', text: `#${pg(0)} key / ${second.map((x) => '#' + x).join(',')} for 2nd / add #${pg(3)} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
+      strength: `Winner ${pc(0)}% to win (33.5%+) — key him, #${pg(1)}/#${pg(2)} for 2nd, #${pg(1)}/#${pg(2)}/#${pg(3)} for 3rd.` };
   }
-  // v43: no single standout, but a tight top cluster clearly clear of the rest — box it rather than force
-  // either a key (there isn't one) or a box of horses we don't actually favor (the old unconditional fallback).
-  const cl = race.cluster && race.cluster.k === 3 ? race.cluster : null;
-  if (cl) {
-    const top = cl.idxs.map(pg);
-    return { type: 'CLUSTER', text: top.map((x) => '#' + x).join('-'), legs: [top, top, top], combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-      strength: `No clear standout, but ${top.map((_, i) => `${pc(i)}%`).join(' / ')} are clearly bunched and clearly clear of the rest — box the three.` };
-  }
-  return pass(rk.length < 4 ? 'needs at least 4 horses' : 'no clear standout and no real top cluster to box');
+  const top = [pg(0), pg(1), pg(2)];
+  const legs = [top, top, top];
+  return { type: 'BOX', text: top.map((x) => '#' + x).join('-') + ' box', legs, combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
+    strength: `No standout at 33.5%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.join('-#')}.` };
 }
 
 function exactaCall(race) {
@@ -732,14 +716,9 @@ function exactaCall(race) {
   const pg = (i) => rk[i].pgm;
   const b = base ?? 1;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base: b, legs: null };
-  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${pg(0)} over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
-  // v43: a cluster also covers the exacta — box the top 2 of the cluster (same "exacta box is always two
-  // horses" convention as before), even for the k=2 cluster case where there's no 3rd horse for a trifecta.
-  if (race.cluster) {
-    const t = race.cluster.idxs.slice(0, 2).map(pg);
-    return { type: 'CLUSTER', text: t.map((x) => '#' + x).join('-'), legs: [t, t], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
-  }
-  return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: 0, base: b, legs: null, why: 'no clear standout and no real top cluster to box' };
+  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${pg(0)} key over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
+  const top = [pg(0), pg(1)];
+  return { type: 'BOX', text: top.map((x) => '#' + x).join('-') + ' box', legs: [top, top], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
 }
 
 function superfectaCall(race) {
@@ -1201,7 +1180,6 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   if (!sim) return race;
   race.sim = simulate(ranked);
   race.undercard = undercardConf(race.sim);
-  race.cluster = clusterBox(race);
   race.trifecta = trifectaCall(race);
   race.exacta = exactaCall(race);
   race.superfecta = superfectaCall(race);
@@ -1461,6 +1439,26 @@ export function bestBetOfCard(card) {
   const r = cands[0], top = r.ranked[0];
   return { race: r.number, pgm: top.pgm, win_prob: top.win_prob,
     why: `#${top.pgm} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
+}
+
+// v47 (Marshall, Dec 14): the single best exacta and the single best trifecta across the whole card —
+// same "one headline pick" idea as bestBetOfCard, just for the exotics. Ranked by the model's own hit
+// chance for that call (works whether it's a KEY or a BOX — a tight, well-covered box can out-hit a loose
+// key), ties broken by stars. avoidRace lets the caller nudge toward a different race than one already
+// picked (Best Bet, or the other exotic), without insisting on it when the next one down isn't close.
+export function bestExoticOfCard(card, which, avoidRace = null) {
+  const cands = card.races.filter((r) => r.ranked && r.ranked.length >= 3 && r[which] && r[which].legs);
+  if (!cands.length) return null;
+  const score = (r) => r[which].hit + (r[which].conf || 0) * 0.001;
+  cands.sort((a, b) => score(b) - score(a));
+  let pick = cands[0];
+  if (avoidRace != null && pick.number === avoidRace && cands.length > 1) {
+    const alt = cands[1];
+    if (score(alt) >= score(pick) * 0.85) pick = alt;   // close enough — spread the plays across the card
+  }
+  const r = pick, t = r[which];
+  return { race: r.number, type: t.type, text: t.text, hit: t.hit, conf: t.conf, cost: t.cost, combos: t.combos, base: t.base,
+    why: `Race ${r.number} — ${t.type === 'KEY' ? 'a true key' : 'our top ' + (which === 'trifecta' ? 'three' : 'two') + ' boxed'}, model hit ~${Math.round(t.hit * 100)}%.` };
 }
 
 export function scoreCard(card, opts = {}) {

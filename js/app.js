@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=47';
+import { parseProgram, fmtTime } from './parse.js?v=48';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, KEY_AT,
-} from './engine.js?v=47';
-import { learnAll, learnedMult } from './learn.js?v=47';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=47';
+  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
+} from './engine.js?v=48';
+import { learnAll, learnedMult } from './learn.js?v=48';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=48';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -126,7 +126,7 @@ function oddsStr(x) {
 }
 const baseLabel = (b) => (b == null ? '' : b === 0.5 ? '50¢' : b >= 1 ? `$${b.toFixed(0)}` : `${Math.round(b * 100)}¢`);
 const trk = (t) => esc((t || '').replace('Á', '⅝').replace('Â', '⅞'));
-const kind = (t) => (t.type.startsWith('KEY') ? 'key' : t.type.startsWith('CLUSTER') ? 'cluster' : t.type.startsWith('OVERLAY') ? 'overlay' : 'pass');
+const kind = (t) => (t.type === 'KEY' ? 'key' : t.type === 'BOX' ? 'box' : 'pass');
 const raceOf = (n) => S.card && S.card.races.find((r) => r.number === n);
 const horseOf = (r, pgm) => r.horses.find((h) => h.pgm === pgm);
 const curRace = () => +(location.hash.match(/race\/(\d+)/) || [])[1];
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=47', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=48', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1055,6 +1055,7 @@ function renderCard() {
   <div class="condbar"><span class="note">Track today:</span><div class="seg" role="group" aria-label="Track condition">
     <button data-cond="fast" class="${(S.st.cond || 'fast') === 'fast' ? 'on' : ''}">Fast</button><button data-cond="off" class="${S.st.cond === 'off' ? 'on' : ''}">Off (good / sloppy / muddy)</button></div>
     <span class="note">${S.st.cond === 'off' ? 'Off-track records, sire off-track stats and the off-track post stats now count.' : 'Switch to Off if the track comes up wet — it re-ranks every race.'}</span></div>
+  ${nightBestHtml()}
   ${tonightHtml()}
   ${summaryCard()}
   ${crossTrackRollup()}
@@ -1075,6 +1076,44 @@ function renderCard() {
   </div>`;
 }
 
+// v47 (Marshall, Dec 14): the night's headline plays, at the very top of the card. Best Bet (true 33.5%+
+// standout), Best Exacta, Best Trifecta, Best Pick N/Double (only when tonight's program actually offers
+// one of those — S.bets only ever holds wagers the program itself prints), and two more straight win bets
+// liked under the Best Bet. Each exotic nudges toward a race the Best Bet didn't already use (see
+// bestExoticOfCard's avoidRace) without forcing a worse pick just to spread out — "preferable from
+// different races but understandable if some overlap occurs," per Marshall.
+function bestPickOfNight() {
+  if (!S.bets.length) return null;
+  const plans = S.bets.map((b) => ({ b, t: pickPlan(b).t })).filter((x) => x.t.verdict === 'PLAY');
+  if (!plans.length) return null;
+  plans.sort((a, b) => (b.t.hit - a.t.hit) || (a.t.cost - b.t.cost));
+  return plans[0];
+}
+function nightBestHtml() {
+  const c = S.card;
+  const bb = bestBetOfCard(c);
+  const bEx = bestExoticOfCard(c, 'exacta', bb ? bb.race : null);
+  const bTri = bestExoticOfCard(c, 'trifecta', bEx ? bEx.race : (bb ? bb.race : null));
+  const pickN = bestPickOfNight();
+  const used = new Set([bb && bb.race, bEx && bEx.race, bTri && bTri.race].filter((x) => x != null));
+  const others = [...c.races].filter((r) => r.ranked.length >= 2 && !used.has(r.number) && r.confidence >= 3)
+    .sort((a, b) => b.ranked[0].win_prob - a.ranked[0].win_prob).slice(0, 2);
+  const card = (lbl, body) => `<div class="nb-card">${lbl}${body}</div>`;
+  const lbl = (t) => `<div class="nb-lbl">${t}</div>`;
+  const bbHtml = card(lbl('BEST BET'), bb
+    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win</div>`
+    : `<div class="nb-det faint">No standout clears ${Math.round(KEY_AT_EXOTIC * 100)}% tonight.</div>`);
+  const exHtml = bEx ? card(lbl('BEST EXACTA'), `<a href="#/race/${bEx.race}"><b>R${bEx.race} ${esc(bEx.text)}</b></a><div class="nb-det">${esc(tc(bEx.type))} · model hit ~${Math.round(bEx.hit * 100)}% · ${dollars(bEx.cost)}</div>`) : '';
+  const triHtml2 = bTri ? card(lbl('BEST TRIFECTA'), `<a href="#/race/${bTri.race}"><b>R${bTri.race} ${esc(bTri.text)}</b></a><div class="nb-det">${esc(tc(bTri.type))} · model hit ~${Math.round(bTri.hit * 100)}% · ${dollars(bTri.cost)}</div>`) : '';
+  const pickHtml = pickN
+    ? card(lbl(`BEST ${esc(pickN.b.name.toUpperCase())}`), `<a href="#/picks"><b>${esc(pickN.b.name)} R${pickN.b.races[0]}–${pickN.b.races[pickN.b.races.length - 1]}</b></a><div class="nb-det">${esc(ticketLine(pickN.t))} · model hit ~${pctP(pickN.t.hit, 1)} · ${dollars(pickN.t.cost)}</div>`)
+    : card(lbl('BEST PICK N'), `<div class="nb-det faint">No Pick 2/3/4/5 or Double printed on tonight&rsquo;s program.</div>`);
+  const otherHtml = others.length
+    ? card(lbl('TWO MORE WE LIKE'), others.map((r) => `<a href="#/race/${r.number}"><b>R${r.number} #${r.ranked[0].pgm} ${esc(tc(r.ranked[0].name))}</b></a> <span class="nb-det">${Math.round(r.ranked[0].win_prob * 100)}%</span><br>`).join(''))
+    : card(lbl('TWO MORE WE LIKE'), `<div class="nb-det faint">Nothing else confident enough tonight.</div>`);
+  return `<section class="panel nightbest" aria-label="Tonight's headline plays"><h2>Tonight's Plays</h2><div class="nb-grid">${bbHtml}${exHtml}${triHtml2}${pickHtml}${otherHtml}</div></section>`;
+}
+
 function summaryCard() {
   const H = cardHighlights();
   const box = (title, inner) => `<div class="sbox"><h3>${title}</h3>${inner}</div>`;
@@ -1090,11 +1129,7 @@ function summaryCard() {
       <table class="rec sliptab"><tbody>${Object.entries(byRace).map(([rn, xs]) => `<tr><td>${lnk(+rn, `<b>Race ${rn}</b>`)}</td><td>${xs.map((x) => `<span class="sl"><b>${esc(x.label.replace(/^R\d+ /, ''))}</b> ${esc(x.text)} <span class="muted">${dollars(x.cost)}</span></span>`).join('')}</td><td class="r"><b>${dollars(xs.reduce((a, x) => a + x.cost, 0))}</b></td></tr>`).join('')}</tbody></table>
       <div class="row" style="margin-top:8px"><button class="btn small" data-act="plan-played">Mark these as played</button><span class="note" id="planMsg">Ticks every bet on the slip so the Record can show what you really played.</span></div>
       ${P.out.length ? `<p class="note faint">Left out: ${P.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')}</p>` : ''}</details></div>`;
-  const bb = H.bestBet;
-  const bestBetHtml = bb ? `<div class="bestbet"><div class="lbl">BEST BET OF THE CARD</div>
-    <div class="call"><a href="#/race/${bb.race}">Race ${bb.race} — #${bb.pgm} ${esc(tc(horseOf(S.card.races.find((r) => r.number === bb.race), bb.pgm).name))}</a> · ${Math.round(bb.win_prob * 100)}% to win</div>
-    <div class="det">${esc(bb.why)}</div></div>` : '';
-  return `<section class="panel summary" aria-label="Card summary"><div class="sum-head"><h2>Summary</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${bestBetHtml}${planBox}<div class="sgrid">
+  return `<section class="panel summary" aria-label="Card summary"><div class="sum-head"><h2>Summary</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${planBox}<div class="sgrid">
     ${box('Best bets', ol(H.best.map((r) => { const h = r.ranked[0]; return `<li>${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span></li>`; })))}
     ${box('Best trifectas', ol(H.tris.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span></li>`)))}
     ${box('Best exactas', ol(H.exs.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span></li>`)))}
@@ -1158,34 +1193,8 @@ function whyHtml(r) {
   return `<b>Why #${h.pgm} ${esc(tc(h.name))}:</b> ${esc(pros)}. <b>Risk:</b> ${esc(risk)}. <b>Edge over #${h2.pgm}:</b> ${edge} (${gap.toFixed(1)} pts) — ${esc(reasonOver(h, h2))}.${over3} <b>Pace:</b> ${esc(pace)}.${moved}`;
 }
 
-// v36 (Marshall): "a bit of expansion" on why/trip — walks the full projected top 5, not just the winner's
-// case over #2/#3. Reuses reasonOver() for each horse's separation from the one directly below it (same
-// mechanism whyHtml already uses for #1), and tags a horse with its trip role when it matches one of the
-// four named roles tripHtml already projects, so the two sections read as one picture instead of repeating it.
-function shakeOutHtml(r) {
-  const top5 = r.ranked.slice(0, 5);
-  if (top5.length < 2) return '';
-  const labels = ['WIN', '2ND', '3RD', '4TH', '5TH'];
-  const t = r.trip;
-  const tripRole = (pgm) => {
-    if (!t || pgm == null) return '';
-    if (t.leader === pgm) return 'projected to leave and get the front';
-    if (t.pocket === pgm) return 'figures to sit the pocket and save ground';
-    if (t.firstOver === pgm) return 'likely first-over — has to find the leader first';
-    if (t.cover === pgm) return 'best closing kick in the race, needs a fair trip in';
-    return '';
-  };
-  const rows = top5.map((h, i) => {
-    const next = top5[i + 1];
-    const topPro = h.pros && h.pros[0] ? h.pros[0][0] : 'rates here on the overall read of the field';
-    const role = tripRole(h.pgm);
-    const over = next ? ` Over #${next.pgm} ${esc(tc(next.name))}: ${esc(reasonOver(h, next))}.` : '';
-    const valueNote = h.value === 'good' ? ' A value price against our line.' : h.value === 'bad' ? ' Odds shorter than our numbers like for this spot.' : '';
-    return `<div class="shake-row"><div class="shake-id"><span class="shake-lbl">${labels[i]}</span><span class="shake-who"><b>#${h.pgm}</b> ${esc(tc(h.name))}</span><span class="shake-pct">${Math.round(h.win_prob * 100)}%</span></div>
-      <div class="shake-txt">${esc(topPro)}.${role ? ` ${esc(role)}.` : ''}${over}${valueNote}</div></div>`;
-  }).join('');
-  return `<div class="sec-label">How We See It Playing Out</div><div class="shakeout">${rows}</div>`;
-}
+// v47 (Marshall, Dec 14): "How We See It Playing Out" removed — the expanded Who Gets The Trip section
+// (tripHtml, below) now covers this ground and more (quarter-by-quarter pace, not just a role tag).
 
 const pcList = (items, cls) => `<ul class="${cls}">${items.length ? items.map(([t, imp, cat]) => `<li class="${imp >= 3 ? 'b' : imp === 2 ? 'm' : ''}">${cat ? `<span class="cat">${esc(cat)}</span>` : ''}${esc(t)}</li>`).join('') : '<li class="faint none">—</li>'}</ul>`;
 
@@ -1295,28 +1304,14 @@ function bannerHtml(r) {
       <div><span class="lbl">UNDERCARD 2ND–5TH</span></div><div><span class="stars u">${stars(r.undercard)}</span><b>${r.undercard}/5</b></div></div>
   </div>`;
 }
-function projHtml(r) {
-  const labels = ['WIN', '2ND', '3RD', '4TH', '5TH'];
-  return `<div class="proj">${r.ranked.slice(0, 5).map((h, i) => `<div class="p ${i === 0 ? 'win' : i < 3 ? 't3' : ''}">
-      <div class="lbl">${labels[i]}</div><div class="nm">#${h.pgm} ${esc(tc(h.name))}</div>
-      <div class="od">ML ${esc(h.ml)}${h.live_dec != null ? ` · <b>live ${esc(oddsStr(h.live_dec))}</b>` : ''} · our line ${esc(h.line)} · ${Math.round(h.win_prob * 100)}%${h.value === 'good' ? ' · <b class="gv">GOOD VALUE</b>' : h.value === 'bad' ? ' · <b class="bv">BAD VALUE</b>' : ''}</div></div>`).join('')}</div>`;
-}
-
-// v39: a trifecta/exacta call's type is now KEY, PART (part-wheel) or BOX; label/verb both follow it.
-const CALL_LABEL = { KEY: 'KEY', CLUSTER: 'CLUSTER' };
-const CALL_VERB = { KEY: 'Key', CLUSTER: 'Box' };
-// v43 (Marshall, Dec 11): exotics aren't forced onto every race anymore — trifecta and/or exacta can each
-// independently come back PASS (no genuine KEY standout and no real top CLUSTER to box). When BOTH pass,
-// this tile either disappears entirely (nothing to show) or, if there's still an Overlay, shows just that
-// plus a one-line "passing on this one" note instead of a priced ticket that isn't really there.
+// v47 (Marshall, Dec 14): a trifecta/exacta call's type is now just KEY or BOX — no more CLUSTER/PASS, and
+// the standalone Overlay ticket is gone (dropped along with Picks to consider and the projected-order strip,
+// all three called redundant with Core Contenders / ML vs Our Line / this tile).
+const CALL_LABEL = { KEY: 'KEY', BOX: 'BOX' };
+const CALL_VERB = { KEY: 'Key', BOX: 'Box' };
 function triTile(r) {
   const t = r.trifecta, ex = r.exacta, su = r.superfecta;
   if (t.type === 'N/A') return `<div class="bet"><div class="lbl">EXACTA &amp; TRIFECTA</div><div class="call faint">Field too small</div></div>`;
-  const tPass = t.type === 'PASS', exPass = ex.type === 'PASS' || ex.type === 'N/A';
-  if (tPass && exPass) {
-    if (!r.overlay) return '';
-    return `<div class="bet pass"><div class="lbl">EXACTA &amp; TRIFECTA</div><div class="call faint">No clear standout or cluster — passing on this one.</div>${overlayTile(r)}</div>`;
-  }
   const st = (x) => (x.conf ? `<span class="stars sm">${stars(x.conf)}</span> <b>${x.conf}/5</b>` : '');
   const pd = (S.st.played || {})[r.number] || {};
   const chk = (k) => `<label class="plchk"><input type="checkbox" data-played="${k}" data-n="${r.number}" ${pd[k] ? 'checked' : ''}> played</label>`;
@@ -1324,31 +1319,11 @@ function triTile(r) {
   const line = (name, x) => `<div class="playrow"><div class="pl-h"><span class="lbl">${name} — ${CALL_LABEL[x.type] || x.type}</span><span class="pl-c">${st(x)} ${chk(name.toLowerCase())}</span></div>
     <div class="call">${CALL_VERB[x.type] || x.type} ${esc(x.text)}</div>
     <div class="det">${x.combos} combos · ${dollars(x.cost)} at ${baseLabel(x.base)} · model hit ~${Math.round(x.hit * 100)}%${suggest(x)}</div></div>`;
-  return `<div class="bet ${kind(tPass ? ex : t)} main">
-    ${exPass ? '' : line('EXACTA', ex)}
-    ${tPass ? '' : line('TRIFECTA', t)}
-    ${tPass ? '' : `<div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>`}
-    ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})${suggest(su)}</span> ${chk('superfecta')}</div>` : ''}
-    ${overlayTile(r)}</div>`;
-}
-// v39 (Marshall, Dec 5): a ticket deliberately built around a horse the market is mispricing, outside our
-// own top 3 — shown as its own small block under the main trifecta/exacta tile, only when race.overlay
-// exists (engine.js's overlayCall() already decided whether there's a real one to show).
-function overlayTile(r) {
-  const o = r.overlay;
-  if (!o) return '';
-  const st = (x) => (x.conf ? `<span class="stars sm">${stars(x.conf)}</span> <b>${x.conf}/5</b>` : '');
-  const suggest = (x) => (x.suggest ? ` · suggested stake <b>${dollars(x.suggest)}</b>` : '');
-  return `<div class="overlay-block">
-    <div class="pl-h"><span class="lbl">OVERLAY — around #${o.pgm}</span></div>
-    <div class="det">${esc(o.why)}</div>
-    <div class="playrow"><div class="pl-h"><span class="lbl">EXACTA</span><span class="pl-c">${st(o.exacta)}</span></div>
-      <div class="call">${esc(o.exacta.text)}</div>
-      <div class="det">${o.exacta.combos} combo · ${dollars(o.exacta.cost)} at ${baseLabel(o.exacta.base)} · model hit ~${Math.round(o.exacta.hit * 100)}%${suggest(o.exacta)}</div></div>
-    <div class="playrow"><div class="pl-h"><span class="lbl">TRIFECTA</span><span class="pl-c">${st(o.trifecta)}</span></div>
-      <div class="call">${esc(o.trifecta.text)}</div>
-      <div class="det">${o.trifecta.combos} combos · ${dollars(o.trifecta.cost)} at ${baseLabel(o.trifecta.base)} · model hit ~${Math.round(o.trifecta.hit * 100)}%${suggest(o.trifecta)}</div></div>
-  </div>`;
+  return `<div class="bet ${kind(t)} main">
+    ${ex.type === 'N/A' ? '' : line('EXACTA', ex)}
+    ${line('TRIFECTA', t)}
+    <div class="det">${esc(t.strength)}${t.caution ? ' <b class="no">Low-confidence race — go light.</b>' : ''}</div>
+    ${su.type === 'KEY' ? `<div class="exsup"><b>Super</b> Key ${esc(su.text)} <span class="faint">(${dollars(su.cost)})${suggest(su)}</span> ${chk('superfecta')}</div>` : ''}</div>`;
 }
 // v34 (Marshall): is the favorite actually good? best/mid/worst reuse the same green/yellow/red the stat
 // columns already use, so STRONG/AVERAGE read as "trust the chalk" and WEAK/VULNERABLE both read as "fade it."
@@ -1370,24 +1345,11 @@ function valueTile(r) {
     : '<div class="det">No big gaps between the numbers and the morning line in this race.</div>'}</div>`;
 }
 // v35 (Marshall, Nov 29): replaces the old 3+3 longshot straight tickets with a short plain-English wager
-// list — Win on the top pick, an Exacta box of the top 3, and (when a genuine value horse exists outside the
-// top 3) a keyed Exacta pairing the top pick with that value horse. Reuses race.value (valueCall) rather than
-// inventing a new price-finding step.
-// v43 (Marshall, Dec 11): no more fixed WIN + EXACTA BOX template on every race. WIN only shows when the top
-// horse actually clears the 30% key bar; the exacta/trifecta line is just a pointer to the detailed card
-// below (triTile already has the real numbers) and only appears when there's a real KEY or CLUSTER case —
-// a race with neither, and no overlay, plainly says so rather than forcing a bet that isn't really there.
-function picksTile(r) {
-  const rk = r.ranked;
-  const rows = [];
-  if (rk.length && rk[0].win_prob > KEY_AT) rows.push(`<div class="pick-row">Race ${r.number} — $2 WIN — #${rk[0].pgm} ${esc(tc(rk[0].name))}</div>`);
-  if (r.trifecta && (r.trifecta.type === 'KEY' || r.trifecta.type === 'CLUSTER')) rows.push(`<div class="pick-row">Race ${r.number} — see the Exacta/Trifecta below</div>`);
-  if (r.overlay) rows.push(`<div class="pick-row">Race ${r.number} — see the Overlay ticket below for #${r.overlay.pgm}</div>`);
-  if (!rows.length) rows.push(`<div class="pick-row faint">No strong read on this race — nothing recommended.</div>`);
-  return `<div class="sec-label">Picks to consider</div><div class="picks-list">${rows.join('')}</div>`;
-}
+// v47 (Marshall, Dec 14): "Picks to consider" removed — redundant with Core Contenders above and the
+// Exacta/Trifecta tile right below, same reasoning that dropped the Overlay ticket and the projected-order
+// strip. betsHtml is now just the trifecta/exacta tile plus the value-vs-market tile.
 function betsHtml(r) {
-  return `${picksTile(r)}<div class="bets">${triTile(r)}${valueTile(r)}</div>`;
+  return `<div class="bets">${triTile(r)}${valueTile(r)}</div>`;
 }
 
 // v35 (Marshall, Nov 29): Core Contenders grade cards + the expanded Full Race Grid — the HarnessElite-style
@@ -1430,9 +1392,8 @@ function bandAhead(vals, dir) {
   }
   return out;
 }
-// v37: short trip-role tag for the Full Race Grid's Horse column — same four roles shakeOutHtml's own
-// tripRole() describes in a full sentence, here as a 1-2 word tag. Reads r.trip directly rather than
-// sharing code with shakeOutHtml, since the two contexts need different lengths of text.
+// v37: short trip-role tag for the Full Race Grid's Horse column — same four roles the Who Gets The Trip
+// section itself describes at length, here as a 1-2 word tag.
 function tripTag(trip, pgm) {
   if (!trip || pgm == null) return '';
   if (trip.leader === pgm) return 'Leader';
@@ -1608,7 +1569,7 @@ function parseOdds(t) {
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}${pin}`;
+  return `${bannerHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -2071,12 +2032,10 @@ function methodHtml() {
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
   <p><b>Added points</b>: lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
-  <p><b>Win pick</b> (v43): only called when the top horse clears 30% to win — below that, no structured win recommendation on a race, same as exacta/trifecta below. <b>Exacta &amp; trifecta</b> (v43) are no longer forced onto every race — each only shows up in one of two situations. <b>KEY</b>: the top horse is over 30% to win — key him, exacta over the next two, trifecta over the next three. <b>CLUSTER</b>: no single standout, but 2–3 horses sit clearly bunched together (within 10 points of each other) and clearly clear of the rest of the field (at least a 7-point gap to the next horse down) — box them (exacta the top two of the cluster, trifecta all three when there are three). Neither condition met: <b>PASS</b> — nothing forced, same as a race with no good value horse. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> (v47) are a straight two-state call. <b>KEY</b>: the top horse is 33.5%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 33.5%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
   <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (ML 5-1, our line 10-1).</p>
-  <p><b>Overlay ticket</b> (v39, replaces the old ad hoc value-exacta note from v35): when a genuine good-value horse sits outside the top 3, it gets its own small ticket block — a straight $1 exacta of the top pick over it, and a $3 trifecta boxing the top 2 picks with it. Only shown when a horse actually clears the good-value bar above.</p>
-  <p><b>Best bet of the card</b> (v39): one headline pick, shown at the top of the Summary — the single KEY-tier race with the highest win% on the card (ties broken by trifecta hit%, then by a STRONG favorite flag). Nothing shows here on a card with no true standout tonight.</p>
-  <p><b>Picks to consider</b> (v35, trimmed in v39 now that the value horse has its own Overlay ticket): a $2 Win on the top pick and a $2 Exacta box of the top 3.</p>
+  <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b> (v47): one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
   <p><b>Grade (A/B/C)</b>: A = our top pick, B = ranks 2–3, C = ranks 4–6 — checked against 207 of your graded races (Nov 29): real in-the-money rate is 65.7% / 55.1% / 30.8% for those three bands, with the sharpest break in the data landing right at the B/C line. <b>Power Rating</b> is our score ×10 — compare it within a race, not race to race. The 8 badges (Top 3, Dominant, FA+, Sit+, Value, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, value flag, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
   <p><b>Multi-race tickets</b> single a horse when he's 5/5 and 35%+ (or clears the style's coverage alone) and otherwise add horses in projected order until the leg covers 45% (tight), 60% (balanced) or 75% (wide) of the model's win chance.</p>
   <p><b>Opening speed</b> combines average position at the first quarter with the estimated opening-quarter time. Season and lifetime marks are shown but no longer scored — recent races say more.</p>
@@ -2242,7 +2201,7 @@ function buildPrint() {
   </section>`;
   const races = c.races.map((r) => {
     const res = S.st.results[r.number] || [];
-    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${projHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${shakeOutHtml(r)}
+    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${tripHtml(r)}
       <div class="pnotes"><span class="ord">OFFICIAL ORDER ${['1st', '2nd', '3rd', '4th'].map((l, i) => `${l}<span>${res[i] || ''}</span>`).join('')}</span>NOTES — RACE ${r.number} <span class="faint">· green = best in race, red = worst</span><br>${esc(S.st.notes[r.number] || '')}</div></section>`;
   }).join('');
   const root = $('#print');
