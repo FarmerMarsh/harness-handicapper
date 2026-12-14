@@ -226,7 +226,10 @@ h2.section { font-family: var(--font-head); font-size: 15px; text-transform: upp
 .pc .con li::before { content: "–"; position: absolute; left: 0; font-weight: 800; }
 .pc li.b { font-weight: 700; }
 .pc li.m { font-weight: 600; }
-.pc li .cat, table.ht .pcol li .cat { display: inline-block; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); opacity: .75; margin-right: 5px; vertical-align: 1px; }
+/* v52 (Marshall, Dec 14): same gap as the earlier pcol-bolding fix - table.frg (ML vs Our Line's Pro/Con
+   columns) never got this rule, only the legacy table.ht did, so the category word (Speed/Trip-Post/Form/
+   Class/Connections) ran straight into the sentence with no visual break at all ("SpeedTop speed figures…"). */
+.pc li .cat, table.ht .pcol li .cat, table.frg .pcol li .cat { display: inline-block; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); opacity: .75; margin-right: 5px; vertical-align: 1px; }
 
 /* horse table (desktop) */
 .htable-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -536,7 +539,12 @@ details.adv > summary { cursor: pointer; font-weight: 600; color: var(--ink); pa
 table.tracks td { vertical-align: top; }
 table.tracks select { max-width: 220px; }
 .pps { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; margin-top: 3px; }
-.pp { white-space: nowrap; }
+/* v52 (Marshall, Dec 14): was named .pp, same as the print page's <section class="pp"> — two unrelated things
+   sharing one class name. white-space:nowrap cascaded down into every print page and silently blocked normal
+   text wrapping everywhere inside it (harmless back when .pp was unconstrained max-content width, but a real
+   bug now that .pp has a fixed print width - see the FAVORITE callout box overflow this caused). Renamed to
+   .ppi (post-position index chip) so the two no longer collide. */
+.ppi { white-space: nowrap; }
 
 /* v12: program switcher */
 .daybar { position: sticky; top: 54px; z-index: 19; background: var(--panel2); border-bottom: 1px solid var(--rule); }

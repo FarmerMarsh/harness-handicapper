@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=52';
+import { parseProgram, fmtTime } from './parse.js?v=53';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=52';
-import { learnAll, learnedMult } from './learn.js?v=52';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=52';
+} from './engine.js?v=53';
+import { learnAll, learnedMult } from './learn.js?v=53';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=53';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=52', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=53', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -2028,7 +2028,7 @@ function renderTracks() {
       src = st ? `typical ${sl} blended with your results (${b.n} races)` : `typical ${sl} (estimate)`;
     }
     if (b.has_rating && !b.post_tm) src = `the program's post rating for each horse (Trackmaster) — typical ${sl} shown for reference`;
-    const posts = idx.slice(0, 10).map((v, i) => (v == null ? `<span class="pp muted">${i + 1}: —</span>` : `<span class="pp ${v >= 20 ? 'gv' : v <= -20 ? 'bv' : ''}">${i + 1}: ${v > 0 ? '+' : ''}${Math.round(v)}</span>`)).join(' ');
+    const posts = idx.slice(0, 10).map((v, i) => (v == null ? `<span class="ppi muted">${i + 1}: —</span>` : `<span class="ppi ${v >= 20 ? 'gv' : v <= -20 ? 'bv' : ''}">${i + 1}: ${v > 0 ? '+' : ''}${Math.round(v)}</span>`)).join(' ');
     const learn = b.n ? `${b.n} graded · winners with top-3 early speed ${Math.round(100 * b.early3)}% · top-3 closing ${Math.round(100 * b.close3)}%${b.suggest ? ` → <b>${PLAYS_TEXT[b.suggest]}</b>${b.plays !== b.suggest ? ` <button class="btn small" data-setplays="${esc(name)}|${b.suggest}">Use</button>` : ''}` : ` <span class="note">(suggestion at 30)</span>`}` : '<span class="muted">No results entered yet</span>';
     return `<tr><td><b>${esc(name)}</b><br><span class="note">${esc(code)} · ${Object.keys(b.cards || {}).length} program${Object.keys(b.cards || {}).length === 1 ? '' : 's'}</span></td>
       <td>${sl}</td><td>${sel}${info.note ? `<div class="note">${esc(info.note)}</div>` : ''}</td>
