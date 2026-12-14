@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=48';
+import { parseProgram, fmtTime } from './parse.js?v=49';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=48';
-import { learnAll, learnedMult } from './learn.js?v=48';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=48';
+} from './engine.js?v=49';
+import { learnAll, learnedMult } from './learn.js?v=49';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=49';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=48', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=49', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1524,13 +1524,31 @@ function renderRace(n) {
   <div class="racenav" style="margin-top:14px">${n > 1 ? `<a class="btn" href="#/race/${n - 1}">← Race ${n - 1}</a>` : '<span></span>'}${raceOf(n + 1) ? `<a class="btn primary" href="#/race/${n + 1}">Race ${n + 1} →</a>` : ''}</div>`;
 }
 
+// v48 (Marshall, Dec 14): expanded well past the original 4-role grid — a real opening/mid/closing
+// breakdown, horse vs horse, using the same avg_open5/avg_midhalf5/avg_close5 numbers the Full Race Grid
+// already shows. Where engine.js's tripPicture() found a genuine pace duel (2+ real contenders on the
+// opener, at least one from an outside post), that gets its own called-out line — Marshall's own example:
+// an 8-hole and a 6-hole both opening well tend to use each other up and set up a clean-trip closer.
 function tripHtml(r) {
   const t = r.trip;
   if (!t) return '';
   const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${p}</b> ${esc(tc(h.name))}` : ''; };
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
+  const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
+  const duelHtml = t.duel ? `<div class="trip-duel"><b>Pace read:</b> ${t.duel.pgms.map((p) => nm(p)).join(' and ')} are the real speed here${t.duel.outsidePgms.length ? ` — ${t.duel.outsidePgms.map((p) => '#' + p).join(', ')} ${t.duel.outsidePgms.length > 1 ? 'are' : 'is'} coming from an outside post and will have to work to get there` : ''}, so expect them to use each other up early.${t.beneficiary ? ` That sets up ${nm(t.beneficiary)} for a clean trip and a good look late.` : ''}</div>` : '';
+  const phaseRow = (ph) => {
+    const items = ph.ranked.map((x) => {
+      const h = horseOf(r, x.pgm);
+      if (!h) return '';
+      const inContest = ph.contest.includes(x.pgm);
+      return `<span class="phase-h${inContest ? ' in' : ''}">#${x.pgm} ${esc(tc(h.name))} <b>${x.val.toFixed(1)}</b></span>`;
+    }).join('');
+    return `<div class="phase-row"><div class="phase-lbl">${esc(ph.label)}</div><div class="phase-list">${items}</div></div>`;
+  };
+  const phasesHtml = t.phases && t.phases.length ? `<div class="trip-phases">${t.phases.map(phaseRow).join('')}</div>
+    <div class="grid-note">Fastest to slowest for each phase — same mile-adjusted quarter times as the Full Race Grid's Opening ¼/Mid Race/Closing ¼ columns, lower is faster. Highlighted horses are within a real contest of the best in that phase, not just nearby on paper.</div>` : '';
   return `<div class="trip ${t.shape}"><div class="trip-h"><span class="lbl">WHO GETS THE TRIP</span><span class="shape">${esc(t.text)}</span></div>
-    <div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div></div>`;
+    ${roleGrid}${duelHtml}${phasesHtml}</div>`;
 }
 // v45 (Marshall, Dec 11): scratching a horse lives here now — it used to be a button on the per-horse
 // cards/table that got removed in v43/44. Has to iterate r.horses (every entry, scratched or not), not

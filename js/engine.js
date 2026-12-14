@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=48';
+import { fmtTime } from './parse.js?v=49';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -17,7 +17,11 @@ export const DEFAULT_WEIGHTS = {
   class: 8,       // class ratings faced + circuit tier + same-track purse move
   year: 8,        // current-year win / top-3 %
   driver: 7,      // driver UDR
-  trainer: 3,     // trainer win %
+  // v48 (Marshall, Dec 14): 3 → 6 — the Dec 14 backtest review found trainer has the 2nd-highest point-biserial
+  // correlation with actual wins of any factor (0.148, behind only speed at 0.200), well above driver/post/odds
+  // (0.136/0.129/0.112) despite being weighted far below them. The horses the model underrated as "bad value"
+  // scored higher-than-field specifically on trainer/driver/post — the comparatively underweighted factors.
+  trainer: 6,     // trainer win %
   post: 7,        // the track's real post-position win index (front page / program post rating)
   late: 0,        // v31 (Marshall): dropped from scoring — not a reliable way to judge closers; closing 1/4 time
                   // (the 'close' weight above) is. The ¾→Fin stat, its Gains/Fades late pro/con lines, and tonight's
@@ -607,11 +611,19 @@ function undercardConf(sim) {
 
 // v18: winner stars follow the win chance, so they always agree with the key rule (over 30% = key, v38):
 // 5 = 37%+, 4 = over 30%, 3 = 22%+, 2 = 19%+, 1 = less. One star off when there is little to go on.
+// v48 (Marshall, Dec 14): re-cut after the backtest review (343 graded races) found 1-3 star barely
+// separated in practice (20.9% / 22.0% / 22.9% actual win rate) while the raw win_prob calibration curve
+// underneath clearly does (10-20% bucket → 15.2% actual, 20-30% → 28.8%, 30-40% → 41.7%, 40-50% → 52.9%).
+// Two changes: the top two bands now track that calibration curve directly (5★ at 40%+ instead of 37%+,
+// matching where real win rate hits ~53%; 4★ at 30%+ matching ~42%), and the "close second horse" demotion
+// is tightened (0.9 → 0.95) so it stops pulling as many real 3-star reads down into the 1-2 star pool, which
+// is likely what was flattening the bottom of the scale. Provisional — re-check once enough post-trainer-
+// weight-change (see DEFAULT_WEIGHTS.trainer) races are graded, since that change shifts win_prob itself.
 function confidence(ranked) {
   if (ranked.length < 2) return 3;
   const p = ranked[0].win_prob, top = ranked[0].m;
-  let c = p >= 0.37 ? 5 : p > KEY_AT ? 4 : p >= 0.22 ? 3 : p >= 0.19 ? 2 : 1;
-  if (ranked[1].win_prob >= p * 0.9 && c > 1 && c < 4) c -= 1;                       // a second horse right with him
+  let c = p >= 0.40 ? 5 : p >= 0.30 ? 4 : p >= 0.23 ? 3 : p >= 0.16 ? 2 : 1;
+  if (ranked[1].win_prob >= p * 0.95 && c > 1 && c < 4) c -= 1;                      // a second horse right with him
   if (top.clean_n <= 2 || top.stale || top.brk_l5 >= 2) c -= 1;
   return Math.max(1, Math.min(5, c));
 }
@@ -1201,7 +1213,24 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   return race;
 }
 
+// v48 (Marshall, Dec 14): one phase of the race, horse vs horse. key is the display-window stat the Full
+// Race Grid already shows (avg_open5/avg_midhalf5/avg_close5) so these numbers trace straight back to a
+// column the page already has. "margin" decides who's still "in it" at that point of the race — within
+// 0.4 of the best for that phase counts as a real contest, not a token appearance.
+const PHASE_MARGIN = 0.4;
+function phaseLine(ranked, key) {
+  const withVal = ranked.filter((h) => h.m[key] != null).map((h) => ({ pgm: h.pgm, post: h.m.post_no, val: h.m[key] }));
+  if (withVal.length < 2) return null;
+  withVal.sort((a, b) => a.val - b.val);
+  const best = withVal[0].val;
+  const contest = withVal.filter((x) => x.val - best <= PHASE_MARGIN);
+  return { ranked: withVal, contest, best };
+}
 // v17 "who gets the trip": projected leader, pocket, first-over and the closer with cover.
+// v48: expanded into a full opening/mid/closing breakdown (race.trip.phases) plus an explicit "pace duel"
+// read — when 2+ horses are genuinely fighting for the early lead AND at least one of them is coming from
+// an outside-ish post (5+), that's the classic setup Marshall described: the outside horse has to work to
+// get there, the duel burns them both up, and it sets up a clean-trip closer who wasn't part of the fight.
 function tripPicture(race, ranked, leavers) {
   const byEarly = ranked.filter((h) => h.m.early_val != null).sort((a, b) => b.m.early_val - a.m.early_val || (a.m.post_no ?? 99) - (b.m.post_no ?? 99));
   if (byEarly.length < 3) return null;
@@ -1218,7 +1247,31 @@ function tripPicture(race, ranked, leavers) {
     honest: 'Two leavers — an honest pace, front and pocket both live', contested: `${n} leavers — a fight for the front that sets it up for closers` }[shape];
   const pg = (h) => (h ? h.pgm : null);
   for (const [h, role] of [[leader, 'leader'], [pocket, 'pocket'], [firstOver, 'first-over'], [cover, 'cover']]) if (h) h.m.trip_role = role;
-  return { leader: pg(leader), pocket: pg(pocket), firstOver: pg(firstOver), cover: pg(cover), shape, text, leavers: leavers.map((h) => h.pgm) };
+
+  const open = phaseLine(ranked, 'avg_open5');
+  const mid = phaseLine(ranked, 'avg_midhalf5');
+  const close = phaseLine(ranked, 'avg_close5');
+  const phases = [['Opening ¼', 'avg_open5', open], ['Mid Race', 'avg_midhalf5', mid], ['Closing ¼', 'avg_close5', close]]
+    .filter(([, , p]) => p).map(([label, key, p]) => ({ label, key, ranked: p.ranked, contest: p.contest.map((x) => x.pgm) }));
+
+  // the duel itself needs a tighter read than the general phase highlight above — "within a real contest"
+  // for display is one thing, 8 of 10 horses bunched within PHASE_MARGIN is noise, not a pace fight. Cap it
+  // to the genuine speed horses: top 3 by opening time, and only the ones actually close to the fastest.
+  const DUEL_MARGIN = 0.2;
+  const duelFighters = open ? open.ranked.slice(0, 3).filter((x) => x.val - open.best <= DUEL_MARGIN) : [];
+  let duel = null, beneficiary = null;
+  if (duelFighters.length >= 2) {
+    const outside = duelFighters.filter((x) => (x.post ?? 0) >= 5);
+    if (outside.length >= 1) {
+      duel = { pgms: duelFighters.map((x) => x.pgm), outsidePgms: outside.map((x) => x.pgm) };
+      const fighting = new Set(duel.pgms);
+      const cand = close ? close.ranked.filter((x) => !fighting.has(x.pgm)) : [];
+      const best = cand[0] ? ranked.find((h) => h.pgm === cand[0].pgm) : null;
+      if (best && best.rank <= Math.max(5, Math.ceil(ranked.length * 0.7))) beneficiary = best.pgm;
+    }
+  }
+  return { leader: pg(leader), pocket: pg(pocket), firstOver: pg(firstOver), cover: pg(cover), shape, text, leavers: leavers.map((h) => h.pgm),
+    phases, duel, beneficiary };
 }
 
 function rankOf(h, hs, key, higherBetter = true) {

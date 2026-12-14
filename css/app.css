@@ -554,6 +554,15 @@ table.tracks select { max-width: 220px; }
 .tp { background: var(--tint); border-radius: 8px; padding: 6px 9px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .tp .who { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp .hint { font-size: 11.5px; color: #6b7280; }
+/* v48 (Marshall, Dec 14): the expanded Who Gets The Trip — pace-duel callout and the opening/mid/closing
+   phase-by-phase breakdown, both living under the original 4-role grid above. */
+.trip-duel { margin-top: 8px; padding: 7px 9px; background: var(--gold-l); border-radius: 8px; font-size: 13px; line-height: 1.4; }
+.trip-phases { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.phase-row { display: flex; gap: 8px; align-items: baseline; }
+.phase-lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; color: var(--muted); text-transform: uppercase; min-width: 70px; flex: none; }
+.phase-list { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+.phase-h.in { color: var(--ink); font-weight: 600; }
+.phase-h b { font-weight: 700; }
 .print-root .trip { box-shadow: none; padding: 4px 8px; margin-top: 5px; font-size: 7.8pt; }
 .print-root .trip .who { font-size: 8pt; } .print-root .trip .hint { display: none; } .print-root .trip-h .shape { font-size: 7.8pt; }
 
