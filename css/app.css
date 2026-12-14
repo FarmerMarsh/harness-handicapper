@@ -7,6 +7,9 @@
   --maxw: min(94vw, 1760px);
   --navy: #14213d;
   --navy-2: #1f2f55;
+  /* v50: section-label/heading text and ticket-accent borders need a color that stays legible against a
+     dark card, which plain --navy can't do once dark mode flips it to a near-black — see --head-ink below. */
+  --head-ink: var(--navy);
   --gold: #f2b134;
   --gold-l: #fdf1d6;
   --ink: #1b2230;
@@ -20,11 +23,6 @@
   --green-ink: #174d2e;
   --red: #b3261e;
   --red-ink: #7a1c16;
-  /* v39: part-wheel (between KEY and BOX) and overlay-ticket tiers get their own identity */
-  --purple-l: #ece4f7;
-  --purple: #7e5aa8;
-  --teal-l: #dff3f1;
-  --teal: #1f7a6c;
   /* v41: Full Race Grid's Trend dot needs its own orange (gold is already used elsewhere for "steady") */
   --orange: #c05a1e;
   --bg: #f6f7f9;
@@ -35,11 +33,16 @@
   --radius: 12px;
   --shadow: 0 1px 2px rgba(20, 33, 61, .06), 0 2px 8px rgba(20, 33, 61, .05);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* v50 (Marshall, Dec 14): condensed, bold display face for headers/labels/section rhythm — a deliberate
+     identity instead of the plain system-UI stack everywhere. Falls back to a bold system sans if the
+     webfont didn't load. */
+  --font-head: "Oswald", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--ink);
 }
 /* dark mode (v22) — toggled by a data-theme attribute on <html>, set from Settings → Look (see applyTheme() in app.js) */
 :root[data-theme="dark"] {
   --navy: #0f1830; --navy-2: #1a2847;
+  --head-ink: #aebedb;
   --gold: #f0b840; --gold-l: #3a2d10;
   --ink: #e7eaf2; --muted: #9aa5ba; --faint: #717d92;
   --rule: #2c3550; --tint: #1e2740; --panel2: #1a2238;
@@ -51,19 +54,15 @@
   /* tinted pill/callout colors that are too bright at their light-mode values to sit on a dark card */
   --pill-gold-ink: #e9c988; --pill-blue-ink: #aecbf2; --pill-green-l: #123524; --pill-red-l: #3a1a18;
   --pill-gold-border: #5a4b1e; --pill-gold-l2: #2a2411;
-  --box-green-l: #142a20; --box-purple-l: #241c33; --box-green-l2: #16301f;
+  --box-green-l: #142a20; --box-green-l2: #16301f;
   --row-hot: #123524; --row-cold: #3a1a18;
-  /* v39 */
-  --purple-l: #2a2140; --purple: #b79ddc; --pill-purple-ink: #d9c6f0;
-  --teal-l: #103029; --teal: #5fd4bf;
   --orange: #ff9052;
 }
 /* printed/emailed PDF preview stays on the light palette no matter the on-screen theme — it's a page, not a UI */
 .print-root {
   --ink: #1b2230; --muted: #5b6577; --faint: #8a93a3; --rule: #d9dee7; --tint: #eef2f7;
   --gold: #f2b134; --gold-l: #fdf1d6; --green: #1e7a46; --red: #b3261e;
-  --navy: #14213d; --card: #ffffff; --bg: #f6f7f9;
-  --purple-l: #ece4f7; --purple: #7e5aa8; --teal-l: #dff3f1; --teal: #1f7a6c;
+  --navy: #14213d; --head-ink: #14213d; --card: #ffffff; --bg: #f6f7f9;
   --orange: #c05a1e;
 }
 * { box-sizing: border-box; }
@@ -78,7 +77,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); }
-.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--font-head); font-weight: 600; font-size: 17px; letter-spacing: .3px; white-space: nowrap; }
 .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--gold); color: var(--navy);
   display: grid; place-items: center; font-weight: 800; }
 .topnav { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
@@ -113,14 +112,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .faint { color: var(--faint); }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--tint); color: var(--ink); }
 .pill.key { background: var(--gold-l); color: var(--pill-gold-ink, #7a5205); }
-.pill.box { background: var(--purple-l); color: var(--pill-purple-ink, #5c3d85); }
+.pill.box { background: var(--blue-l); color: var(--pill-blue-ink, #2e4a78); }
 .pill.pass { background: var(--panel2); color: var(--muted); }
 .pill.value { background: var(--pill-green-l, #e2f3e9); color: var(--green); }
-h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 22px 0 10px; }
+h2.section { font-family: var(--font-head); font-size: 15px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 22px 0 10px; }
 
 /* card summary */
 .cardhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 6px 0 12px; }
-.cardhead h1 { margin: 0; font-size: 24px; color: var(--ink); }
+.cardhead h1 { margin: 0; font-family: var(--font-head); font-weight: 600; letter-spacing: .2px; font-size: 26px; color: var(--ink); }
 .cardhead .sub { color: var(--muted); }
 .bestbets { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin-bottom: 14px; font-size: 14px; line-height: 1.5; }
 .bestbets b { color: var(--ink); }
@@ -135,7 +134,7 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 .rc-meta b { color: var(--ink); }
 .rc-conf { margin-left: auto; text-align: right; font-size: 12px; line-height: 1.35; }
 .rc-pick { font-size: 15px; }
-.rc-pick b { font-size: 16px; }
+.rc-pick b { font-family: var(--font-head); font-weight: 600; font-size: 16.5px; }
 .rc-under { font-size: 13px; color: var(--muted); }
 .rc-plays { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
 
@@ -149,7 +148,7 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 .banner .num small { font-weight: 800; font-size: 11px; letter-spacing: 1px; }
 .banner .num span { font-size: 34px; font-weight: 800; line-height: 1; }
 .banner .info { padding: 10px 14px; flex: 1; min-width: 0; }
-.banner .title { font-size: 19px; font-weight: 700; }
+.banner .title { font-family: var(--font-head); font-weight: 600; letter-spacing: .2px; font-size: 20px; }
 .banner .meta { font-size: 13px; color: #cfd6e4; margin-top: 2px; }
 .banner .cond { font-size: 11.5px; color: #aeb8cc; margin-top: 4px; line-height: 1.35; }
 .banner .conf { padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; text-align: right; flex: none; }
@@ -160,29 +159,33 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 .bets { display: grid; grid-template-columns: 1fr 1.3fr; gap: 6px; margin-top: 8px; }
 .bet { border-radius: 10px; padding: 8px 10px; background: var(--panel2); border-left: 4px solid var(--rule); min-width: 0; }
 .bet.key { background: var(--gold-l); border-left-color: var(--gold); }
-.bet.box { background: var(--purple-l); border-left-color: var(--purple); }
+.bet.box { background: var(--blue-l); border-left-color: var(--blue); }
 .bet.pass { background: var(--panel2); border-left-color: var(--rule); }
-.bet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
+.bet .lbl { font-family: var(--font-head); font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--muted); }
 .bet .call { font-weight: 700; font-size: 15px; }
 .bet.main .call { font-size: 17px; }
-.bet .det { font-size: 12px; color: var(--muted); }
-/* v47: card-level best-bet headline */
-.bestbet { background: var(--teal-l); border-left: 4px solid var(--teal); border-radius: 10px; padding: 10px 14px; margin: 10px 0 14px; }
-.bestbet .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; color: var(--teal); }
+.bet .det { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* v50 (Marshall, Dec 14): "ticket" treatment for the card-level headline plays — Tonight's Plays and the
+   per-race best-bet callout. Sharper corners, a navy label strip instead of a soft colored-tint block, and
+   tabular numerals for the odds/hit%/stake figures so they read like a printed tote ticket rather than a
+   rounded app card. Teal is retired along with the general-palette cleanup (navy/gold carries the "this is
+   the headline play" signal everywhere now, same as .bet.key above). */
+.bestbet { background: var(--card); border: 1px solid var(--rule); border-top: 3px solid var(--gold); border-radius: 6px; padding: 10px 14px; margin: 10px 0 14px; }
+.bestbet .lbl { font-family: var(--font-head); font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--pill-gold-ink, #7a5205); text-transform: uppercase; }
 .bestbet .call { font-weight: 700; font-size: 16px; margin-top: 2px; }
-.bestbet .det { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.bestbet .det { font-size: 13px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
 /* v47 (Marshall, Dec 14): "Tonight's Plays" — the headline strip at the very top of the card (best bet,
-   best exacta, best trifecta, best Pick N/Double, two more straight bets). Same visual language as .bestbet
-   (teal accent, same label/call/det sizing) but as a row of cards rather than one single block. */
+   best exacta, best trifecta, best Pick N/Double, two more straight bets). v50: ticket styling (see .bestbet
+   note above) as a row of cards rather than one single block. */
 .nightbest { margin-bottom: 14px; }
-.nightbest h2 { margin: 0 0 8px; font-size: 15px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.nightbest h2 { margin: 0 0 8px; font-family: var(--font-head); font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
 .nb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.nb-card { background: var(--teal-l); border-left: 4px solid var(--teal); border-radius: 10px; padding: 10px 12px; min-width: 0; }
-.nb-lbl { font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--teal); margin-bottom: 3px; }
+.nb-card { background: var(--card); border: 1px solid var(--rule); border-top: 3px solid var(--gold); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.nb-lbl { font-family: var(--font-head); font-size: 10.5px; font-weight: 700; letter-spacing: .6px; color: var(--pill-gold-ink, #7a5205); margin-bottom: 3px; text-transform: uppercase; }
 .nb-card a { text-decoration: none; color: inherit; }
 .nb-card a:hover b { text-decoration: underline; }
 .nb-card b { font-size: 14px; }
-.nb-det { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nb-det { font-size: 12px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .nb-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
 .why { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 9px 12px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; }
@@ -227,8 +230,8 @@ h2.section { font-size: 15px; text-transform: uppercase; letter-spacing: .6px; c
 
 /* horse table (desktop) */
 .htable-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
-table.ht { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-table.ht th { background: var(--navy); color: #fff; font-size: 11px; font-weight: 700; padding: 7px 6px; text-align: center; white-space: nowrap; }
+table.ht { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+table.ht th { background: var(--navy); color: #fff; font-family: var(--font-head); font-size: 11.5px; font-weight: 600; letter-spacing: .3px; padding: 7px 6px; text-align: center; white-space: nowrap; }
 /* floating copy of the horse-table header, shown while its real header has scrolled out of view (see floatHead() in app.js) — a true CSS sticky th can't be used here because the table also needs native horizontal scrolling on narrower desktop widths, and a horizontal-scroll container breaks position:sticky's vertical offset */
 .floathead { position: fixed; top: 134px; z-index: 20; overflow-x: hidden; box-shadow: 0 3px 10px rgba(0,0,0,.2); display: none; }
 /* v22: small sticky race summary while scrolling past the banner — desktop/tablet only (phones keep the bottom .pinbar) */
@@ -550,7 +553,7 @@ table.tracks select { max-width: 220px; }
 .trip-h { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 6px; }
 .trip-h .shape { font-size: 13.5px; }
 .trip-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; }
-.trip .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.trip .lbl { font-family: var(--font-head); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--head-ink); text-transform: uppercase; }
 .tp { background: var(--tint); border-radius: 8px; padding: 6px 9px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .tp .who { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp .hint { font-size: 11.5px; color: #6b7280; }
@@ -609,34 +612,41 @@ table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 
 /* v35 (Marshall, Nov 29): Core Contenders grade/badges, Picks to consider, Full Race Grid key numbers,
    Underneath Strategy Table — the HarnessElite-style dashboard concept, mixed into our own per-race "card". */
-.sec-label { font-size: 11px; font-weight: 800; letter-spacing: .6px; color: var(--faint); text-transform: uppercase; margin: 16px 0 6px; }
+/* v50 (Marshall, Dec 14): a consistent visual rhythm between sections — a small gold tick, the condensed
+   display face, and a rule underneath, with more air above each one so the page reads as a sequence of
+   distinct sections instead of everything blending together behind similar thin gray dividers. */
+.sec-label { display: flex; align-items: center; gap: 8px; font-family: var(--font-head); font-size: 13px; font-weight: 600; letter-spacing: .05em; color: var(--head-ink); text-transform: uppercase; margin: 30px 0 12px; padding-bottom: 7px; border-bottom: 2px solid var(--rule); }
+.sec-label::before { content: ""; width: 4px; height: 15px; background: var(--gold); border-radius: 1px; flex: none; }
+.banner + .sec-label { margin-top: 18px; }
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.cc-card { border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px; border: 1px solid var(--rule); background: var(--card); }
-.cc-card.grade-A { background: var(--pill-green-l, #e2f3e9); border-color: #8cc5a3; }
-.cc-card.grade-B { background: var(--blue-l); border-color: #9db6dc; }
-.cc-card.grade-C { background: var(--gold-l); border-color: #e3c477; }
+/* v50 (Marshall, Dec 14): flattened from a full-card grade-tinted background to a plain white card with a
+   thin colored left edge — the grade still reads at a glance (and the grade badge below is now a solid
+   filled chip, carrying the color on its own) without every card competing in a different background tint. */
+.cc-card { border-radius: 8px; box-shadow: var(--shadow); padding: 11px 13px; border: 1px solid var(--rule); border-left: 4px solid var(--rule); background: var(--card); }
+.cc-card.grade-A { border-left-color: var(--green); }
+.cc-card.grade-B { border-left-color: var(--blue); }
+.cc-card.grade-C { border-left-color: #a3790f; }
 .cc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .cc-id { display: flex; gap: 9px; align-items: center; min-width: 0; }
 .cc-pgm { width: 30px; height: 30px; border-radius: 50%; background: var(--navy); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
-.cc-name { font-weight: 800; font-size: 14.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-name { font-family: var(--font-head); font-weight: 600; font-size: 15.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-sub { font-size: 11.5px; color: var(--muted); }
-.cc-grade { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; background: var(--card); box-shadow: var(--shadow); }
-.grade-A .cc-grade { color: var(--green); }
-.grade-B .cc-grade { color: var(--blue); }
-.grade-C .cc-grade { color: #a3790f; }
+.cc-grade { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; color: #fff; }
+.grade-A .cc-grade { background: var(--green); }
+.grade-B .cc-grade { background: var(--blue); }
+.grade-C .cc-grade { background: #a3790f; }
 .cc-tag { font-weight: 700; font-size: 12.5px; margin: 7px 0 4px; }
 .cc-bar-track { height: 6px; border-radius: 4px; background: rgba(0,0,0,.1); overflow: hidden; }
 .cc-bar-fill { height: 100%; background: var(--navy); border-radius: 4px; }
-.cc-pr { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
-.cc-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-.cc-badges .badge { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); color: var(--faint); background: var(--card); }
-.cc-badges .badge.on { color: var(--green-ink); background: var(--pill-green-l, #e2f3e9); border-color: #8cc5a3; }
-.cc-badges .badge.on::before { content: "\2713 "; }
-.cc-badges .badge.off::before { content: "\2014 "; color: var(--faint); }
+.cc-pr { font-size: 10.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+/* v50: the 8-pill badge grid (half of them shown as "off") was the busiest single spot on the card — flattened
+   to a plain text line of just the badges that are actually on, since an absent trait already implies off. */
+.cc-badges { font-size: 11.5px; color: var(--green-ink); margin-top: 8px; line-height: 1.4; }
+.cc-badges.none { color: var(--faint); font-style: italic; }
 .cc-dropped { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .grid-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-top: 4px; }
-table.frg { border-collapse: collapse; width: 100%; font-size: 12px; white-space: nowrap; }
-table.frg th { text-align: left; padding: 6px 8px; background: var(--panel2); font-size: 10px; letter-spacing: .4px; color: var(--muted); }
+table.frg { border-collapse: collapse; width: 100%; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.frg th { text-align: left; padding: 6px 8px; background: var(--panel2); font-family: var(--font-head); font-size: 10.5px; font-weight: 600; letter-spacing: .4px; color: var(--muted); }
 table.frg td { padding: 6px 8px; border-top: 1px solid var(--rule); }
 table.frg tr:hover td { background: var(--tint); }
 /* v46 (Marshall, Dec 14): sticky PP/Horse columns so scrolling a wide grid sideways on a touch screen (iPad)

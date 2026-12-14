@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=50';
+import { parseProgram, fmtTime } from './parse.js?v=51';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=50';
-import { learnAll, learnedMult } from './learn.js?v=50';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=50';
+} from './engine.js?v=51';
+import { learnAll, learnedMult } from './learn.js?v=51';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=51';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=50', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=51', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1349,7 +1349,7 @@ function valueTile(r) {
 // Exacta/Trifecta tile right below, same reasoning that dropped the Overlay ticket and the projected-order
 // strip. betsHtml is now just the trifecta/exacta tile plus the value-vs-market tile.
 function betsHtml(r) {
-  return `<div class="bets">${triTile(r)}${valueTile(r)}</div>`;
+  return `<div class="sec-label">Bets &amp; Value</div><div class="bets">${triTile(r)}${valueTile(r)}</div>`;
 }
 
 // v35 (Marshall, Nov 29): Core Contenders grade cards + the expanded Full Race Grid — the HarnessElite-style
@@ -1364,13 +1364,16 @@ function coreContendersHtml(r) {
   const card = (h) => {
     const pct = Math.max(4, Math.round((h.power / topPower) * 100));
     const isFav = r.fav && r.fav.pgm === h.pgm;
-    const badges = BADGE_DEFS.map(([k, label]) => `<span class="badge ${h.badges[k] ? 'on' : 'off'}">${esc(label)}</span>`).join('');
+    // v50 (Marshall, Dec 14): plain text line of just the "on" traits — showing all 8 (half of them "off")
+    // as bordered pills made this the busiest spot on the card; absence already implies off.
+    const onLabels = BADGE_DEFS.filter(([k]) => h.badges[k]).map(([, label]) => label);
+    const badges = onLabels.length ? `✓ ${onLabels.map(esc).join(' · ')}` : 'No standout traits';
     return `<div class="cc-card grade-${h.grade}">
       <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${h.pgm}</div><div style="min-width:0"><div class="cc-name">${esc(tc(h.name))}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
       ${h.tag ? `<div class="cc-tag">${esc(h.tag)}</div>` : ''}
       <div class="cc-bar-track"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
       <div class="cc-pr">Power Rating ${h.power} · ${Math.round(h.win_prob * 100)}% to win · Rank ${h.rank}</div>
-      <div class="cc-badges">${badges}</div></div>`;
+      <div class="cc-badges${onLabels.length ? '' : ' none'}">${badges}</div></div>`;
   };
   const dropped = r.ranked.filter((h) => !h.grade);
   const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${h.pgm} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the ML vs Our Line table below, same as always.</div>` : '';
@@ -2197,7 +2200,7 @@ function buildPrint() {
   const head = (sub) => `<h1>${esc(c.track)} <span class="muted" style="font-size:11pt">${esc(c.date)} · ${sub}</span></h1>
     <p class="muted" style="margin:2px 0 6px">${esc(weightsText(effMult()))}${S.st.cond === 'off' ? ' · track set to OFF' : ''}${nScr ? ` · ${nScr} scratch${nScr > 1 ? 'es' : ''} applied` : ''} · Model estimates from the program — check scratches and changes before you bet.</p>`;
   const bb = H.bestBet;
-  const bestBetLine = bb ? `<p class="s2box" style="background:var(--teal-l);border-left:4px solid var(--teal);padding:6px 10px;margin:4px 0 10px"><b>BEST BET OF THE CARD:</b> R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))} — ${Math.round(bb.win_prob * 100)}% to win. <span class="muted">${esc(bb.why)}</span></p>` : '';
+  const bestBetLine = bb ? `<p class="s2box" style="background:var(--card);border:1px solid var(--rule);border-top:3px solid var(--navy);padding:6px 10px;margin:4px 0 10px"><b>BEST BET OF THE CARD:</b> R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))} — ${Math.round(bb.win_prob * 100)}% to win. <span class="muted">${esc(bb.why)}</span></p>` : '';
   const page1 = `<section class="pp cover">${head('Card summary (1 of 2)')}${bestBetLine}
     <table><thead><tr><th>Race</th><th>Post</th><th>Win / Under</th><th>Projected top 5</th><th>Trifecta</th><th>Exacta · Super</th><th>Good value (ML→line)</th><th>Bad value (ML→line)</th></tr></thead><tbody>
     ${c.races.map((r) => { const rk = r.ranked;
