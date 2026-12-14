@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=49';
+import { fmtTime } from './parse.js?v=50';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -1213,7 +1213,7 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   return race;
 }
 
-// v48 (Marshall, Dec 14): one phase of the race, horse vs horse. key is the display-window stat the Full
+// v49 (Marshall, Dec 14): one phase of the race, horse vs horse. key is the display-window stat the Full
 // Race Grid already shows (avg_open5/avg_midhalf5/avg_close5) so these numbers trace straight back to a
 // column the page already has. "margin" decides who's still "in it" at that point of the race — within
 // 0.4 of the best for that phase counts as a real contest, not a token appearance.
@@ -1227,10 +1227,14 @@ function phaseLine(ranked, key) {
   return { ranked: withVal, contest, best };
 }
 // v17 "who gets the trip": projected leader, pocket, first-over and the closer with cover.
-// v48: expanded into a full opening/mid/closing breakdown (race.trip.phases) plus an explicit "pace duel"
-// read — when 2+ horses are genuinely fighting for the early lead AND at least one of them is coming from
-// an outside-ish post (5+), that's the classic setup Marshall described: the outside horse has to work to
-// get there, the duel burns them both up, and it sets up a clean-trip closer who wasn't part of the fight.
+// v49 (rework, Marshall, Dec 14): the v48 version led with a rigid "2-3 horses, one from an outside post"
+// duel template. Marshall wants it simpler and more honest to how he'd actually read a race: opening ¼ is
+// just "who's going for the lead" (however many that is), mid race is "who's moving" (gaining ground, not
+// just posting a fast raw split), and closing ¼ is NOT just "who has the best raw closing number" — it has
+// to weigh how hot the pace up front is. A strong closer behind a real speed fight (several horses burning
+// each other up early) has a real shot at tired leaders; the same closer behind a soft, uncontested pace has
+// much less to run at. paceHeat carries that read: 'hot' widens the closer pool and the note explains why;
+// 'mild' keeps it to the one horse who clearly stands out and says the pace isn't doing him many favors.
 function tripPicture(race, ranked, leavers) {
   const byEarly = ranked.filter((h) => h.m.early_val != null).sort((a, b) => b.m.early_val - a.m.early_val || (a.m.post_no ?? 99) - (b.m.post_no ?? 99));
   if (byEarly.length < 3) return null;
@@ -1251,27 +1255,37 @@ function tripPicture(race, ranked, leavers) {
   const open = phaseLine(ranked, 'avg_open5');
   const mid = phaseLine(ranked, 'avg_midhalf5');
   const close = phaseLine(ranked, 'avg_close5');
-  const phases = [['Opening ¼', 'avg_open5', open], ['Mid Race', 'avg_midhalf5', mid], ['Closing ¼', 'avg_close5', close]]
-    .filter(([, , p]) => p).map(([label, key, p]) => ({ label, key, ranked: p.ranked, contest: p.contest.map((x) => x.pgm) }));
 
-  // the duel itself needs a tighter read than the general phase highlight above — "within a real contest"
-  // for display is one thing, 8 of 10 horses bunched within PHASE_MARGIN is noise, not a pace fight. Cap it
-  // to the genuine speed horses: top 3 by opening time, and only the ones actually close to the fastest.
-  const DUEL_MARGIN = 0.2;
-  const duelFighters = open ? open.ranked.slice(0, 3).filter((x) => x.val - open.best <= DUEL_MARGIN) : [];
-  let duel = null, beneficiary = null;
-  if (duelFighters.length >= 2) {
-    const outside = duelFighters.filter((x) => (x.post ?? 0) >= 5);
-    if (outside.length >= 1) {
-      duel = { pgms: duelFighters.map((x) => x.pgm), outsidePgms: outside.map((x) => x.pgm) };
-      const fighting = new Set(duel.pgms);
-      const cand = close ? close.ranked.filter((x) => !fighting.has(x.pgm)) : [];
-      const best = cand[0] ? ranked.find((h) => h.pgm === cand[0].pgm) : null;
-      if (best && best.rank <= Math.max(5, Math.ceil(ranked.length * 0.7))) beneficiary = best.pgm;
-    }
+  // Opening ¼: who's actually going for the lead — the genuine speed, not everyone loosely "in contest."
+  const openGoers = open ? open.ranked.slice(0, 4).filter((x) => x.val - open.best <= 0.25).map((x) => x.pgm) : [];
+
+  // Mid race: who's moving — gaining ground from their opening spot, not just posting a fast raw split.
+  // A horse already near the top of the opening order can't "move" much further, so this naturally surfaces
+  // horses coming from off the pace rather than re-naming the leaders.
+  let midMovers = [];
+  if (open && mid) {
+    const openRank = new Map(open.ranked.map((x, i) => [x.pgm, i]));
+    const midRank = new Map(mid.ranked.map((x, i) => [x.pgm, i]));
+    midMovers = mid.ranked.map((x) => ({ pgm: x.pgm, delta: (openRank.get(x.pgm) ?? mid.ranked.length) - (midRank.get(x.pgm) ?? mid.ranked.length) }))
+      .filter((x) => x.delta >= 2).sort((a, b) => b.delta - a.delta).slice(0, 3).map((x) => x.pgm);
   }
+
+  // Closing ¼: how hot is the pace up top? More genuine opening-speed horses and a contested/honest shape
+  // both push toward "hot" — a real fight that tires the leaders out, not just one leaver cruising alone.
+  const paceHeat = (shape === 'contested' || openGoers.length >= 3) ? 'hot' : (shape === 'honest' && openGoers.length >= 2) ? 'warm' : 'mild';
+  let closers = [];
+  if (close) {
+    const notGoers = close.ranked.filter((x) => !openGoers.includes(x.pgm));
+    const pool = notGoers.length ? notGoers : close.ranked;
+    if (paceHeat === 'hot') closers = pool.slice(0, 3).map((x) => x.pgm);
+    else if (paceHeat === 'warm') closers = pool.slice(0, 2).map((x) => x.pgm);
+    else closers = pool.slice(0, 1).filter((x) => x.val - close.best <= 0.3).map((x) => x.pgm);   // mild pace: only a true standout counts
+  }
+
   return { leader: pg(leader), pocket: pg(pocket), firstOver: pg(firstOver), cover: pg(cover), shape, text, leavers: leavers.map((h) => h.pgm),
-    phases, duel, beneficiary };
+    open: openGoers.length ? { pgms: openGoers } : null,
+    mid: midMovers.length ? { pgms: midMovers } : null,
+    closing: closers.length ? { pgms: closers, paceHeat } : null };
 }
 
 function rankOf(h, hs, key, higherBetter = true) {

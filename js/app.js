@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=49';
+import { parseProgram, fmtTime } from './parse.js?v=50';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=49';
-import { learnAll, learnedMult } from './learn.js?v=49';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=49';
+} from './engine.js?v=50';
+import { learnAll, learnedMult } from './learn.js?v=50';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=50';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=49', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=50', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1524,31 +1524,35 @@ function renderRace(n) {
   <div class="racenav" style="margin-top:14px">${n > 1 ? `<a class="btn" href="#/race/${n - 1}">← Race ${n - 1}</a>` : '<span></span>'}${raceOf(n + 1) ? `<a class="btn primary" href="#/race/${n + 1}">Race ${n + 1} →</a>` : ''}</div>`;
 }
 
-// v48 (Marshall, Dec 14): expanded well past the original 4-role grid — a real opening/mid/closing
-// breakdown, horse vs horse, using the same avg_open5/avg_midhalf5/avg_close5 numbers the Full Race Grid
-// already shows. Where engine.js's tripPicture() found a genuine pace duel (2+ real contenders on the
-// opener, at least one from an outside post), that gets its own called-out line — Marshall's own example:
-// an 8-hole and a 6-hole both opening well tend to use each other up and set up a clean-trip closer.
+// v49 (Marshall, Dec 14): rewritten to read the way Marshall actually talks through a race — "opening ¼ we
+// see 3, 5, 6 going for the lead, mid race who's moving, closing who's closing" — rather than a dense ranked
+// list of every horse's raw time. Closing specifically isn't just "best raw closer": tripPicture() weighs
+// how hot the pace up front looks (paceHeat) and widens or narrows the closer read accordingly — a strong
+// closer behind a real speed fight gets named alongside others who could also benefit from tired leaders; a
+// race with no real pace pressure gets just the one horse who clearly stands out, with that context said
+// plainly rather than implied.
 function tripHtml(r) {
   const t = r.trip;
   if (!t) return '';
   const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${p}</b> ${esc(tc(h.name))}` : ''; };
+  const list = (pgms) => pgms.map((p) => nm(p)).join(pgms.length > 1 ? ', ' : '');
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
   const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
-  const duelHtml = t.duel ? `<div class="trip-duel"><b>Pace read:</b> ${t.duel.pgms.map((p) => nm(p)).join(' and ')} are the real speed here${t.duel.outsidePgms.length ? ` — ${t.duel.outsidePgms.map((p) => '#' + p).join(', ')} ${t.duel.outsidePgms.length > 1 ? 'are' : 'is'} coming from an outside post and will have to work to get there` : ''}, so expect them to use each other up early.${t.beneficiary ? ` That sets up ${nm(t.beneficiary)} for a clean trip and a good look late.` : ''}</div>` : '';
-  const phaseRow = (ph) => {
-    const items = ph.ranked.map((x) => {
-      const h = horseOf(r, x.pgm);
-      if (!h) return '';
-      const inContest = ph.contest.includes(x.pgm);
-      return `<span class="phase-h${inContest ? ' in' : ''}">#${x.pgm} ${esc(tc(h.name))} <b>${x.val.toFixed(1)}</b></span>`;
-    }).join('');
-    return `<div class="phase-row"><div class="phase-lbl">${esc(ph.label)}</div><div class="phase-list">${items}</div></div>`;
-  };
-  const phasesHtml = t.phases && t.phases.length ? `<div class="trip-phases">${t.phases.map(phaseRow).join('')}</div>
-    <div class="grid-note">Fastest to slowest for each phase — same mile-adjusted quarter times as the Full Race Grid's Opening ¼/Mid Race/Closing ¼ columns, lower is faster. Highlighted horses are within a real contest of the best in that phase, not just nearby on paper.</div>` : '';
+
+  const openLine = t.open ? `<div class="phase-row"><div class="phase-lbl">Opening ¼</div><div class="phase-txt">${list(t.open.pgms)} going for the lead.</div></div>` : '';
+  const midLine = t.mid ? `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt">${list(t.mid.pgms)} ${t.mid.pgms.length > 1 ? 'are' : 'is'} making a move, picking up ground from off the pace.</div></div>`
+    : `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt faint">No one's clearly advancing through here — mostly holding position.</div></div>`;
+  const closeLine = (() => {
+    if (!t.closing) return `<div class="phase-row"><div class="phase-lbl">Closing ¼</div><div class="phase-txt faint">No standout closer in this field.</div></div>`;
+    const who = list(t.closing.pgms), plural = t.closing.pgms.length > 1;
+    const tail = { hot: `that's a legitimate pace fight up front, so ${plural ? 'they' : 'he'} should have tired horses to run at late`,
+      warm: `there's enough pace up front that ${plural ? 'they' : 'he'} should get a fair look late`,
+      mild: `there's no real pressure up front, so ${plural ? 'they' : 'he'} won't have much to run at` }[t.closing.paceHeat];
+    return `<div class="phase-row"><div class="phase-lbl">Closing ¼</div><div class="phase-txt">${who} ${plural ? 'have' : 'has'} the best closing kick — ${tail}.</div></div>`;
+  })();
+  const phasesHtml = `<div class="trip-phases">${openLine}${midLine}${closeLine}</div>`;
   return `<div class="trip ${t.shape}"><div class="trip-h"><span class="lbl">WHO GETS THE TRIP</span><span class="shape">${esc(t.text)}</span></div>
-    ${roleGrid}${duelHtml}${phasesHtml}</div>`;
+    ${roleGrid}${phasesHtml}</div>`;
 }
 // v45 (Marshall, Dec 11): scratching a horse lives here now — it used to be a button on the per-horse
 // cards/table that got removed in v43/44. Has to iterate r.horses (every entry, scratched or not), not
