@@ -330,11 +330,17 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
 /* ---------- print (landscape, one race per page) ---------- */
 /* The print pages are built off-screen at the real page width so each one can be measured and shrunk to fit. */
 .print-root { position: absolute; left: -20000px; top: 0; width: 10.36in; visibility: hidden; font-size: 8.4pt; color: var(--ink); background: var(--card); }
-/* v24: the horse table (15 columns incl. Pros AND Cons) can be wider than the fixed page width, especially with
-   bigger fields. A clipped overflow:hidden box silently drops the Cons column off the right edge of the page —
-   so this lets the page box grow to its content's full natural width instead of clipping it; makePdf()'s
-   addImage() already scales the whole captured image down to fit the PDF page by aspect ratio, so nothing is lost. */
-.print-root .pp { min-width: 10.36in; width: max-content; overflow: visible; }
+/* v51 (Marshall, Dec 14): fixing a real bug - the PDF export was coming out "laughably small," a tiny sliver
+   of content on an otherwise blank page. Root cause: .pp previously had width:max-content (see the old v24
+   comment this replaces), which lets every table inside it grow as wide as it wants to avoid ever wrapping.
+   The Full Race Grid (18 columns, reused for ML vs Our Line too) took that invitation and grew to roughly 77in
+   wide at full desktop font size. makePdf() fits the captured image to the page by WIDTH first - so a box
+   that's ~4x wider than it is tall gets shrunk to the page's 10.4in width and ends up well under an inch tall,
+   stranded in the top corner of an otherwise blank landscape page. A fixed width forces the table to actually
+   wrap and grow taller instead of wider, which is what makes the captured image's aspect ratio sane again.
+   Pairs with the print-only table.frg shrink below (small font + allowed wrapping) so the 18-column grid still
+   reads cleanly at this width instead of overflowing it. */
+.print-root .pp { width: 10.36in; max-width: 10.36in; overflow: visible; }
 .print-root .banner { border-radius: 6px; }
 .print-root .banner .num { width: 64px; } .print-root .banner .num span { font-size: 26px; }
 .print-root .banner .title { font-size: 13pt; } .print-root .banner .cond { font-size: 6.6pt; }
@@ -353,6 +359,22 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
 .print-root .pnotes .ord { float: right; font-weight: 700; color: var(--ink); }
 .print-root .pnotes .ord span { display: inline-block; min-width: 0.4in; border-bottom: 1px solid #999; margin: 0 6px 0 3px; text-align: center; }
 .print-root .h-name { font-size: 8.4pt; }
+/* v51 (Marshall, Dec 14): the Full Race Grid (18 cols) and ML vs Our Line both reuse table.frg and never had
+   their own print sizing (unlike table.ht above, which was tuned for print long ago) - full desktop font size
+   plus a blanket white-space:nowrap is exactly what blew .pp out to 77in wide. Shrink the font/padding the same
+   way table.ht was shrunk, and allow normal cells to wrap now that .pp has a real fixed width to wrap within. */
+.print-root table.frg { font-size: 6.6pt; white-space: normal; }
+.print-root table.frg th { font-size: 6.1pt; padding: 3px 3px; }
+.print-root table.frg td { padding: 2.5px 3px; }
+.print-root table.frg td.pcol { font-size: 6.6pt; }
+.print-root .grid-legend, .print-root .grid-note { font-size: 6.6pt; }
+.print-root .cc-grid { gap: 6px; }
+.print-root .cc-card { padding: 6px 8px; }
+.print-root .cc-name { font-size: 9.5pt; }
+.print-root .cc-sub, .print-root .cc-tag, .print-root .cc-pr, .print-root .cc-badges { font-size: 6.8pt; }
+.print-root .sec-label { font-size: 8pt; margin: 8px 0 5px; padding-bottom: 3px; }
+.print-root .trip .lbl { font-size: 7.5pt; }
+.print-root .trip, .print-root .tp, .print-root .phase-txt { font-size: 6.8pt; }
 .print-root .cover h1 { font-size: 18pt; margin: 0; color: var(--navy); }
 .print-root .cover table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 7.8pt; }
 .print-root .cover th { background: var(--navy); color: #fff; padding: 4px; font-size: 7pt; }
