@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=53';
+import { parseProgram, fmtTime } from './parse.js?v=54';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=53';
-import { learnAll, learnedMult } from './learn.js?v=53';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=53';
+} from './engine.js?v=54';
+import { learnAll, learnedMult } from './learn.js?v=54';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=54';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=53', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=54', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1506,7 +1506,10 @@ function renderRace(n) {
     // horse if it cleared the 30% key bar at the time (snap.top.p is exactly what scoreRace saw then), so
     // grade it that way: no key pick at all reads as "no play," same as an exacta/trifecta we didn't call.
     const hadKey = snap.top.p > KEY_AT;
-    const pickStatus = !hadKey ? '<span class="faint">no play</span>' : g.win ? '<span class="ok">won</span>' : '<span class="no">miss</span>';
+    // v53 (Marshall): a horse that never cleared the key bar still deserves credit on the record if it went
+    // on to win the race — "no play" on its own buried that. Now: no key + won = win (no play), in green.
+    const pickStatus = hadKey ? (g.win ? '<span class="ok">won</span>' : '<span class="no">miss</span>')
+      : g.win ? '<span class="ok">win (no play)</span>' : '<span class="faint">no play</span>';
     graded = `<div class="graded">Pick #${snap.order[0]}: ${pickStatus} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)} · Superfecta ${mark(g.superfecta)}</div>`;
   }
   return `
@@ -1742,9 +1745,10 @@ function quickResultsGrid() {
       // v43 (Marshall): no more unconditional win recommendation — only grade a win pick when this horse
       // actually cleared the 30% key bar at the time (snap.top.p, same number scoreRace saw then).
       const hadKey = snap.top.p > KEY_AT;
-      status = !hadKey ? '<span class="faint">no play</span>'
-        : g.win ? '<span class="ok">won</span>'
-        : '<span class="no">miss</span>';
+      // v53 (Marshall): same "win (no play)" credit as the race page — a no-key horse that still won the
+      // race shouldn't read the same as one that lost.
+      status = hadKey ? (g.win ? '<span class="ok">won</span>' : '<span class="no">miss</span>')
+        : g.win ? '<span class="ok">win (no play)</span>' : '<span class="faint">no play</span>';
       // Exacta/trifecta hit already means "KEY'd horse won outright" / "BOX'd horses landed in any order" —
       // legsHit() enforces that distinction, this just surfaces it as a quick green/red read.
       const pill = (hit) => (hit == null ? '<span class="faint">—</span>' : hit ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
