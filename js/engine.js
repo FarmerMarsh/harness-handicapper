@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=58';
+import { fmtTime } from './parse.js?v=59';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -701,7 +701,6 @@ export const KEY_AT = 0.30;
 // v56 (Marshall, Dec 19): 33.5% → 45%. On the recalibrated (honest) line, keying at 33.5–40% hit the trifecta
 // 2.9% vs 11.7% for boxing the top 3; at 45%+ the 4-combo key beats the 6-combo box per dollar (14.2% vs 16.0%).
 export const KEY_AT_EXOTIC = 0.45;
-const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob > KEY_AT;
 const keyWinnerExotic = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >= KEY_AT_EXOTIC;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
@@ -1036,7 +1035,6 @@ export function buildMultiTicket(races, base, budget, fixed = {}) {
     combos: combos(), cost, hit, mkt, overlay, valueLegs, verdict, why, minHit };
 }
 
-export const FEATURE_VERSION = 2;
 // Score from stored features with any set of multipliers (used to test weight mixes against results).
 // v55: size lets pre-v55 snapshots drop the old half-mile tilt (upgradeBase); without it only CAL is added.
 export function linearScore(f, mult, size = null) {
@@ -1339,7 +1337,10 @@ function tripPicture(race, ranked, leavers) {
   }
 
   return { leader: pg(leader), pocket: pg(pocket), firstOver: pg(firstOver), cover: pg(cover), shape, text, leavers: leavers.map((h) => h.pgm),
-    open: openGoers.length ? { pgms: openGoers } : null,
+    // v59 (Marshall, Dec 19): the opening line starts from the projected LEADER (same ranking as the role box —
+    // how often he leaves, post-adjusted), and the quickest raw opening quarters besides him are named as pressing.
+    // Before, the line came only from raw quarter times and could name a different horse than the role box.
+    open: { leader: pg(leader), press: openGoers.filter((p) => p !== pg(leader)).slice(0, 2) },
     mid: midMovers.length ? { pgms: midMovers } : null,
     closing: closers.length ? { pgms: closers, paceHeat } : null };
 }
@@ -1584,14 +1585,3 @@ export function bestExoticOfCard(card, which, avoidRace = null) {
     why: `Race ${r.number} — ${t.type === 'KEY' ? 'a true key' : 'our top ' + (which === 'trifecta' ? 'three' : 'two') + ' boxed'}, model hit ~${Math.round(t.hit * 100)}%.` };
 }
 
-export function scoreCard(card, opts = {}) {
-  const today = cardDate(card);
-  const year = new Date(today).getUTCFullYear();
-  const driverTable = cardDriverTable(card);
-  for (const r of card.races) {
-    scoreRace(r, { today, year, mult: opts.mult, driverTable, scratched: (opts.scratches || {})[r.number] || [], cond: opts.cond || 'fast',
-      books: opts.books || null, season: opts.season !== false });
-  }
-  card.bestBet = bestBetOfCard(card);
-  return card;
-}

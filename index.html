@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=58">
+  <link rel="stylesheet" href="css/app.css?v=59">
 </head>
 <body>
   <header class="topbar">
@@ -25,7 +25,13 @@
       <a href="#/record" data-nav="record">Record</a>
       <a href="#/tracks" data-nav="tracks">Tracks</a>
       <a href="#/settings" data-nav="settings">Settings</a>
-      <button type="button" class="btn ghost" id="printBtn">Email PDF</button>
+      <details class="exportmenu" id="exportMenu"><summary class="btn ghost">Export ▾</summary>
+        <div class="menu" role="menu">
+          <button type="button" role="menuitem" data-act="pdf">Download PDF</button>
+          <button type="button" role="menuitem" data-act="email">Email PDF</button>
+          <button type="button" role="menuitem" data-act="print">Print</button>
+          <button type="button" role="menuitem" data-act="copytext">Copy picks as text</button>
+        </div></details>
     </nav>
   </header>
   <div class="daybar" id="daybar" hidden></div>
@@ -49,9 +55,9 @@
   <div id="print" class="print-root" aria-hidden="true"></div>
 
   <footer class="foot">
-    Model estimates from the program — check scratches and changes before you bet. Bet responsibly. · <span id="ver">Version 58</span>
+    Model estimates from the program — check scratches and changes before you bet. Bet responsibly. · <span id="ver">Version 59</span>
   </footer>
 
-  <script type="module" src="js/app.js?v=58"></script>
+  <script type="module" src="js/app.js?v=59"></script>
 </body>
 </html>

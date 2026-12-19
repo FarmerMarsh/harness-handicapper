@@ -177,7 +177,7 @@ h2.section { font-family: var(--font-head); font-size: 15px; text-transform: upp
 /* v47 (Marshall, Dec 14): "Tonight's Plays" — the headline strip at the very top of the card (best bet,
    best exacta, best trifecta, best Pick N/Double, two more straight bets). v50: ticket styling (see .bestbet
    note above) as a row of cards rather than one single block. */
-.nightbest { margin-bottom: 14px; }
+.nightbest, .plays { margin-bottom: 14px; }
 .nightbest h2 { margin: 0 0 8px; font-family: var(--font-head); font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
 .nb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .nb-card { background: var(--card); border: 1px solid var(--rule); border-top: 3px solid var(--gold); border-radius: 6px; padding: 10px 12px; min-width: 0; }
@@ -515,6 +515,8 @@ details summary { cursor: pointer; margin-top: 8px; }
 /* summary card + condition */
 .condbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
 .summary { margin-bottom: 14px; }
+.plays .nb-grid { margin: 4px 0 12px; }
+.plays .sum-head h2 { font-family: var(--font-head); font-size: 17px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
 .sum-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 .sum-head h2 { margin: 0; font-size: 17px; color: var(--ink); }
 .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 16px; }
@@ -717,3 +719,78 @@ table.frg .pro li { color: var(--green-ink); } table.frg .con li { color: var(--
 @media (max-width: 719px) {
   .cc-grid { grid-template-columns: 1fr; }
 }
+
+/* v59: ML vs Our Line column sub-labels + final win % column */
+table.frg th .thsub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 9.5px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
+table.frg td.fin { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.print-root table.frg th .thsub { font-size: 5.6pt; }
+
+/* v59: settled plays (race already run) */
+.settle { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 7px; margin-left: 4px; background: var(--panel2); color: var(--muted); vertical-align: 1px; }
+.settle.hit { background: var(--pill-green-l, #e3f4e8); color: var(--green); }
+.settle.miss { background: var(--pill-red-l, #fbe7e7); color: var(--red); }
+.nb-card.run, .sbox li.run { opacity: .62; }
+.nb-card.run:hover, .sbox li.run:hover { opacity: 1; }
+
+/* v59: results on finished races */
+.finchip { display: inline-block; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-left: 5px; vertical-align: 2px; background: var(--panel2); color: var(--ink); border: 1px solid var(--rule); }
+.finchip.f1 { background: var(--gold); color: #1a1a1a; border-color: var(--gold); }
+.resultstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 0; padding: 9px 12px; background: var(--card); border: 1px solid var(--rule); border-left: 4px solid var(--gold); border-radius: 8px; }
+.resultstrip .rs-lbl { font-family: var(--font-head); font-weight: 600; font-size: 12px; letter-spacing: .06em; color: var(--pill-gold-ink, #7a5205); }
+.resultstrip .rs-order { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13.5px; }
+.resultstrip .rs-ours { font-size: 13px; color: var(--muted); margin-left: auto; }
+.racecard.run { opacity: .72; }
+.racecard.run:hover { opacity: 1; }
+.rc-result { margin-top: 6px; font-size: 13px; }
+
+/* v59: card-wide scratches & driver changes */
+.panel.changes { margin-bottom: 14px; padding: 10px 14px; }
+.panel.changes > summary { cursor: pointer; list-style: revert; }
+.chgtab { margin-top: 8px; }
+.chgtab td { vertical-align: middle; }
+.chgtab td.chips { white-space: normal; }
+.scrchip { min-width: 30px; margin: 2px 3px 2px 0; padding: 3px 7px; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.scrchip.on { background: var(--red); border-color: var(--red); color: #fff; text-decoration: line-through; }
+.drvcell select { max-width: 150px; margin-right: 4px; }
+.drvchg { display: inline-block; margin-right: 8px; font-size: 13px; }
+.linkbtn { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 2px; }
+.chgpaste { margin-top: 8px; align-items: center; }
+.chgpaste textarea { flex: 1; min-width: 260px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); color: var(--ink); }
+
+/* v59: Export menu */
+.exportmenu { position: relative; }
+.exportmenu > summary { list-style: none; cursor: pointer; }
+.exportmenu > summary::-webkit-details-marker { display: none; }
+.exportmenu .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 190px; padding: 6px; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; }
+.exportmenu .menu button { text-align: left; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.exportmenu .menu button:hover { background: var(--panel2); }
+.copybox { width: 100%; font: 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+@media print { .exportmenu { display: none !important; } }
+
+/* v59: Picks page groups */
+.tgroup { margin: 14px 0; }
+.tgroup > summary { cursor: pointer; font-weight: 600; padding: 8px 2px; }
+
+/* v59: one slim tonight strip */
+.nightstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 12px; padding: 7px 12px; background: var(--card); border: 1px solid var(--rule); border-left: 4px solid var(--gold); border-radius: 8px; font-size: 13px; }
+.nightstrip .ns-lbl { font-family: var(--font-head); font-weight: 600; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--pill-gold-ink, #7a5205); margin-right: 2px; }
+.nightstrip .ns-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.nightstrip .ns-chip.up { background: var(--pill-green-l, #e3f4e8); color: var(--green); }
+.nightstrip .ns-chip.dn { background: var(--pill-red-l, #fbe7e7); color: var(--red); }
+.nightstrip .ns-faint { color: var(--muted); }
+.nightstrip .ns-facts { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+
+/* v59: collapsed explanations */
+details.panel.method > summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; list-style: none; }
+details.panel.method > summary h3 { margin: 0; }
+details.panel.method[open] > summary { margin-bottom: 8px; }
+details.gridhelp > summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
+details.gridhelp[open] > summary { margin-bottom: 4px; }
+
+/* v59: Full Race Grid keeps PP + Horse visible while scrolling sideways (screen only) */
+table.frg.pin2 th:nth-child(1), table.frg.pin2 td:nth-child(1) { position: sticky; left: 0; z-index: 2; min-width: 34px; width: 34px; background: var(--card); }
+table.frg.pin2 th:nth-child(2), table.frg.pin2 td:nth-child(2) { position: sticky; left: 34px; z-index: 2; background: var(--card); box-shadow: 6px 0 6px -6px rgba(0,0,0,.25); }
+table.frg.pin2 thead th:nth-child(1), table.frg.pin2 thead th:nth-child(2) { z-index: 3; background: var(--panel2); }
+.print-root table.frg.pin2 th, .print-root table.frg.pin2 td { position: static !important; box-shadow: none !important; }
+.chgtab select { background: var(--card); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 4px; font: inherit; font-size: 13px; }
+.print-root details.gridhelp { display: none; }   /* v59: explanations stay on screen; the printout skips them */

@@ -7,7 +7,7 @@
 // out our lines are (temperature) so a horse we call 20% wins about 20% of the time.
 // Every fit is checked on races it didn't see (5 groups of cards); if it doesn't beat normal weights
 // there, normal weights stay in use.
-import { DEFAULT_WEIGHTS, BASE_SUM, TEMP, FACTORS, upgradeBase, linearScore } from './engine.js?v=58';
+import { DEFAULT_WEIGHTS, BASE_SUM, TEMP, FACTORS, upgradeBase, linearScore } from './engine.js?v=59';
 
 const WKEYS = Object.keys(DEFAULT_WEIGHTS);
 export const LEARN_KEYS = FACTORS.map((f) => f.key).filter((k) => k !== 'offtrack');
@@ -20,7 +20,6 @@ const STEPS = [0.7, 0.85, 1 / 0.85, 1 / 0.7];
 const LO = 0.25, HI = 4;
 
 const ones = () => new Float64Array(NK).fill(1);
-const toArr = (o) => { const a = ones(); for (const [k, v] of Object.entries(o || {})) if (k in KI) a[KI[k]] = v; return a; };
 const toObj = (a, minDev = 0.005) => { const o = {}; KEYS.forEach((k, i) => { if (Math.abs(Math.log(a[i])) > minDev) o[k] = +a[i].toFixed(3); }); return o; };
 const mul = (a, b) => { const o = new Float64Array(NK); for (let i = 0; i < NK; i++) o[i] = a[i] * b[i]; return o; };
 

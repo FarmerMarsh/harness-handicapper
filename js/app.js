@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=58';
+import { parseProgram, fmtTime } from './parse.js?v=59';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=58';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=58';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=58';
+} from './engine.js?v=59';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=59';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=59';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -308,7 +308,6 @@ async function loadFiles(files) {
   else setStatus('');
   if (opened.length) { switchTo(opened[0], '#/'); }
 }
-const loadFile = (f) => loadFiles(f ? [f] : []);
 function showBusy(msg) {
   let el = $('#busy');
   if (!el) { el = document.createElement('div'); el.id = 'busy'; el.className = 'busy'; document.body.appendChild(el); }
@@ -356,6 +355,8 @@ function openCard(key, card) {
 
 function rescoreAll() {
   S.card = JSON.parse(S.base);
+  // v59 (Marshall, Dec 19): one odds format everywhere — dash (5-2), same as Our Line. ml_dec is already parsed.
+  for (const r of S.card.races) for (const h of r.horses) if (h.ml) h.ml = h.ml.replace('/', '-');
   S.today = cardDate(S.card);
   S.year = new Date(S.today).getUTCFullYear();
   S.driverTable = cardDriverTable(S.card);
@@ -367,41 +368,6 @@ function rescoreAll() {
     if (!had && S.learned && S.learned.ok) for (const r of S.card.races) scoreOne(r);   // size now known for the size layer
   }
   S.bets = multiRaceBets(S.card).filter((b) => b.races.every((n) => raceOf(n)));
-}
-const PROFILE_KEY = 'hh:profiles';   // { trackName: { mult, n, hits, made } }
-// A track's profile is used when you switch profiles on, or automatically once the track has
-// 100+ graded races AND the learned weights picked more winners than normal weights on races they hadn't seen.
-const AUTO_PROFILE = 100;
-function activeProfile() {
-  if (!S.card) return null;
-  const p = LS.get(PROFILE_KEY, {})[S.card.track];
-  if (!p || !p.mult) return null;
-  if (S.prefs.useProfiles) return p;
-  return p.n >= AUTO_PROFILE && p.better ? p : null;
-}
-function gradedCount(track) {
-  let n = 0;
-  for (const [key, st] of allStates()) {
-    if (key.split('|')[0] !== track) continue;
-    for (const [rn, fin] of Object.entries(st.results || {})) if ((fin || []).some(Boolean) && st.snaps && st.snaps[rn] && st.snaps[rn].feat) n++;
-  }
-  return n;
-}
-function learnTrack(track) {
-  const r = runSuggestion(track);
-  const profs = LS.get(PROFILE_KEY, {});
-  if (r.final) {
-    const better = r.hitsSug >= r.hitsNorm + Math.max(3, Math.round(r.n * 0.05));
-    profs[track] = { mult: Object.fromEntries(Object.entries(r.final).filter(([, v]) => v !== 1)), n: r.n, hits: r.hitsSug, base: r.hitsNorm, better, made: Date.now() };
-    LS.set(PROFILE_KEY, profs);
-  }
-  return r;
-}
-// after results are entered: re-learn a track with 100+ races every 10 new races
-function autoLearn(track) {
-  const n = gradedCount(track), p = LS.get(PROFILE_KEY, {})[track];
-  if (n < AUTO_PROFILE || (p && n < p.n + 10)) return;
-  setTimeout(() => { learnTrack(track); if (S.key) rescoreAll(); render(); }, 60);
 }
 function effMult() { return S.mult; }
 // what learning adds for this race (all tracks × size × track × gait), plus tonight's lean if you applied one
@@ -480,7 +446,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=58', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=59', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -567,7 +533,7 @@ function learningHtml() {
     <label class="row note"><input type="checkbox" data-act="learn-freeze" ${S.prefs.learnFreeze ? 'checked' : ''}> Freeze (stop updating)</label>
     <button class="btn small" data-act="learn-now">Re-learn now</button></div>`;
   return `<div class="panel learnp"><h3>Learning from your results</h3>
-    <p class="note">Every result you enter is kept with what the model knew before the race, and shared into a pool every device/browser using the site adds to and learns from — the more results everyone enters, the better the model gets for everyone. It learns in layers — all tracks → track size → each track → trotters / pacers — and checks whether a horse we call 20% really wins about 20%. Since v56 this is a report for reviewing the defaults, not applied to the picks.</p>
+    <p class="note">Every result you enter is kept with what the model knew before the race, and shared into a pool every device/browser using the site adds to and learns from — the more results everyone enters, the better the model gets for everyone. It learns in layers — all tracks → track size → each track → trotters / pacers — and checks whether a horse we call 20% really wins about 20%. This is a report for reviewing the defaults — it isn't applied to the picks.</p>
     ${body}</div>`;
 }
 
@@ -592,25 +558,21 @@ function tonightInfo() {
   else if (close / n >= 0.7 && close - early >= 2) { lean = n >= 5 ? -1 : -0.5; why = 'Closers are getting there'; }
   return { n, early, close, inside, posts, lean, why };
 }
-// v56: what the in-card adjustment is doing on this card, and which remaining races it changed (marked ⟳)
-function cardAdjHtml() {
-  const A = S.cardAdj;
-  if (!A || !S.card || !A.n) return '';
-  if (!A.mult) return `<div class="tonight adj"><b>In-card adjustment:</b> <span class="note">starts once ${CARD_MIN} races on this card are graded (${A.n} so far) — plain default weights until then.</span></div>`;
-  const pc = (v) => Math.round(Math.abs(v - 1) * 100);
-  const moved = Object.entries(A.g).filter(([, v]) => Math.abs(Math.log(v)) >= 0.02).sort((a, b) => Math.abs(Math.log(b[1])) - Math.abs(Math.log(a[1])))
-    .map(([k, v]) => (k === 'pace' ? (v > 1 ? `Early speed +${pc(v)}%` : `Closers +${pc(1 / v)}%`) : `${CARD_GROUP_LABEL[k]} ${v > 1 ? '+' : '−'}${pc(v)}%`));
-  const ch = S.card.races.filter((r) => r.adj && r.adj.changed).map((r) => `<a href="#/race/${r.number}">R${r.number}</a>`);
-  return `<div class="tonight adj on"><b>In-card adjustment</b> <span class="note">(from ${A.n} graded races on this card, only for races not run yet):</span> ${moved.length ? esc(moved.join(' · ')) : 'nothing meaningful yet'}. <span class="note">${ch.length ? `Changed the picks in ${ch.join(', ')} — marked ⟳.` : "Hasn't changed any remaining picks."}</span></div>`;
-}
+// v59 (Marshall, Dec 19): the in-card adjustment banner and the "Tonight so far" banner merged into one slim strip.
 function tonightHtml() {
-  return cardAdjHtml() + tonightLeanHtml();
-}
-// v57: the old lean suggestion is gone; the night's facts stay as a plain line under the in-card banner
-function tonightLeanHtml() {
-  const t = tonightInfo();
-  if (!t || t.n < 3) return '';
-  return `<div class="tonight"><b>Tonight so far:</b> <span class="note">${t.n} races in: ${t.early} winner${t.early === 1 ? '' : 's'} had top-3 early speed, ${t.close} ${t.close === 1 ? 'was a' : 'were'} top-3 closer${t.close === 1 ? '' : 's'}; winning posts ${t.posts.join(', ')}.</span></div>`;
+  const A = S.cardAdj, t = tonightInfo();
+  if (!S.card || !A || !A.n) return '';
+  const pc = (v) => Math.round(Math.abs(v - 1) * 100);
+  let adj;
+  if (!A.mult) adj = `<span class="ns-faint">In-card adjustment starts after ${CARD_MIN} graded races (${A.n} so far)</span>`;
+  else {
+    const moved = Object.entries(A.g).filter(([, v]) => Math.abs(Math.log(v)) >= 0.02).sort((a, b) => Math.abs(Math.log(b[1])) - Math.abs(Math.log(a[1])))
+      .map(([k, v]) => `<span class="ns-chip ${v > 1 ? 'up' : 'dn'}">${k === 'pace' ? (v > 1 ? `Early speed +${pc(v)}%` : `Closers +${pc(1 / v)}%`) : `${esc(CARD_GROUP_LABEL[k])} ${v > 1 ? '+' : '−'}${pc(v)}%`}</span>`);
+    const ch = S.card.races.filter((r) => r.adj && r.adj.changed).map((r) => `<a href="#/race/${r.number}">R${r.number}</a>`);
+    adj = `<span class="ns-lbl">Adjusting from tonight</span> ${moved.length ? moved.join('') : '<span class="ns-faint">no meaningful change yet</span>'}${ch.length ? ` <span class="ns-faint">· changed ${ch.join(', ')} ⟳</span>` : ''}`;
+  }
+  const facts = t && t.n >= 3 ? `<span class="ns-facts"><b>${t.n} run:</b> ${t.early} won with top-3 early speed · ${t.close} top-3 closers · winning posts ${t.posts.join(', ')}</span>` : '';
+  return `<div class="nightstrip">${adj}${facts}</div>`;
 }
 // ---------------- trends: what tonight's graded races are actually showing ----------------
 function gradedRaces() {
@@ -690,12 +652,16 @@ function trendsInfo() {
     .filter((p) => p.post >= 1 && p.post <= 20)
     .sort((a, b) => a.post - b.post);
   // rank the other factors by how often tonight's winners also placed top-3 in them (early/close excluded — already their own row)
-  const factorRows = TREND_FACTOR_KEYS.filter((k) => k !== 'early' && k !== 'close')
+  // v59 (Marshall, Dec 19): only factors that are actually scored — late move has weight 0, and off-track only
+  // counts when the track is set to Off.
+  const scored = (k) => DEFAULT_WEIGHTS[k] > 0 && (k !== 'offtrack' || S.st.cond === 'off');
+  const factorRows = TREND_FACTOR_KEYS.filter((k) => k !== 'early' && k !== 'close' && scored(k))
     .map((k) => ({ key: k, label: WEIGHT_LABELS[k] || k, hits: factorHits[k], n }))
     .sort((a, b) => b.hits / b.n - a.hits / a.n || a.label.localeCompare(b.label));
   // v27: the raw lowest/highest value seen among tonight's winners for every scored factor (needs 3+ winners
   // with that raw value recorded — older snapshots from before v27 won't have .raw, so n can lag behind the card's n).
-  const rangeRows = Object.keys(TREND_RAW)
+  // v59: real-unit stats only — the unitless "score" composites (connections, hot/cold, this-year, off-track) meant nothing as a range
+  const rangeRows = Object.keys(TREND_RAW).filter((k) => scored(k) && TREND_RAW[k].unit !== 'score')
     .map((k) => ({ key: k, label: WEIGHT_LABELS[k] || k, unit: TREND_RAW[k].unit, ...rawRange[k] }))
     .filter((r) => r.n >= 3)
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -963,7 +929,7 @@ function noteTrack(card) {
 const saveState = () => { LS.set(stateKey(S.key), S.st); scheduleBackup(); };
 function buildExport() {
   const cards = LS.get(CARDS_KEY, {});
-  const out = { exported: new Date().toISOString(), cards: {}, tracks: LS.get(TRACKS_KEY, {}), profiles: LS.get(PROFILE_KEY, {}) };
+  const out = { exported: new Date().toISOString(), cards: {}, tracks: LS.get(TRACKS_KEY, {}) };
   for (const [k, st] of allStates()) out.cards[k] = { track: cards[k]?.track || k.split('|')[0], date: cards[k]?.date || k.split('|')[1] || '', state: st };
   return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
 }
@@ -1029,7 +995,7 @@ function gradeRace(snap, fin, played = null) {
   row.good_mlexp = exp('good'); row.bad_mlexp = exp('bad');
   row.top = snap.top || null;
   row.cal = (snap.wp || []).map(([pg, pr]) => [pr, pg === fin[0]]);
-  row.gv = (snap.vdet || []).filter((d) => d[1] === 'good').map((d) => { const [a, b] = String(d[4] || '').split('/').map(Number); return { ml: b ? a / b : null, w: d[0] === fin[0], itm: fin.slice(0, 3).includes(d[0]) }; });
+  row.gv = (snap.vdet || []).filter((d) => d[1] === 'good').map((d) => { const [a, b] = String(d[4] || '').split(/[/-]/).map(Number); return { ml: b ? a / b : null, w: d[0] === fin[0], itm: fin.slice(0, 3).includes(d[0]) }; });
   return row;
 }
 function gradedRows(st) {
@@ -1100,27 +1066,28 @@ function renderCard() {
   return `
   <div class="cardhead">
     <div><h1>${esc(c.track)}</h1><div class="sub">${esc(c.date)} · ${c.races.length} races${nScr ? ` · ${nScr} scratched` : ''} · ${weightsBadge()}</div></div>
-    <div class="row"><button class="btn small" data-act="pdf">Download PDF</button><button class="btn small" data-act="print">Print</button>
+    <div class="row">
       ${S.bets.length ? '<a class="btn small" href="#/picks">Pick 3/4/5 tickets</a>' : ''}<a class="btn small primary" href="#/results">Enter results</a></div>
   </div>
   <div class="condbar"><span class="note">Track today:</span><div class="seg" role="group" aria-label="Track condition">
     <button data-cond="fast" class="${(S.st.cond || 'fast') === 'fast' ? 'on' : ''}">Fast</button><button data-cond="off" class="${S.st.cond === 'off' ? 'on' : ''}">Off (good / sloppy / muddy)</button></div>
     <span class="note">${S.st.cond === 'off' ? 'Off-track records, sire off-track stats and the off-track post stats now count.' : 'Switch to Off if the track comes up wet — it re-ranks every race.'}</span></div>
-  ${nightBestHtml()}
+  ${cardChangesHtml()}
   ${tonightHtml()}
-  ${summaryCard()}
+  ${playsHtml()}
   ${crossTrackRollup()}
   <div class="races">
     ${c.races.map((r) => {
       const rk = r.ranked;
       if (!rk.length) return '';
-      return `<a class="racecard ${r.confidence >= 5 ? 'top' : ''}" href="#/race/${r.number}">
+      const fin = finOf(r.number);
+      return `<a class="racecard ${r.confidence >= 5 ? 'top' : ''}${fin.length ? ' run' : ''}" href="#/race/${r.number}">
         <div class="rc-head"><div class="rc-num">${r.number}</div>
           <div class="rc-meta">${r.post_time ? `<b>${esc(r.post_time)}</b> · ` : ''}${esc(tc(r.gait))} · ${money(r.purse)}<br>${rk.length} starters</div>
           <div class="rc-conf"><span class="stars">${stars(r.confidence)}</span> <b>${r.confidence}/5</b><br><span class="stars u">${stars(r.undercard)}</span> <span class="muted">undercard</span></div>
         </div>
         <div class="rc-pick"><b>#${rk[0].pgm} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${Math.round(rk[0].win_prob * 100)}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${r.adj.before[0]} on top` : `Defaults had #${r.adj.before.join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
-        <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${h.pgm} ${esc(tc(h.name))}`).join(', ')}</div>
+        <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${h.pgm} ${esc(tc(h.name))}`).join(', ')}</div>${fin.length ? `<div class="rc-result"><b>Result ${fin.join('-')}</b>${(() => { const sn = S.st.snaps[r.number]; if (!sn) return ''; const at = fin.indexOf(sn.order[0]); return at === 0 ? ' <span class="settle hit">✓ our pick won</span>' : ` <span class="settle miss">our #${sn.order[0]} ${at > 0 ? ORD[at] : 'off the board'}</span>`; })()}</div>` : ''}
         <div class="rc-plays">${racePlaysHtml(r)}</div>
       </a>`;
     }).join('')}
@@ -1140,54 +1107,72 @@ function bestPickOfNight() {
   plans.sort((a, b) => (b.t.hit - a.t.hit) || (a.t.cost - b.t.cost));
   return plans[0];
 }
-function nightBestHtml() {
-  const c = S.card;
+// v59 (Marshall, Dec 19): Tonight's Plays and the Summary panel merged into one block, nothing listed twice —
+// the headline row (best bet / exacta / trifecta / Pick N) sits on top, the "more" lists underneath skip the
+// headline races. Races that already have a result show hit/missed and drop out of the card plan's budget.
+const finOf = (n) => (S.st.results[n] || []).filter(Boolean).map(Number);
+function settleChip(n, kind, x) {
+  const fin = finOf(n);
+  if (!fin.length) return '';
+  let hit = null;
+  if (kind === 'win') hit = fin[0] === x;
+  else if (x && x.legs && fin.length >= x.legs.length) hit = legsHit(x.legs, fin);
+  if (hit == null) return ' <span class="settle">run</span>';
+  return hit ? ' <span class="settle hit">✓ hit</span>' : ' <span class="settle miss">✗ missed</span>';
+}
+function pickSettle(b, t) {
+  const legs = (t.legs || []).map((l) => ({ n: l.n, sel: l.sel, fin: finOf(l.n) }));
+  if (!legs.length || !legs.some((l) => l.fin.length)) return '';
+  if (legs.some((l) => l.fin.length && !l.sel.includes(l.fin[0]))) return ' <span class="settle miss">✗ missed</span>';
+  return legs.every((l) => l.fin.length) ? ' <span class="settle hit">✓ hit</span>' : ' <span class="settle">alive</span>';
+}
+function playsHtml() {
+  const c = S.card, H = cardHighlights();
+  const rOf = (n) => c.races.find((r) => r.number === n);
   const bb = bestBetOfCard(c);
   const bEx = bestExoticOfCard(c, 'exacta', bb ? bb.race : null);
   const bTri = bestExoticOfCard(c, 'trifecta', bEx ? bEx.race : (bb ? bb.race : null));
   const pickN = bestPickOfNight();
-  const used = new Set([bb && bb.race, bEx && bEx.race, bTri && bTri.race].filter((x) => x != null));
-  const others = [...c.races].filter((r) => r.ranked.length >= 2 && !used.has(r.number) && r.confidence >= 3)
-    .sort((a, b) => b.ranked[0].win_prob - a.ranked[0].win_prob).slice(0, 2);
-  const card = (lbl, body) => `<div class="nb-card">${lbl}${body}</div>`;
-  const lbl = (t) => `<div class="nb-lbl">${t}</div>`;
-  const bbHtml = card(lbl('BEST BET'), bb
-    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win</div>`
-    : `<div class="nb-det faint">No standout clears ${Math.round(KEY_AT_EXOTIC * 100)}% tonight.</div>`);
-  const exHtml = bEx ? card(lbl('BEST EXACTA'), `<a href="#/race/${bEx.race}"><b>R${bEx.race} ${esc(bEx.text)}</b></a><div class="nb-det">${esc(tc(bEx.type))} · model hit ~${Math.round(bEx.hit * 100)}% · ${dollars(bEx.cost)}</div>`) : '';
-  const triHtml2 = bTri ? card(lbl('BEST TRIFECTA'), `<a href="#/race/${bTri.race}"><b>R${bTri.race} ${esc(bTri.text)}</b></a><div class="nb-det">${esc(tc(bTri.type))} · model hit ~${Math.round(bTri.hit * 100)}% · ${dollars(bTri.cost)}</div>`) : '';
+  const run = (n) => (finOf(n).length ? ' run' : '');
+  const card = (lbl, body, n) => `<div class="nb-card${n != null ? run(n) : ''}"><div class="nb-lbl">${lbl}</div>${body}</div>`;
+  const bbHtml = card('BEST BET', bb
+    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${bb.pgm} ${esc(tc(horseOf(rOf(bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win${settleChip(bb.race, 'win', bb.pgm)}</div>`
+    : `<div class="nb-det faint">No standout clears ${Math.round(KEY_AT_EXOTIC * 100)}% tonight.</div>`, bb && bb.race);
+  const exoCard = (lbl, x, kind) => card(lbl, `<a href="#/race/${x.race}"><b>R${x.race} ${esc(x.text)}</b></a><div class="nb-det">${esc(tc(x.type))} · model hit ~${Math.round(x.hit * 100)}% · ${dollars(x.cost)}${settleChip(x.race, kind, rOf(x.race)[kind])}</div>`, x.race);
   const pickHtml = pickN
-    ? card(lbl(`BEST ${esc(pickN.b.name.toUpperCase())}`), `<a href="#/picks"><b>${esc(pickN.b.name)} R${pickN.b.races[0]}–${pickN.b.races[pickN.b.races.length - 1]}</b></a><div class="nb-det">${esc(ticketLine(pickN.t))} · model hit ~${pctP(pickN.t.hit, 1)} · ${dollars(pickN.t.cost)}</div>`)
-    : card(lbl('BEST PICK N'), `<div class="nb-det faint">No Pick 2/3/4/5 or Double printed on tonight&rsquo;s program.</div>`);
-  const otherHtml = others.length
-    ? card(lbl('TWO MORE WE LIKE'), others.map((r) => `<a href="#/race/${r.number}"><b>R${r.number} #${r.ranked[0].pgm} ${esc(tc(r.ranked[0].name))}</b></a> <span class="nb-det">${Math.round(r.ranked[0].win_prob * 100)}%</span><br>`).join(''))
-    : card(lbl('TWO MORE WE LIKE'), `<div class="nb-det faint">Nothing else confident enough tonight.</div>`);
-  return `<section class="panel nightbest" aria-label="Tonight's headline plays"><h2>Tonight's Plays</h2><div class="nb-grid">${bbHtml}${exHtml}${triHtml2}${pickHtml}${otherHtml}</div></section>`;
-}
+    ? card(`BEST ${esc(pickN.b.name.toUpperCase())}`, `<a href="#/picks"><b>${esc(pickN.b.name)} R${pickN.b.races[0]}–${pickN.b.races[pickN.b.races.length - 1]}</b></a><div class="nb-det">${esc(ticketLine(pickN.t))} · model hit ~${pctP(pickN.t.hit, 1)} · ${dollars(pickN.t.cost)}${pickSettle(pickN.b, pickN.t)}</div>`)
+    : card('BEST PICK N', `<div class="nb-det faint">No Pick 2/3/4/5 or Double play tonight.</div>`);
+  const head = `<div class="nb-grid">${bbHtml}${bEx ? exoCard('BEST EXACTA', bEx, 'exacta') : ''}${bTri ? exoCard('BEST TRIFECTA', bTri, 'trifecta') : ''}${pickHtml}</div>`;
 
-function summaryCard() {
-  const H = cardHighlights();
   const box = (title, inner) => `<div class="sbox"><h3>${title}</h3>${inner}</div>`;
   const lnk = (n, html) => `<a href="#/race/${n}">${html}</a>`;
-  const ol = (items) => (items.length ? `<ol>${items.join('')}</ol>` : '<p class="note">None on this card.</p>');
+  const ol = (items, none = 'None on this card.') => (items.length ? `<ol>${items.join('')}</ol>` : `<p class="note">${none}</p>`);
+  const li = (n, html) => `<li class="${run(n).trim()}">${html}</li>`;
   const P = H.plan;
   const byRace = {};
   for (const x of P.inn) (byRace[x.rn] = byRace[x.rn] || []).push(x);
-  const planBox = `<div class="sbox plan"><h3>Card plan — ${dollars(P.spent)} of ${dollars(P.budget)}
+  const nRun = c.races.filter((r) => finOf(r.number).length).length;
+  const planBox = `<div class="sbox plan"><h3>Card plan — ${dollars(P.spent)} of ${dollars(P.budget)}${nRun ? ' <span class="muted">for the races still to run</span>' : ''}
       <span class="seg small" role="group" aria-label="Card budget">${[25, 50, 75, 100].map((v) => `<button data-cbudget="${v}" class="${P.budget === v ? 'on' : ''}">$${v}</button>`).join('')}</span></h3>
-    <p class="note">${P.inn.length} bets: ${planText(P)}${P.out.length ? ` · ${P.out.length} more left out to stay on budget (everything would be ${dollars(P.all)})` : ''}</p>
-    <details class="slip" ${S.prefs.slipOpen ? 'open' : ''}><summary>Bet slip, race by race</summary>
+    <p class="note">${P.inn.length ? `${P.inn.length} bets: ${planText(P)}` : 'Nothing left to bet on this card.'}${P.out.length ? ` · ${P.out.length} more left out to stay on budget (everything would be ${dollars(P.all)})` : ''}${nRun ? ` · ${nRun} race${nRun === 1 ? '' : 's'} already run, not counted` : ''}</p>
+    ${P.inn.length ? `<details class="slip" ${S.prefs.slipOpen ? 'open' : ''}><summary>Bet slip, race by race</summary>
       <table class="rec sliptab"><tbody>${Object.entries(byRace).map(([rn, xs]) => `<tr><td>${lnk(+rn, `<b>Race ${rn}</b>`)}</td><td>${xs.map((x) => `<span class="sl"><b>${esc(x.label.replace(/^R\d+ /, ''))}</b> ${esc(x.text)} <span class="muted">${dollars(x.cost)}</span></span>`).join('')}</td><td class="r"><b>${dollars(xs.reduce((a, x) => a + x.cost, 0))}</b></td></tr>`).join('')}</tbody></table>
       <div class="row" style="margin-top:8px"><button class="btn small" data-act="plan-played">Mark these as played</button><span class="note" id="planMsg">Ticks every bet on the slip so the Record can show what you really played.</span></div>
-      ${P.out.length ? `<p class="note faint">Left out: ${P.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')}</p>` : ''}</details></div>`;
-  return `<section class="panel summary" aria-label="Card summary"><div class="sum-head"><h2>Summary</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${planBox}<div class="sgrid">
-    ${box('Best bets', ol(H.best.map((r) => { const h = r.ranked[0]; return `<li>${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span></li>`; })))}
-    ${box('Best trifectas', ol(H.tris.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span></li>`)))}
-    ${box('Best exactas', ol(H.exs.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span></li>`)))}
-    ${box('Superfectas', ol(H.sups.map((r) => `<li>${lnk(r.number, `<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b>`)} <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%</span></li>`)))}
-    ${box('<span class="gv">Good value</span> <span class="muted">ML → our line</span>', ol(H.good.slice(0, 6).map(({ r, h }) => `<li>${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml.replace('/', '-'))} → <b>${esc(h.line)}</b></li>`)))}
-    ${box('<span class="bv">Bad value</span> <span class="muted">bet against</span>', ol(H.bad.slice(0, 6).map(({ r, h }) => `<li>${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml.replace('/', '-'))} → <b>${esc(h.line)}</b></li>`)))}
-    ${box('Pick 3 / 4 / 5 &amp; doubles', H.plans.length ? `<ul class="plain">${H.plans.map(({ b, t, alt }) => `<li>${t.verdict === 'PLAY' ? '<b class="gv">PLAY</b>' : '<span class="muted">PASS</span>'} <a href="#/picks">${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</a>${t.verdict === 'PLAY' ? ` ${ticketLine(t)} = <b>${dollars(t.cost)}</b>` : alt ? ` <span class="muted">· plays at $10</span>` : ''}</li>`).join('')}</ul>` : '<p class="note">No multi-race wagers on this card.</p>')}
+      ${P.out.length ? `<p class="note faint">Left out: ${P.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')}</p>` : ''}</details>` : ''}</div>`;
+  const skip = new Set([bb && bb.race].filter((x) => x != null));
+  const moreWin = H.best.filter((r) => !skip.has(r.number)).slice(0, 4);
+  const moreTri = H.tris.filter((r) => !(bTri && r.number === bTri.race)).slice(0, 4);
+  const moreEx = H.exs.filter((r) => !(bEx && r.number === bEx.race)).slice(0, 4);
+  const plays = H.plans.filter((x) => x.t.verdict === 'PLAY');
+  const nPass = H.plans.length - plays.length;
+  return `<section class="panel plays" aria-label="Tonight's plays"><div class="sum-head"><h2>Tonight's Plays</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${head}${planBox}<div class="sgrid">
+    ${box('More win picks', ol(moreWin.map((r) => { const h = r.ranked[0]; return li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">${Math.round(h.win_prob * 100)}% · ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span>${settleChip(r.number, 'win', h.pgm)}`); })))}
+    ${box('More trifectas', ol(moreTri.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span>${settleChip(r.number, 'trifecta', r.trifecta)}`))))}
+    ${box('More exactas', ol(moreEx.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span>${settleChip(r.number, 'exacta', r.exacta)}`))))}
+    ${box('Superfectas', ol(H.sups.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b>`)} <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%</span>${settleChip(r.number, 'superfecta', r.superfecta)}`))))}
+    ${box('<span class="gv">Good value</span> <span class="muted">ML → our line</span>', ol(H.good.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${settleChip(r.number, 'win', h.pgm)}`))))}
+    ${box('<span class="bv">Bad value</span> <span class="muted">bet against</span>', ol(H.bad.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${finOf(r.number).length ? (finOf(r.number)[0] === h.pgm ? ' <span class="settle miss">won anyway</span>' : ' <span class="settle hit">✓ lost</span>') : ''}`))))}
+    ${box('Pick 3 / 4 / 5 &amp; doubles', H.plans.length ? `${plays.length ? `<ul class="plain">${plays.map(({ b, t }) => `<li><b class="gv">PLAY</b> <a href="#/picks">${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</a> ${ticketLine(t)} = <b>${dollars(t.cost)}</b>${pickSettle(b, t)}</li>`).join('')}</ul>` : '<p class="note">No pick plays tonight.</p>'}${nPass ? `<p class="note"><a href="#/picks">${nPass} passed</a> — no good-value horse to build around or too spread out.</p>` : ''}` : '<p class="note">No multi-race wagers on this card.</p>')}
   </div></section>`;
 }
 
@@ -1247,7 +1232,10 @@ function whyHtml(r) {
 // v47 (Marshall, Dec 14): "How We See It Playing Out" removed — the expanded Who Gets The Trip section
 // (tripHtml, below) now covers this ground and more (quarter-by-quarter pace, not just a role tag).
 
-const pcList = (items, cls) => `<ul class="${cls}">${items.length ? items.map(([t, imp, cat]) => `<li class="${imp >= 3 ? 'b' : imp === 2 ? 'm' : ''}">${cat ? `<span class="cat">${esc(cat)}</span>` : ''}${esc(t)}</li>`).join('') : '<li class="faint none">—</li>'}</ul>`;
+// v59 (Marshall, Dec 19): bold only each horse's 1–2 biggest pros/cons (items arrive sorted biggest first) — before,
+// every importance-2+ line was bold or semibold, so nearly everything looked "very important" and nothing stood out.
+const pcBold = (i, imp) => (i === 0 && imp >= 2) || (i === 1 && imp >= 3);
+const pcList = (items, cls) => `<ul class="${cls}">${items.length ? items.map(([t, imp, cat], i) => `<li class="${pcBold(i, imp) ? 'b' : ''}">${cat ? `<span class="cat">${esc(cat)}</span>` : ''}${esc(t)}</li>`).join('') : '<li class="faint none">—</li>'}</ul>`;
 
 function statCells(h, hl) {
   const m = h.m, p = h.pgm, c = (k) => hlClass(hl, k, p);
@@ -1426,7 +1414,7 @@ function coreContendersHtml(r) {
     const onLabels = BADGE_DEFS.filter(([k]) => h.badges[k]).map(([, label]) => label);
     const badges = onLabels.length ? `✓ ${onLabels.map(esc).join(' · ')}` : 'No standout traits';
     return `<div class="cc-card grade-${h.grade}">
-      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${h.pgm}</div><div style="min-width:0"><div class="cc-name">${esc(tc(h.name))}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
+      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${h.pgm}</div><div style="min-width:0"><div class="cc-name">${esc(tc(h.name))}${finChip(r, h.pgm)}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
       ${h.tag ? `<div class="cc-tag">${esc(h.tag)}</div>` : ''}
       <div class="cc-bar-track"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
       <div class="cc-pr">Power Rating ${h.power} · ${Math.round(h.win_prob * 100)}% to win · Rank ${h.rank}</div>
@@ -1514,10 +1502,10 @@ function fullRaceGridHtml(r) {
       `<td>${h.rank}</td></tr>`;
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
-  return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>Power/Grade</th><th>Trend</th><th>L5 Fin</th><th>Avg Time L3</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+  return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg pin2">
+    <thead><tr><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>L5 Fin</th><th>Avg Time L3</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Avg Time L3 is the same kind of plain average mile time, just over the last 3; Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Power/Grade here is pure data only — no model rating involved — built from speed figures plus opening/middle/closing quarter times; it's a different number from the Power Rating/Grade on the Core Contenders cards above (those are model-rank based). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</div>`;
+    <details class="grid-note gridhelp"><summary>How to read this table</summary>L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Avg Time L3 is the same kind of plain average mile time, just over the last 3; Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
@@ -1535,13 +1523,13 @@ function mlVsLineHtml(r) {
     const hasLine = h.mkt_dec != null && h.line_dec != null;
     const cls = hasLine ? (h.line_dec < h.mkt_dec ? 'gv' : h.line_dec > h.mkt_dec ? 'bv' : '') : '';
     const tag = cls === 'gv' ? ' <span class="muted">(stronger)</span>' : cls === 'bv' ? ' <span class="muted">(weak)</span>' : '';
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}">${h.line ? `<b>${esc(h.line)}</b>${tag}` : '—'}</td>` +
+    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}">${h.line ? `<b>${esc(h.line)}</b>${tag}` : '—'}</td><td class="fin">${Math.round(h.win_prob * 100)}%</td>` +
       `<td class="pcol">${h.pros ? pcList(h.pros, 'pro') : ''}</td><td class="pcol">${h.cons ? pcList(h.cons, 'con') : ''}</td></tr>`;
   }).join('');
   return `<div class="sec-label">ML vs Our Line</div><div class="grid-wrap"><table class="frg">
-    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Our Line</th><th>Pro</th><th>Con</th></tr></thead>
+    <thead><tr><th>PP</th><th>Horse</th><th>ML</th><th>Our Line<br><span class="thsub">our numbers only</span></th><th>Win %<br><span class="thsub">final, with ML</span></th><th>Pro</th><th>Con</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="grid-note">Green our-line = we rate the horse stronger than the morning line (shorter odds). Red = weaker (longer odds) than the ML. Bolded pros/cons are the bigger factors.</div>`;
+    <div class="grid-note"><b>Our Line</b> is our numbers alone, as odds — green = we like the horse more than the morning line, red = less. <b>Win %</b> is the final chance we rank and bet from: our numbers blended ${Math.round((r.blend ?? 0) * 100)}% with the ${r.live ? 'live odds' : 'morning line'}. Bold pros/cons are each horse's biggest factors.</div>`;
 }
 
 // shared by the race-page "Official order" selects and the all-races-at-once results grid
@@ -1602,7 +1590,7 @@ function tripHtml(r) {
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
   const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
 
-  const openLine = t.open ? `<div class="phase-row"><div class="phase-lbl">Opening ¼</div><div class="phase-txt">${list(t.open.pgms)} going for the lead.</div></div>` : '';
+  const openLine = t.open && t.open.leader != null ? `<div class="phase-row"><div class="phase-lbl">Opening ¼</div><div class="phase-txt">${nm(t.open.leader)} ${t.shape === 'soft' ? 'is the best guess for the front' : 'should make the front'}${t.open.press.length ? ` — ${list(t.open.press)} ${t.open.press.length > 1 ? 'have' : 'has'} quick opening quarters and will press` : ''}.</div></div>` : '';
   const midLine = t.mid ? `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt">${list(t.mid.pgms)} ${t.mid.pgms.length > 1 ? 'are' : 'is'} making a move, picking up ground from off the pace.</div></div>`
     : `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt faint">No one's clearly advancing through here — mostly holding position.</div></div>`;
   const closeLine = (() => {
@@ -1621,6 +1609,39 @@ function tripHtml(r) {
 // cards/table that got removed in v43/44. Has to iterate r.horses (every entry, scratched or not), not
 // r.ranked, because scoreRace() filters scratched horses out of ranked entirely — so this is the only place
 // left on the page that can show an already-scratched horse at all, which is what lets you un-scratch one.
+// v59 (Marshall, Dec 19): scratches and driver changes for the whole card in one place on the card page —
+// tick horse numbers race by race, or paste the track's changes list. The per-race panels stay as they were.
+function cardChangesHtml() {
+  const c = S.card, nScr = Object.values(S.st.scratches).reduce((a, b) => a + b.length, 0);
+  const drv = S.st.drivers || {}, nDrv = Object.values(drv).reduce((a, d) => a + Object.keys(d).length, 0);
+  const all = cardDrivers();
+  const rows = c.races.filter((r) => r.horses.length).map((r) => {
+    const scr = new Set(S.st.scratches[r.number] || []);
+    const d = drv[r.number] || {};
+    const chips = [...r.horses].sort((a, b) => a.pgm - b.pgm).map((h) => `<button class="scrchip ${scr.has(h.pgm) ? 'on' : ''}" data-scr="${h.pgm}" data-scrn="${r.number}" aria-pressed="${scr.has(h.pgm)}" title="${esc(tc(h.name))}${scr.has(h.pgm) ? ' — scratched, click to restore' : ' — click to scratch'}">${h.pgm}</button>`).join('');
+    const changes = Object.entries(d).map(([p, name]) => `<span class="drvchg">#${p} → ${esc(tc(name))} <button class="linkbtn" data-act="cdrv-del" data-n="${r.number}" data-pgm="${p}" aria-label="Remove driver change">×</button></span>`).join('');
+    const live = r.horses.filter((h) => !scr.has(h.pgm));
+    const form = `<select data-cdrvh="${r.number}" aria-label="Horse"><option value="">horse…</option>${live.map((h) => `<option value="${h.pgm}">#${h.pgm}</option>`).join('')}</select><select data-cdrvd="${r.number}" aria-label="New driver"><option value="">new driver…</option>${all.map((x) => `<option value="${esc(x.name)}">${esc(tc(x.name))}</option>`).join('')}</select><button class="btn small" data-act="cdrv-add" data-n="${r.number}">Add</button>`;
+    return `<tr><td><a href="#/race/${r.number}"><b>R${r.number}</b></a></td><td class="chips">${chips}</td><td class="drvcell">${changes}<span class="drvform">${form}</span></td></tr>`;
+  }).join('');
+  const sum = [nScr ? `${nScr} scratched` : '', nDrv ? `${nDrv} driver change${nDrv === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  return `<details class="panel changes" ${S.prefs.changesOpen ? 'open' : ''}><summary><b>Scratches &amp; driver changes</b> <span class="note">${sum || 'none entered — click a horse number to scratch it'}</span></summary>
+    <table class="rec chgtab"><thead><tr><th>Race</th><th>Scratch (click a number)</th><th>Driver changes</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="row chgpaste"><textarea id="scrPaste" rows="2" placeholder="Or paste the scratch list — e.g. &quot;R3 #4, R5 #2&quot; or one race per line like &quot;3: 4, 7&quot;"></textarea><button class="btn small" data-act="scr-paste">Apply</button><span class="note" id="scrMsg">${esc(S._scrMsg || '')}</span></div></details>`;
+}
+// "R3 #4, R5 #2" · "3: 4, 7" · "Race 3 - #4 Horse Name - SCR" → { race: [pgm, ...] }
+function parseScratches(text, card) {
+  const out = {}, add = (n, p) => { const r = card.races.find((x) => x.number === n); if (r && r.horses.some((h) => h.pgm === p)) (out[n] = out[n] || new Set()).add(p); };
+  for (const raw of String(text || '').split(/[\n;]+/)) {
+    const line = raw.trim(); if (!line) continue;
+    for (const m of line.matchAll(/\bR(?:ace)?\s*(\d{1,2})\s*[-:,]?\s*#\s*(\d{1,2})/gi)) add(+m[1], +m[2]);
+    let m = line.match(/^(?:race\s*|r)?(\d{1,2})\s*[:\-–]\s*#?(\d{1,2}(?:\s*[, ]\s*#?\d{1,2})*)\s*$/i);
+    if (m) { for (const p of m[2].match(/\d{1,2}/g)) add(+m[1], +p); continue; }
+    m = line.match(/^race\s*(\d{1,2})\b(.*)$/i);
+    if (m) for (const p of (m[2].match(/#\s*(\d{1,2})/g) || [])) add(+m[1], +p.replace(/\D/g, ''));
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v]]));
+}
 function scratchHtml(r, scrSet) {
   const any = scrSet.size > 0;
   return `<details class="live" ${any ? 'open' : ''}><summary>Scratches${any ? ` — ${scrSet.size} scratched` : ''}</summary>
@@ -1651,10 +1672,30 @@ function parseOdds(t) {
   const v = m[2] ? +m[1] / +m[2] : +m[1];
   return Number.isFinite(v) && v >= 0 && v < 1000 ? v : null;
 }
+// v59 (Marshall, Dec 19): finished races show their result up top — official order with names, where our pick
+// finished, and how the called exacta/trifecta did — and each finisher gets a 1st/2nd/3rd/4th chip on its card.
+const ORD = ['1st', '2nd', '3rd', '4th'];
+function finChip(r, pgm) {
+  const i = finOf(r.number).indexOf(pgm);
+  return i >= 0 ? ` <span class="finchip f${i + 1}">${ORD[i]}</span>` : '';
+}
+function resultStripHtml(r) {
+  const fin = finOf(r.number);
+  if (!fin.length) return '';
+  const snap = S.st.snaps[r.number];
+  const nm = (p) => { const h = horseOf(r, p); return `<b>#${p}</b> ${h ? esc(tc(h.name)) : ''}`; };
+  let ours = '';
+  if (snap) {
+    const g = gradeRace(snap, fin), pick = snap.order[0], at = fin.indexOf(pick);
+    const mark = (v) => (v == null ? '<span class="faint">no play</span>' : v ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
+    ours = `<div class="rs-ours">Our pick #${pick}: ${at === 0 ? '<span class="ok">won</span>' : at > 0 ? `finished ${ORD[at]}` : 'out of the top ' + fin.length} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)}${g.superfecta != null ? ` · Superfecta ${mark(g.superfecta)}` : ''}</div>`;
+  }
+  return `<div class="resultstrip"><span class="rs-lbl">RESULT</span><div class="rs-order">${fin.map((p, i) => `<span class="rs-f">${ORD[i]} ${nm(p)}</span>`).join('')}</div>${ours}</div>`;
+}
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
+  return `${bannerHtml(r)}${resultStripHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -1710,8 +1751,20 @@ function renderPicks() {
   const bud = budgetNow();
   return `<div class="cardhead"><div><h1>Multi-race tickets</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · Built to stay at or under your budget. Only marked <b>PLAY</b> when there's a good-value horse to build around and a real chance to hit. Tap a horse to lock in your own leg.</div></div>
     <div class="seg" role="group" aria-label="Budget"><button data-pbudget="5" class="${bud === 5 ? 'on' : ''}">$5 target</button><button data-pbudget="10" class="${bud === 10 ? 'on' : ''}">Up to $10</button></div></div>
-  ${S.bets.map((b) => {
-    const { t, alt } = pickPlan(b);
+  ${(() => {
+    // v59 (Marshall, Dec 19): PLAY tickets for sequences still to run show in full; passes and tickets whose
+    // first leg has already run are folded into collapsed groups underneath.
+    const all = S.bets.map((b) => ({ b, ...pickPlan(b) }));
+    const settled = (x) => finOf(x.b.races[0]).length > 0 || x.t.graded != null;
+    const live = all.filter((x) => !settled(x)), done = all.filter(settled);
+    const plays = live.filter((x) => x.t.verdict === 'PLAY' || x.t.edited), passes = live.filter((x) => !(x.t.verdict === 'PLAY' || x.t.edited));
+    const group = (lbl, xs, open = false) => (xs.length ? `<details class="tgroup" ${open ? 'open' : ''}><summary>${lbl} <span class="muted">(${xs.length})</span></summary>${xs.map(ticketHtml).join('')}</details>` : '');
+    return `${plays.length ? plays.map(ticketHtml).join('') : '<div class="panel"><p class="note">No pick plays for the races still to run — every ticket below is a pass.</p></div>'}
+      ${group('Passed — no good-value horse to build around or too spread out', passes)}${group('Already started or run', done)}`;
+  })()}
+  <p class="note">Chips are in projected order with model win % and morning line. Green-outlined = good value. Covers = the model's combined win chance for the horses in that leg. Legs you lock stay as you set them; the rest fill in within the budget.</p>`;
+}
+function ticketHtml({ b, t, alt }) {
     return `<div class="panel ticket ${t.verdict === 'PLAY' ? 'play' : ''}">
       <div class="t-head"><h3>${verdictPill(t)} ${esc(b.name)} · Races ${b.races[0]}–${b.races[b.races.length - 1]}</h3>
         <div class="t-sum"><b>${ticketLine(t)}</b><br>${t.combos} combo${t.combos > 1 ? 's' : ''} × <select data-pbase="${b.id}" aria-label="Base bet">${[0.1, 0.2, 0.5, 1, 2].map((x) => `<option value="${x}" ${x === t.base ? 'selected' : ''}>${baseLabel(x)}</option>`).join('')}</select> = <b class="${t.over ? 'no' : ''}">${dollars(t.cost)}</b> · model hit ~${pctP(t.hit, t.hit < 0.1 ? 1 : 0)}
@@ -1723,8 +1776,6 @@ function renderPicks() {
         <div class="chips">${l.r.ranked.map((h) => `<button class="chip ${l.sel.includes(h.pgm) ? 'on' : ''} ${h.value === 'good' ? 'gvc' : ''}" data-pick="${b.id}|${l.n}|${h.pgm}" aria-pressed="${l.sel.includes(h.pgm)}">#${h.pgm} <small>${Math.round(h.win_prob * 100)}% · ${esc(h.ml)}</small></button>`).join('')}</div></div>`).join('')}
       ${t.edited ? `<div class="row" style="margin-top:8px"><button class="btn small" data-preset-ticket="${b.id}">Back to suggested</button></div>` : ''}
     </div>`;
-  }).join('')}
-  <p class="note">Chips are in projected order with model win % and morning line. Green-outlined = good value. Covers = the model's combined win chance for the horses in that leg. Legs you lock stay as you set them; the rest fill in within the budget.</p>`;
 }
 
 // ---------------- results paste-in ----------------
@@ -1788,7 +1839,6 @@ function parseResults(text, card) {
   }
   return out;
 }
-const SIZEW = { three: 3, 3: 3, four: 4, 4: 4, five: 5, 5: 5, six: 6, 6: 6 };
 // v24: every race's 1st-4th dropdowns on one screen, so you never have to open a race page or scroll to grade a card.
 function quickResultsGrid() {
   const rows = S.card.races.map((r) => {
@@ -1961,7 +2011,6 @@ function renderRecord() {
 }
 
 // ---------------- weight suggestions ----------------
-const MIN_RACES = 30, GOOD_RACES = 100;
 function trainingRows(track = null) {
   const rows = [];
   for (const [key, st] of allStates()) {
@@ -1988,82 +2037,6 @@ function evalMult(rows, mult) {
     if (bestP === r.win) hits++;
   }
   return { ll: ll / rows.length, hits };
-}
-function fitMult(rows, start) {
-  const grid = [0, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
-  const pen = (mm) => 0.008 * FACTORS.reduce((a, f) => a + ((mm[f.key] ?? 1) - 1) ** 2, 0);
-  let m = { ...start };
-  let best = evalMult(rows, m).ll - pen(m);
-  for (let pass = 0; pass < 3; pass++) {
-    let moved = false;
-    for (const f of FACTORS) {
-      for (const g of grid) {
-        if (g === m[f.key]) continue;
-        const trial = { ...m, [f.key]: g };
-        const v = evalMult(rows, trial).ll - pen(trial);
-        if (v > best + 1e-9) { best = v; m = trial; moved = true; }
-      }
-    }
-    if (!moved) break;
-  }
-  return m;
-}
-function runSuggestion(track = null) {
-  const rows = trainingRows(track);
-  if (rows.length < MIN_RACES) return { n: rows.length };
-  const folds = 5;
-  let hitsSug = 0, hitsCur = 0, hitsNorm = 0, llSug = 0, llCur = 0;
-  for (let f = 0; f < folds; f++) {
-    const train = rows.filter((_, i) => i % folds !== f), test = rows.filter((_, i) => i % folds === f);
-    const mf = fitMult(train, DEFAULT_MULT);
-    const es = evalMult(test, mf), ec = evalMult(test, S.mult);
-    hitsSug += es.hits; hitsCur += ec.hits; hitsNorm += evalMult(test, DEFAULT_MULT).hits;
-    llSug += es.ll * test.length; llCur += ec.ll * test.length;
-  }
-  const final = fitMult(rows, DEFAULT_MULT);
-  return { n: rows.length, final, hitsSug, hitsCur, hitsNorm, llGain: (llSug - llCur) / rows.length, ran: Date.now() };
-}
-function profilesHtml() {
-  const counts = {};
-  for (const [key, st] of allStates()) {
-    const t = key.split('|')[0];
-    for (const [rn, fin] of Object.entries(st.results || {})) if ((fin || []).some(Boolean) && st.snaps && st.snaps[rn] && st.snaps[rn].feat) counts[t] = (counts[t] || 0) + 1;
-  }
-  const profs = LS.get(PROFILE_KEY, {});
-  const tracks = [...new Set([...Object.keys(counts), ...Object.keys(profs), ...(S.card ? [S.card.track] : [])])].filter(Boolean).sort();
-  const rows = tracks.map((t) => {
-    const n = counts[t] || 0, p = profs[t];
-    const diff = p ? customList({ ...DEFAULT_MULT, ...p.mult }) : [];
-    return `<tr><td><b>${esc(t)}</b></td><td>${n} graded</td>
-      <td>${p ? (diff.length ? diff.map(([l, x]) => `<span class="pill ${x > 1 ? 'value' : 'badv'}">${esc(l)} ${multText(x)}</span>`).join(' ') : 'normal weights') : '<span class="muted">—</span>'}${p ? ` <span class="note">· ${p.hits} vs ${p.base} winners · ${p.better ? (p.n >= AUTO_PROFILE ? '<b class="gv">auto-on</b>' : `beats normal — auto-on at ${AUTO_PROFILE}`) : 'not better than normal yet'}</span>` : ''}</td>
-      <td>${n >= MIN_RACES ? `<button class="btn small" data-learn="${esc(t)}">${p ? 'Re-learn' : 'Learn this track'}</button>` : `<span class="note">needs ${MIN_RACES - n} more</span>`}${p ? ` <button class="btn small" data-unlearn="${esc(t)}">Clear</button>` : ''}</td></tr>`;
-  }).join('');
-  return `<div class="panel"><h3>Track profiles</h3>
-    <p class="note">Each track gets its own learned weights from the races you've graded there (${MIN_RACES}+ races to start, 100+ to trust). When on, a card from that track uses its profile instead of your general weights.</p>
-    <p class="note">A profile switches on by itself once its track has ${AUTO_PROFILE}+ graded races and it beats normal weights on races it hadn't seen (re-learned every 10 new races).</p>
-    <label class="row note"><input type="checkbox" data-act="toggle-profiles" ${S.prefs.useProfiles ? 'checked' : ''}> Use every learned profile now, even under ${AUTO_PROFILE} races</label>
-    <table class="rec"><thead><tr><th>Track</th><th>Results</th><th>Profile</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No graded races yet.</td></tr>'}</tbody></table>
-    <p class="note" id="learnOut"></p></div>`;
-}
-function suggestionHtml() {
-  const n = trainingRows().length;
-  const s = S.suggestion;
-  if (n < MIN_RACES) {
-    return `<div class="panel"><h3>Suggested weights from your record</h3>
-      <div class="meter"><span style="width:${Math.min(100, (100 * n) / GOOD_RACES)}%"></span></div>
-      <p class="note">${n} graded race${n === 1 ? '' : 's'} so far. After ${MIN_RACES} the site starts testing which weight mix would have picked the most winners; ${GOOD_RACES}+ gives a much more trustworthy read. Enter results on the race pages or <a href="#/results">paste them in</a>.</p></div>`;
-  }
-  let body = `<p class="note">${n} graded races available${n < GOOD_RACES ? ` — an early read; ${GOOD_RACES}+ is more reliable` : ''}.</p><div class="row"><button class="btn primary" data-act="suggest">${s ? 'Run again' : 'Find my best weights'}</button></div>`;
-  if (s && s.final) {
-    const diff = customList(s.final);
-    // only recommend when it picks clearly more winners on unseen races AND rates the real winners higher overall
-    const better = s.hitsSug >= s.hitsCur + Math.max(3, Math.round(s.n * 0.05)) && s.llGain > 0.01;
-    body += `<div class="suggest">
-      <p><b>Tested on races it hadn't seen:</b> suggested mix picked <b>${s.hitsSug}</b> winners of ${s.n} · your current weights <b>${s.hitsCur}</b> · normal <b>${s.hitsNorm}</b>.</p>
-      <p>${diff.length ? 'Suggested: ' + diff.map(([l, x]) => `<span class="pill ${x > 1 ? 'value' : 'badv'}">${esc(l)} ${multText(x)}</span>`).join(' ') : 'Suggested: normal weights.'}</p>
-      ${better ? '<button class="btn primary" data-act="apply-suggest">Use suggested weights</button>' : '<p class="note">The suggested mix didn\'t clearly beat your current weights on races it hadn\'t seen, so no change is recommended yet.</p>'}</div>`;
-  }
-  return `<div class="panel"><h3>Suggested weights from your record</h3>${body}</div>`;
 }
 
 // ---------------- render: track book ----------------
@@ -2104,11 +2077,11 @@ function renderTracks() {
 // ---------------- render: settings ----------------
 function methodHtml() {
   const wt = Object.entries(DEFAULT_WEIGHTS).map(([k, v]) => `${WEIGHT_LABELS[k].toLowerCase()} ${v}`).join(', ');
-  return `<div class="panel method"><h3>How the numbers are built</h3>
+  return `<details class="panel method"><summary><h3>How the numbers are built</h3><span class="note">click to read</span></summary>
   <p><b>Mile-adjusted times (*)</b>: every time is converted to a mile-track equivalent (half-mile −2.0s, ⅝ −1.0s, ⅞ −0.4s; quarters get ¼ of that), then corrected for the program's track variant (0.2s per point, capped at ±1.6s), which also covers off tracks.</p>
-  <p><b>Track normal</b>: "Normal" changes with the race. Half-mile tracks count post position 1.25× (the opening/closing tilt was removed in v56 — 543 graded races showed closing speed matters about equally on every size); ⅝ tracks early 1.25×, closing 0.9×; ⅞ early 0.9×, closing 1.25×; mile tracks early 0.75×, closing 1.5×. Trotters count their opening ¼ more (1.1×) and closing, form, class and post a little more too; pacers count their closing ¼ more (1.1×). A track that plays fast or fair to closers tilts it further (Track book), and Dec–Mar cards lean slightly toward closers. Your own settings multiply on top.</p>
+  <p><b>Track normal</b>: "Normal" changes with the race. Half-mile tracks count post position 1.25× (543 graded races showed closing speed matters about equally on every size); ⅝ tracks early 1.25×, closing 0.9×; ⅞ early 0.9×, closing 1.25×; mile tracks early 0.75×, closing 1.5×. Trotters count their opening ¼ more (1.1×) and closing, form, class and post a little more too; pacers count their closing ¼ more (1.1×). A track that plays fast or fair to closers tilts it further (Track book), and Dec–Mar cards lean slightly toward closers. Your own settings multiply on top.</p>
   <p><b>Avg mark</b>: average final time over the last 4 starts, throwing out breaks, parked-out trips (3-wide at any call or first-over at 3+ calls), qualifiers and DNFs — only races from the last 120 days when there are any.</p>
-  <p><b>Open ¼</b>: estimated time at the first quarter (leader's quarter + 0.2s per length behind) and average position there. <b>Close ¼</b>: the horse's own last quarter. <b>¾→Fin</b>: average spots gained or lost from the 3/4 call to the wire. <b>Avg fin L3</b>: average finish over the last 3 real starts — this is also what the Form score now uses (v27: was the last 4). <b>Speed</b> is one number: average speed rating 55%, average adjusted mile 25%, best rating 20%, last 4 clean starts. <b>Beaten lengths</b>, <b>last-start odds</b>, <b>days since last start</b> (7–21 best) and <b>track-size fit</b> (speed ratings on today's size vs his other sizes) also count.</p>
+  <p><b>Open ¼</b>: estimated time at the first quarter (leader's quarter + 0.2s per length behind) and average position there. <b>Close ¼</b>: the horse's own last quarter. <b>¾→Fin</b>: average spots gained or lost from the 3/4 call to the wire. <b>Avg fin L3</b>: average finish over the last 3 real starts — this is also what the Form score now uses . <b>Speed</b> is one number: average speed rating 55%, average adjusted mile 25%, best rating 20%, last 4 clean starts. <b>Beaten lengths</b>, <b>last-start odds</b>, <b>days since last start</b> (7–21 best) and <b>track-size fit</b> (speed ratings on today's size vs his other sizes) also count.</p>
   <p><b>Post position</b> uses the track's real win rate from each post — the program's post table when it has one (fast or off, blended 75/25 with the last 30 days), else the horse's post rating, else the last table saved for that track, else a typical table for the size blended with your own results there. Half-mile: rail best, post 8 worst; ⅝: posts 4–5 best; ⅞ and mile: posts 5–6 best.</p>
   <p><b>Speed trend</b>: the slope of speed figures over the last 3–4 starts without a break — rising horses get credit, sliding ones lose it. <b>Hot / cold</b>: driver UDR and trainer UTR over the last 30 days vs the year. <b>Connections &amp; course</b>: the driver/trainer team's record together, the horse's record at this track, and a first or second start for a new barn (better or weaker trainer). <b>Off-track</b> (only when the track is set to Off): the horse's off-track record vs its overall record, plus the sire's off-track win rate. <b>Trotters</b>: breaks count over the last 10 lines (qualifiers too), a break last time adds more, and a trotter with no breaks in its last 6+ starts gets a pro.</p>
   <p><b>Woodbine / Standardbred Canada programs</b> (Mohawk, Georgian, Flamboro…): cover, ad and how-to-bet pages are skipped. They print only this year and last year, so the "Life" win % and top-3 % are those two seasons (the lifetime mark and earnings are the real ones). Speed figures are built from the time like USTA programs. The program's own winning-post-position table (pace and trot separately), "Who's hot" drivers (last 20 days), driver/trainer combination stats and late driver changes are all read in.</p>
@@ -2116,16 +2089,16 @@ function methodHtml() {
   <p> <b>TM ratings</b> (Power, Speed, Pace, Class) are TrackMaster's own numbers from Platinum programs; they're shown for reference and highlighted, but not scored.</p>
   <p><b>Green / red</b>: the best and worst number in the race for each column (marks compared mile-adjusted; win % needs 5+ lifetime or 3+ this-year starts).</p>
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
-  <p><b>Added points</b> (raw, before the v55 scaling): lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data. Since v55 these are scaled from the results review: pace setup ×${CAL.pace}, driver change ×${CAL.driver_change}, tough trip ×${CAL.tough_trip}, break and layoff penalties ×${CAL.breaks}.</p>
+  <p><b>Added points</b> (raw, before scaling): lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data. These are scaled from the results review: pace setup ×${CAL.pace}, driver change ×${CAL.driver_change}, tough trip ×${CAL.tough_trip}, break and layoff penalties ×${CAL.breaks}.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
-  <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> (v47) are a straight two-state call. <b>KEY</b>: the top horse is 45%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 45%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 12.5% / 16.5% / 21% / 27% for 2–5 stars; trifecta 7% / 9.5% / 11.5% / 15%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
-  <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
+  <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> are a straight two-state call. <b>KEY</b>: the top horse is 45%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 45%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 12.5% / 16.5% / 21% / 27% for 2–5 stars; trifecta 7% / 9.5% / 11.5% / 15%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Suggested stake</b>: a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 3× the ML and 2+ points longer, on horses 8-1 or shorter (ML 3-1, our line 9-1).</p>
-  <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b> (v47): one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
+  <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b>: one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
   <p><b>Grade (A/B/C)</b>: A = our top pick, B = ranks 2–3, C = ranks 4–6 — checked against 207 of your graded races (Nov 29): real in-the-money rate is 65.7% / 55.1% / 30.8% for those three bands, with the sharpest break in the data landing right at the B/C line. <b>Power Rating</b> is our score ×10 — compare it within a race, not race to race. The 8 badges (Top 3, Dominant, FA+, Sit+, Value, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, value flag, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
   <p><b>Multi-race tickets</b> single a horse when he's 5/5 and 35%+ (or clears the style's coverage alone) and otherwise add horses in projected order until the leg covers 45% (tight), 60% (balanced) or 75% (wide) of the model's win chance.</p>
   <p><b>Opening speed</b> combines average position at the first quarter with the estimated opening-quarter time. Season and lifetime marks are shown but no longer scored — recent races say more.</p>
-  <p><b>Default weights</b>: ${wt}. Your settings multiply these (2× doubles a weight, Off sets it to zero); the race-shape bonuses and penalties scale the same way. <b>Bold</b> pros and cons are the race-deciding ones.</p></div>`;
+  <p><b>Default weights</b>: ${wt}. Your settings multiply these (2× doubles a weight, Off sets it to zero); the race-shape bonuses and penalties scale the same way. <b>Bold</b> pros and cons are each horse's 1–2 biggest factors.</p></details>`;
 }
 function renderSettings() {
   return `<div class="cardhead"><div><h1>Settings</h1><div class="sub">Put more or less weight on what you trust. Every race re-ranks with your settings, and they stay in this browser — a friend's phone keeps their own. <span id="wbadge2">${weightsBadge()}</span></div></div>
@@ -2216,7 +2189,9 @@ function cardHighlights() {
     sup: races.reduce((a, r) => a + (r.superfecta.cost || 0), 0),
     picks: plans.filter((x) => x.t.verdict === 'PLAY').reduce((a, x) => a + x.t.cost, 0),
   };
-  const plan = cardPlan(races, plans);
+  // v59: the card plan only budgets what's still bettable — races with a result and pick tickets whose first
+  // leg has run are left out.
+  const plan = cardPlan(races.filter((r) => !finOf(r.number).length), plans.filter((x) => !finOf(x.b.races[0]).length));
   const bestBet = bestBetOfCard(c);   // v39: computed fresh each render, same as everything else here
   return { best, tris, exs, sups, good, bad, plans, spend, plan, bestBet };
 }
@@ -2317,9 +2292,8 @@ async function makePdf(progress) {
   try {
     const pages = [...root.querySelectorAll('.pp')];
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'in', format: 'letter', compress: true });
-    doc.setProperties({ title: `${S.card.track} ${S.card.date} — picks`, creator: 'Harness Handicapper' });
-    const W = 11, Hh = 8.5, M = 0.3;
+    let doc = null;
+    const M = 0.3;
     const scale = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document ? 1.4 : 1.7;
     for (let i = 0; i < pages.length; i++) {
       progress(`Page ${i + 1} of ${pages.length}`);
@@ -2328,9 +2302,16 @@ async function makePdf(progress) {
       const canvas = await window.html2canvas(pg, { scale, backgroundColor: '#ffffff', logging: false, windowWidth: pg.scrollWidth });
       const img = canvas.toDataURL('image/jpeg', 0.8);
       const ratio = canvas.width / canvas.height;
+      // v59 (Marshall, Dec 19): each page picks its own orientation — a race (taller than wide) prints upright,
+      // the wide summary pages stay sideways. A race on a sideways page was being shrunk to ~45% of the width.
+      const orient = ratio < 1 ? 'portrait' : 'landscape';
+      const W = orient === 'portrait' ? 8.5 : 11, Hh = orient === 'portrait' ? 11 : 8.5;
       let w = W - 2 * M, h = w / ratio;
       if (h > Hh - 2 * M) { h = Hh - 2 * M; w = h * ratio; }
-      if (i) doc.addPage('letter', 'landscape');
+      if (!doc) {
+        doc = new jsPDF({ orientation: orient, unit: 'in', format: 'letter', compress: true });
+        doc.setProperties({ title: `${S.card.track} ${S.card.date} — picks`, creator: 'Harness Handicapper' });
+      } else doc.addPage('letter', orient);
       doc.addImage(img, 'JPEG', (W - w) / 2, M, w, h, undefined, 'FAST');
       canvas.width = canvas.height = 0;
     }
@@ -2373,6 +2354,36 @@ async function downloadPdf() {
   }
   catch (e) { console.error(e); alert('Could not build the PDF: ' + (e.message || e) + '. You can still use Print → Save as PDF.'); }
   finally { ov.close(); S._pdfBusy = false; }
+}
+// v59 (Marshall, Dec 19): Export menu (header) replaces the separate Email PDF / Download PDF / Print buttons.
+function closeExport() { const m = $('#exportMenu'); if (m) m.open = false; }
+// plain-text picks, race by race — for pasting into a text message
+function picksText() {
+  const c = S.card, L = [`${c.track} — ${c.date}`, ''];
+  for (const r of c.races) {
+    const rk = r.ranked;
+    if (!rk.length) continue;
+    const h = rk[0], fin = finOf(r.number);
+    L.push(`R${r.number}${r.post_time ? ` (${r.post_time})` : ''}: #${h.pgm} ${tc(h.name)} ${Math.round(h.win_prob * 100)}% (ML ${h.ml})${fin.length ? ` — result ${fin.join('-')}` : ''}`);
+    L.push(`  Top 5: ${rk.slice(0, 5).map((x) => x.pgm).join('-')}`);
+    const ex = r.exacta && r.exacta.legs ? `Ex ${tc(r.exacta.type)} ${r.exacta.text}` : '';
+    const tri = r.trifecta && r.trifecta.legs ? `Tri ${tc(r.trifecta.type)} ${r.trifecta.text}` : '';
+    if (ex || tri) L.push(`  ${[ex, tri].filter(Boolean).join(' · ')}`);
+    const gv = r.value.good.map((p) => { const x = horseOf(r, p); return `#${p} ${x.ml}→${x.line}`; });
+    if (gv.length) L.push(`  Value: ${gv.join(', ')}`);
+  }
+  return L.join('\n');
+}
+async function copyPicksText() {
+  if (!S.key) return;
+  const txt = picksText();
+  try { await navigator.clipboard.writeText(txt); const ov = overlay('Picks copied'); ov.msg('Paste them into a text or email.'); setTimeout(ov.close, 1400); }
+  catch {
+    const ov = overlay('Copy picks');
+    ov.html(`<b>Copy picks</b><p class="note">Select all and copy:</p><textarea class="copybox" rows="14">${esc(txt)}</textarea><div class="row" style="margin-top:8px"><button class="btn" id="ovDone">Done</button></div>`);
+    const ta = ov.el.querySelector('textarea'); ta.focus(); ta.select();
+    $('#ovDone').onclick = ov.close;
+  }
 }
 function emailBody() {
   const H = cardHighlights();
@@ -2478,10 +2489,38 @@ function renderRecent() {
 }
 
 // ---------------- events ----------------
+// v59: remember whether the card's Scratches & driver changes panel is open (toggle doesn't bubble — capture it)
+document.addEventListener('toggle', (e) => {
+  if (e.target.matches && e.target.matches('details.changes')) { S.prefs.changesOpen = e.target.open; LS.set(PREF_KEY, S.prefs); }
+}, true);
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-scr],[data-sort],[data-view],[data-act],[data-open],[data-preset],[data-pick],[data-pbudget],[data-preset-ticket],[data-cond],[data-learn],[data-unlearn],[data-cbudget],[data-setplays],[data-switch],[data-blend],[data-rectab],[data-recplayed],[data-themeset]');
+  if (!e.target.closest('#exportMenu')) closeExport();   // v59: click anywhere else closes the Export menu
+  const t = e.target.closest('[data-scr],[data-sort],[data-view],[data-act],[data-open],[data-preset],[data-pick],[data-pbudget],[data-preset-ticket],[data-cond],[data-cbudget],[data-setplays],[data-switch],[data-blend],[data-rectab],[data-recplayed],[data-themeset]');
   if (!t) return;
   const act = t.dataset.act;
+  if (act === 'cdrv-add' || act === 'cdrv-del') {
+    const n = +t.dataset.n; S.st.drivers = S.st.drivers || {}; const d = S.st.drivers[n] = S.st.drivers[n] || {};
+    if (act === 'cdrv-add') {
+      const pg = $(`[data-cdrvh="${n}"]`).value, nm = $(`[data-cdrvd="${n}"]`).value;
+      if (!pg || !nm) return;
+      d[pg] = nm;
+    } else delete d[t.dataset.pgm];
+    if (!Object.keys(d).length) delete S.st.drivers[n];
+    S.prefs.changesOpen = true; LS.set(PREF_KEY, S.prefs);
+    saveState(); scoreOne(raceOf(n)); S.bets = multiRaceBets(S.card).filter((b) => b.races.every((x) => raceOf(x))); render(); return;
+  }
+  if (act === 'scr-paste') {
+    const found = parseScratches($('#scrPaste').value, S.card), done = [];
+    for (const [n, pgms] of Object.entries(found)) {
+      const r = raceOf(+n), list = new Set(S.st.scratches[n] || []);
+      for (const p of pgms) if (r.horses.length - list.size > 2) { list.add(p); done.push(`R${n} #${p}`); }
+      S.st.scratches[n] = [...list]; scoreOne(r);
+    }
+    S.prefs.changesOpen = true; LS.set(PREF_KEY, S.prefs);
+    S._scrMsg = done.length ? `Scratched: ${done.join(', ')}` : "Couldn't find any race/horse numbers in that.";
+    saveState(); render();
+    return;
+  }
   if (act === 'use-link') {
     const v = ($('#pasteLink') || {}).value || '';
     try { readSharedFromUrl(new URL(v.trim()).search); } catch { alert("That doesn't look like a share link."); return; }
@@ -2520,27 +2559,9 @@ document.addEventListener('click', (e) => {
   if (t.dataset.cond) {
     S.st.cond = t.dataset.cond; saveState(); rescoreAll(); render(); return;
   }
-  if (t.dataset.learn) {
-    const track = t.dataset.learn;
-    t.disabled = true; t.textContent = 'Learning…';
-    setTimeout(() => {
-      const r = learnTrack(track);
-      if (S.key) rescoreAll();
-      render();
-      const out = $('#learnOut');
-      if (out && r.final) out.innerHTML = `${esc(track)}: tested on races it hadn't seen, the learned weights picked <b>${r.hitsSug}</b> winners of ${r.n} vs <b>${r.hitsNorm}</b> with normal weights.`;
-    }, 30);
-    return;
-  }
-  if (t.dataset.unlearn) {
-    const profs = LS.get(PROFILE_KEY, {}); delete profs[t.dataset.unlearn]; LS.set(PROFILE_KEY, profs);
-    if (S.key) rescoreAll(); render(); return;
-  }
-  if (act === 'toggle-profiles') {
-    S.prefs.useProfiles = t.checked; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return;
-  }
   if (t.dataset.scr) {
-    const n = curRace();
+    const n = t.dataset.scrn ? +t.dataset.scrn : curRace();
+    if (t.dataset.scrn) { S.prefs.changesOpen = true; LS.set(PREF_KEY, S.prefs); }
     const pgm = +t.dataset.scr;
     const list = new Set(S.st.scratches[n] || []);
     if (list.has(pgm)) list.delete(pgm); else list.add(pgm);
@@ -2580,14 +2601,16 @@ document.addEventListener('click', (e) => {
   } else if (act === 'tune') {
     S.tuneOpen = !S.tuneOpen; render();
   } else if (act === 'pdf') {
-    downloadPdf();
+    closeExport(); downloadPdf();
+  } else if (act === 'copytext') {
+    closeExport(); copyPicksText();
   } else if (act === 'email') {
-    emailPdf();
+    closeExport(); emailPdf();
   } else if (act === 'save-email') {
     S.prefs.emailTo = ($('#emailTo').value || '').trim(); LS.set(PREF_KEY, S.prefs);
     $('#emailSaved').textContent = S.prefs.emailTo ? 'Saved.' : 'Cleared.';
   } else if (act === 'print') {
-    buildPrint(); window.print();
+    closeExport(); buildPrint(); window.print();
   } else if (act === 'share') {
     const nm = $('#shareName');
     if (nm) { S.prefs.shareName = nm.value.trim().slice(0, 24); LS.set(PREF_KEY, S.prefs); }
@@ -2596,11 +2619,6 @@ document.addEventListener('click', (e) => {
     const m = S.shared.mult; clearSharedUrl(); applyMult(m);
   } else if (act === 'dismiss-shared') {
     clearSharedUrl(); render();
-  } else if (act === 'suggest') {
-    t.disabled = true; t.textContent = 'Testing weight mixes…';
-    setTimeout(() => { S.suggestion = runSuggestion(); render(); }, 30);
-  } else if (act === 'apply-suggest') {
-    if (S.suggestion && S.suggestion.final) applyMult({ ...S.suggestion.final });
   } else if (act === 'parse-results') {
     const text = $('#pasteBox').value;
     S.pasted = { text, found: parseResults(text, S.card) };
@@ -2684,7 +2702,6 @@ document.addEventListener('change', async (e) => {
         LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps } } : v.state);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
-      if (data.profiles) LS.set(PROFILE_KEY, { ...data.profiles, ...LS.get(PROFILE_KEY, {}) });
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
       render();
     } catch { alert("That file isn't a Harness Handicapper record."); }
@@ -2723,7 +2740,6 @@ drop.addEventListener('drop', (e) => loadFiles(e.dataTransfer.files));
 document.addEventListener('dragover', (e) => { if (S.key && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => { if (S.key && e.dataTransfer?.files?.length && !e.target.closest('#drop')) { e.preventDefault(); loadFiles(e.dataTransfer.files); } });
 
-$('#printBtn').addEventListener('click', () => emailPdf());
 window.addEventListener('beforeprint', () => { if (S.key) buildPrint(); });
 window.addEventListener('hashchange', () => { if (S.dirty && S.key) { rescoreAll(); S.dirty = false; } render(); window.scrollTo(0, 0); });
 
