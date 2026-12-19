@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=56';
+import { parseProgram, fmtTime } from './parse.js?v=57';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V,
-} from './engine.js?v=56';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=56';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=56';
+} from './engine.js?v=57';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=57';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=57';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -435,14 +435,13 @@ function cardAdjFor(r) {
   const A = S.cardAdj;
   return A && A.mult && !hasResult(r.number) ? A.mult : null;
 }
-const PACE_UP_K = ['early', 'pace'], PACE_DN_K = ['close', 'late'];
 function scoreOpts(r, { adj = true } = {}) {
   const l = learnedFor(r), m = { ...S.mult };
   for (const [k, v] of Object.entries(l.mult)) m[k] = (m[k] ?? 1) * v;
   const ca = adj ? cardAdjFor(r) : null;
   if (ca) for (const [k, v] of Object.entries(ca)) m[k] = (m[k] ?? 1) * v;
-  const lean = S.st.tonight || 0;
-  if (lean) { const f = 1.4 ** lean; for (const k of PACE_UP_K) m[k] = (m[k] ?? 1) * f; for (const k of PACE_DN_K) m[k] = (m[k] ?? 1) / f; }
+  // v57 (Marshall, Dec 19): the manual "lean toward speed/closers tonight" button is gone — the in-card adjustment's
+  // early-speed-vs-closers tilt does the same job from the results, so a saved S.st.tonight is ignored.
   return { today: S.today, year: S.year, mult: m, driverTable: S.driverTable, scratched: S.st.scratches[r.number] || [], cond: S.st.cond || 'fast',
     book: S.book, base: S.prefs.baseAuto !== false, season: S.prefs.season !== false, temp: l.temp,
     blend: (S.prefs.mlBlend ?? 35) / 100, live: (S.st.live || {})[r.number] || null,
@@ -481,7 +480,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=56', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=57', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -607,14 +606,11 @@ function cardAdjHtml() {
 function tonightHtml() {
   return cardAdjHtml() + tonightLeanHtml();
 }
+// v57: the old lean suggestion is gone; the night's facts stay as a plain line under the in-card banner
 function tonightLeanHtml() {
   const t = tonightInfo();
   if (!t || t.n < 3) return '';
-  const cur = S.st.tonight || 0;
-  const facts = `${t.n} races in: ${t.early} winners had top-3 early speed, ${t.close} were top-3 closers; winning posts ${t.posts.join(', ')}.`;
-  if (cur) return `<div class="tonight on"><b>Tonight:</b> leaning ${cur > 0 ? 'toward speed' : 'toward closers'} (${cur > 0 ? '+' : ''}${cur}) for the rest of this card. <span class="note">${facts}</span> <button class="btn small" data-tonight="0">Remove</button></div>`;
-  if (!t.lean) return `<div class="tonight"><b>Tonight so far:</b> no clear lean. <span class="note">${facts}</span></div>`;
-  return `<div class="tonight"><b>Tonight: ${t.why}.</b> <span class="note">${facts} Small samples fool you — this is a light tilt.</span> <button class="btn small primary" data-tonight="${t.lean}">Lean ${t.lean > 0 ? 'toward speed' : 'toward closers'} for the rest of tonight</button></div>`;
+  return `<div class="tonight"><b>Tonight so far:</b> <span class="note">${t.n} races in: ${t.early} winner${t.early === 1 ? '' : 's'} had top-3 early speed, ${t.close} ${t.close === 1 ? 'was a' : 'were'} top-3 closer${t.close === 1 ? '' : 's'}; winning posts ${t.posts.join(', ')}.</span></div>`;
 }
 // ---------------- trends: what tonight's graded races are actually showing ----------------
 function gradedRaces() {
@@ -772,7 +768,7 @@ function renderTrends() {
     <span><b>${t.both}/${t.n}</b> winners (${pct(t.both, t.n)}) were top-3 on <b>both</b></span>
   </div>`;
   const leanP = t.why
-    ? `<p class="note" style="margin-top:6px"><b>${esc(t.why)}.</b> ${t.n < 5 ? "Still a small sample — light tilt only." : "Worth leaning on for the rest of the card."}</p>`
+    ? `<p class="note" style="margin-top:6px"><b>${esc(t.why)}.</b> ${t.n < 5 ? "Still a small sample." : "The in-card adjustment picks this up automatically for the races still to run."}</p>`
     : `<p class="note" style="margin-top:6px">No clear speed-vs-closer lean yet.</p>`;
   const gaits = Object.entries(t.gaitRows);
   const gaitHtml = gaits.length > 1 ? `<table class="rec" style="margin-top:8px"><thead><tr><th>Gait</th><th>Races</th><th>Early top-3</th><th>Close top-3</th></tr></thead><tbody>
@@ -2483,7 +2479,7 @@ function renderRecent() {
 
 // ---------------- events ----------------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-scr],[data-sort],[data-view],[data-act],[data-open],[data-preset],[data-pick],[data-pbudget],[data-preset-ticket],[data-cond],[data-learn],[data-unlearn],[data-cbudget],[data-setplays],[data-switch],[data-tonight],[data-blend],[data-rectab],[data-recplayed],[data-themeset]');
+  const t = e.target.closest('[data-scr],[data-sort],[data-view],[data-act],[data-open],[data-preset],[data-pick],[data-pbudget],[data-preset-ticket],[data-cond],[data-learn],[data-unlearn],[data-cbudget],[data-setplays],[data-switch],[data-blend],[data-rectab],[data-recplayed],[data-themeset]');
   if (!t) return;
   const act = t.dataset.act;
   if (act === 'use-link') {
@@ -2502,7 +2498,6 @@ document.addEventListener('click', (e) => {
     const [name, v] = t.dataset.setplays.split('|'); const books = LS.get(TRACKS_KEY, {}); books[name] = { ...(books[name] || { cards: {} }), plays: v }; LS.set(TRACKS_KEY, books);
     if (S.key) rescoreAll(); render(); return;
   }
-  if (t.dataset.tonight !== undefined) { S.st.tonight = +t.dataset.tonight; saveState(); rescoreAll(); render(); return; }
   if (t.dataset.rectab) { S.prefs.recTab = t.dataset.rectab; LS.set(PREF_KEY, S.prefs); render(); return; }
   if (t.dataset.recplayed !== undefined) { S.prefs.recPlayed = t.dataset.recplayed === '1'; LS.set(PREF_KEY, S.prefs); render(); return; }
   if (act === 'hexp') { S.prefs.expand = S.prefs.expand === true ? false : true; S.hOpen = {}; LS.set(PREF_KEY, S.prefs); render(); return; }
