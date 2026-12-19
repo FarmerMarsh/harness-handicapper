@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=55';
+import { parseProgram, fmtTime } from './parse.js?v=56';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V,
-} from './engine.js?v=55';
-import { learnAll, learnedMult } from './learn.js?v=55';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=55';
+} from './engine.js?v=56';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=56';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=56';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -153,10 +153,7 @@ function weightsBadge() {
   return weightsBadgeUser() + learnBadge();
 }
 function learnBadge() {
-  const L = S.learned;
-  if (!L || !L.n) return '';
-  const on = L.ok && S.prefs.learnUse !== false;
-  return ` <a class="pill ${on ? 'value' : ''}" href="#/settings" title="${on ? 'Weights adjusted from your results' : 'Learning — not applied yet'}">${on ? `Learned from ${L.n} races` : `Learning: ${L.n} races`}</a>`;
+  return '';   // v56: cross-card learning no longer changes the weights, so there's nothing to badge
 }
 function weightsBadgeUser() {
   const pk = presetName();
@@ -235,7 +232,7 @@ function normalTops() {
   const raw = JSON.parse(S.base), v = {};
   for (const r of raw.races) {
     if (!r.horses.length) continue;
-    scoreRace(r, { ...scoreOpts(r), mult: learnedFor(r).mult, sim: false });   // track normal + learning, without your sliders
+    scoreRace(r, { ...scoreOpts(r), mult: cardAdjFor(r) || {}, sim: false });   // track normal + tonight's in-card adjustment, without your sliders
     v[r.number] = r.ranked.length ? r.ranked[0].pgm : null;
   }
   S._nt = { k: ck, v };
@@ -245,7 +242,7 @@ function diffText() {
   if (!S.card) return '';
   const nt = normalTops(), races = S.card.races.filter((r) => r.ranked && r.ranked.length);
   const d = races.filter((r) => nt[r.number] != null && nt[r.number] !== r.ranked[0].pgm);
-  return d.length ? `Your weights change the top pick in <b>${d.length}</b> of ${races.length} races vs the track normal${S.learned && S.learned.ok && S.prefs.learnUse !== false ? ' + learning' : ''} (R${d.map((r) => r.number).join(', R')}).` : `Your weights pick the same winners as the track normal in all ${races.length} races.`;
+  return d.length ? `Your weights change the top pick in <b>${d.length}</b> of ${races.length} races vs the track normal${S.cardAdj && S.cardAdj.mult ? " + tonight's adjustment" : ''} (R${d.map((r) => r.number).join(', R')}).` : `Your weights pick the same winners as the track normal in all ${races.length} races.`;
 }
 function syncTune() {
   for (const f of FACTORS) { const i = $('#m-' + f.key), o = $('#mo-' + f.key), x = S.mult[f.key] ?? 1; if (i) i.value = x; if (o) { o.textContent = multText(x); o.className = x > 1 ? 'up' : x < 1 ? 'down' : ''; } }
@@ -363,6 +360,7 @@ function rescoreAll() {
   S.year = new Date(S.today).getUTCFullYear();
   S.driverTable = cardDriverTable(S.card);
   S.book = bookFor(S.card.track);
+  updateCardAdj();
   for (const r of S.card.races) scoreOne(r);
   if (!S._noted || S._noted !== S.key) {
     S._noted = S.key; const had = S.book && S.book.size != null; noteTrack(S.card); S.book = bookFor(S.card.track);
@@ -407,16 +405,42 @@ function autoLearn(track) {
 }
 function effMult() { return S.mult; }
 // what learning adds for this race (all tracks × size × track × gait), plus tonight's lean if you applied one
+// v56 (Marshall, Dec 19): learning across cards is report-only now — the default weights stay fixed from card to
+// card and only change when we re-set them from a results review. Within a card, see cardAdjFor() below.
 function learnedFor(r) {
-  const L = S.learned;
-  if (!L || !L.ok || !L.model || L.v !== BASE_V || S.prefs.learnUse === false || !S.card) return { mult: {}, temp: 1 };
-  const size = r.track_size ?? (S.book && S.book.size);
-  return { mult: learnedMult(L.model, { size, track: S.card.track, gait: r.gait }), temp: L.model.temp || 1 };
+  return { mult: {}, temp: 1 };
+}
+// v56 (Marshall, Dec 19): in-card adjustment — fitted from THIS card's graded races only (fitCardAdjust in
+// learn.js), applied only to this card's races that don't have a result yet. Each card is independent; a new card
+// starts on plain defaults until CARD_MIN of its own races are graded.
+function cardGradedRows() {
+  const rows = [];
+  for (const [rn, fin] of Object.entries(S.st.results || {})) {
+    const snap = S.st.snaps && S.st.snaps[rn], w = (fin || [])[0];
+    if (!snap || !snap.feat || !w || !snap.feat.some(([p]) => p === w)) continue;
+    rows.push({ race: +rn, feat: snap.feat, win: w, size: (snap.meta || {}).size ?? null });
+  }
+  return rows;
+}
+function updateCardAdj() {
+  if (!S.key) { S.cardAdj = null; return; }
+  const rows = cardGradedRows();
+  const ck = `${S.key}|${rows.map((r) => `${r.race}:${r.win}`).join(',')}|${JSON.stringify(S.mult)}`;
+  if (S._cak === ck) return;
+  S._cak = ck;
+  S.cardAdj = rows.length >= CARD_MIN ? fitCardAdjust(rows, S.mult) : { n: rows.length, g: null, mult: null };
+}
+const hasResult = (n) => (S.st.results[n] || []).some(Boolean);
+function cardAdjFor(r) {
+  const A = S.cardAdj;
+  return A && A.mult && !hasResult(r.number) ? A.mult : null;
 }
 const PACE_UP_K = ['early', 'pace'], PACE_DN_K = ['close', 'late'];
-function scoreOpts(r) {
+function scoreOpts(r, { adj = true } = {}) {
   const l = learnedFor(r), m = { ...S.mult };
   for (const [k, v] of Object.entries(l.mult)) m[k] = (m[k] ?? 1) * v;
+  const ca = adj ? cardAdjFor(r) : null;
+  if (ca) for (const [k, v] of Object.entries(ca)) m[k] = (m[k] ?? 1) * v;
   const lean = S.st.tonight || 0;
   if (lean) { const f = 1.4 ** lean; for (const k of PACE_UP_K) m[k] = (m[k] ?? 1) * f; for (const k of PACE_DN_K) m[k] = (m[k] ?? 1) / f; }
   return { today: S.today, year: S.year, mult: m, driverTable: S.driverTable, scratched: S.st.scratches[r.number] || [], cond: S.st.cond || 'fast',
@@ -449,10 +473,15 @@ function learnRows() {
   }
   return rows;
 }
+// v56: after a result goes in, re-fit this card's in-card adjustment and rescore its remaining races
+function scheduleCardRescore() {
+  clearTimeout(S._crt);
+  S._crt = setTimeout(() => { if (S.key) { rescoreAll(); render(); } }, 400);
+}
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=55', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=56', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -518,8 +547,7 @@ function learningHtml() {
   let body = `<p class="note" id="learnStatus">${learnStatusText()}</p>`;
   if (L && L.n) {
     const cv = L.cv || {};
-    const stat = !L.ok ? (cv.n ? '<b>Holding</b> — on races it hadn\'t seen, the learned weights didn\'t beat normal yet, so normal weights stay in use.' : 'Needs results from at least 3 programs before it can test itself.')
-      : on ? '<b class="gv">In use</b> — every race is scored with what your results have taught it.' : 'Learned but switched off.';
+    const stat = '<b>Report only</b> — your default weights stay fixed from card to card. This shows what the results would suggest, for the next weights review. (Within a card, the picks still adjust slightly once 3+ of its races are graded.)';
     body += `<p>${stat}</p>`;
     if (cv.n) {
       body += `<p class="note">Tested on races it hadn't seen (whole programs held out): learned weights picked <b>${cv.hitsL}</b> winners of ${cv.n}, normal weights <b>${cv.hitsN}</b>. Rating of the real finishers: ${cv.llL >= cv.llN ? '<span class="gv">better</span>' : '<span class="bv">worse</span>'} (${((cv.llL - cv.llN) / cv.n).toFixed(3)} per race).</p>`;
@@ -537,11 +565,10 @@ function learningHtml() {
     }
   }
   body += `<div class="row" style="margin-top:8px">
-    <label class="row note"><input type="checkbox" data-act="learn-use" ${on ? 'checked' : ''}> Use learned weights</label>
     <label class="row note"><input type="checkbox" data-act="learn-freeze" ${S.prefs.learnFreeze ? 'checked' : ''}> Freeze (stop updating)</label>
     <button class="btn small" data-act="learn-now">Re-learn now</button></div>`;
   return `<div class="panel learnp"><h3>Learning from your results</h3>
-    <p class="note">Every result you enter is kept with what the model knew before the race, and shared into a pool every device/browser using the site adds to and learns from — the more results everyone enters, the better the model gets for everyone. It learns in layers — all tracks → track size → each track → trotters / pacers — each starting from the one above and pulled back toward it, so a handful of races barely moves anything and hundreds can move a lot. It also checks whether a horse we call 20% really wins about 20%. Learned weights sit on top of the track normal; your own sliders sit on top of that.</p>
+    <p class="note">Every result you enter is kept with what the model knew before the race, and shared into a pool every device/browser using the site adds to and learns from — the more results everyone enters, the better the model gets for everyone. It learns in layers — all tracks → track size → each track → trotters / pacers — and checks whether a horse we call 20% really wins about 20%. Since v56 this is a report for reviewing the defaults, not applied to the picks.</p>
     ${body}</div>`;
 }
 
@@ -566,7 +593,21 @@ function tonightInfo() {
   else if (close / n >= 0.7 && close - early >= 2) { lean = n >= 5 ? -1 : -0.5; why = 'Closers are getting there'; }
   return { n, early, close, inside, posts, lean, why };
 }
+// v56: what the in-card adjustment is doing on this card, and which remaining races it changed (marked ⟳)
+function cardAdjHtml() {
+  const A = S.cardAdj;
+  if (!A || !S.card || !A.n) return '';
+  if (!A.mult) return `<div class="tonight adj"><b>In-card adjustment:</b> <span class="note">starts once ${CARD_MIN} races on this card are graded (${A.n} so far) — plain default weights until then.</span></div>`;
+  const pc = (v) => Math.round(Math.abs(v - 1) * 100);
+  const moved = Object.entries(A.g).filter(([, v]) => Math.abs(Math.log(v)) >= 0.02).sort((a, b) => Math.abs(Math.log(b[1])) - Math.abs(Math.log(a[1])))
+    .map(([k, v]) => (k === 'pace' ? (v > 1 ? `Early speed +${pc(v)}%` : `Closers +${pc(1 / v)}%`) : `${CARD_GROUP_LABEL[k]} ${v > 1 ? '+' : '−'}${pc(v)}%`));
+  const ch = S.card.races.filter((r) => r.adj && r.adj.changed).map((r) => `<a href="#/race/${r.number}">R${r.number}</a>`);
+  return `<div class="tonight adj on"><b>In-card adjustment</b> <span class="note">(from ${A.n} graded races on this card, only for races not run yet):</span> ${moved.length ? esc(moved.join(' · ')) : 'nothing meaningful yet'}. <span class="note">${ch.length ? `Changed the picks in ${ch.join(', ')} — marked ⟳.` : "Hasn't changed any remaining picks."}</span></div>`;
+}
 function tonightHtml() {
+  return cardAdjHtml() + tonightLeanHtml();
+}
+function tonightLeanHtml() {
   const t = tonightInfo();
   if (!t || t.n < 3) return '';
   const cur = S.st.tonight || 0;
@@ -836,7 +877,20 @@ function miniBarSync() {
     bar.classList.add('show');
   } else bar.classList.remove('show');
 }
-function scoreOne(r) { scoreRace(r, scoreOpts(r)); }
+function scoreOne(r) {
+  // v56: when the in-card adjustment applies, score once on plain defaults first so the page can mark races
+  // whose picks it changed
+  r.adj = null;
+  if (cardAdjFor(r)) {
+    scoreRace(r, { ...scoreOpts(r, { adj: false }), sim: false });
+    const before = r.ranked.slice(0, 3).map((h) => h.pgm);
+    scoreRace(r, scoreOpts(r));
+    const after = r.ranked.slice(0, 3).map((h) => h.pgm);
+    r.adj = { n: S.cardAdj.n, before, after, top: before[0] !== after[0], changed: before.join() !== after.join() };
+    return;
+  }
+  scoreRace(r, scoreOpts(r));
+}
 // every driver on tonight's card with his printed stats — for late driver changes
 function cardDrivers() {
   if (S._drvKey === S.key && S._drv) return S._drv;
@@ -1069,7 +1123,7 @@ function renderCard() {
           <div class="rc-meta">${r.post_time ? `<b>${esc(r.post_time)}</b> · ` : ''}${esc(tc(r.gait))} · ${money(r.purse)}<br>${rk.length} starters</div>
           <div class="rc-conf"><span class="stars">${stars(r.confidence)}</span> <b>${r.confidence}/5</b><br><span class="stars u">${stars(r.undercard)}</span> <span class="muted">undercard</span></div>
         </div>
-        <div class="rc-pick"><b>#${rk[0].pgm} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${Math.round(rk[0].win_prob * 100)}%</span></div>
+        <div class="rc-pick"><b>#${rk[0].pgm} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${Math.round(rk[0].win_prob * 100)}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${r.adj.before[0]} on top` : `Defaults had #${r.adj.before.join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
         <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${h.pgm} ${esc(tc(h.name))}`).join(', ')}</div>
         <div class="rc-plays">${racePlaysHtml(r)}</div>
       </a>`;
@@ -1295,12 +1349,18 @@ function sortedHorses(r) {
   return [...out, ...r.horses.filter((h) => scr.has(h.pgm)).sort((a, b) => a.pgm - b.pgm)];
 }
 
+function adjNoteHtml(r) {
+  const a = r.adj;
+  if (!a || !a.changed) return '';
+  const what = a.top ? `top pick was #${a.before[0]}, now #${a.after[0]}` : `top 3 was #${a.before.join('-#')}, now #${a.after.join('-#')}`;
+  return `<div class="adjnote">⟳ Adjusted tonight — ${what} (from ${a.n} graded races on this card)</div>`;
+}
 function bannerHtml(r) {
   return `<div class="banner">
     <div class="num"><small>RACE</small><span>${r.number}</span></div>
     <div class="info"><div class="title">${esc(tc(r.gait))} · ${esc(tc(r.distance || '1 Mile'))} · ${money(r.purse)}</div>
       <div class="meta">${[r.post_time ? `Post ${esc(r.post_time)}` : '', r.cr != null ? `Class rating ${r.cr}` : '', `${r.ranked.length} starters`].filter(Boolean).join(' · ')}</div>
-      <div class="cond">${esc(r.conditions)}</div>${r.prog_notes && r.prog_notes.length ? `<div class="cond progn"><b>Program:</b> ${esc(r.prog_notes.join(' · '))}</div>` : ''}</div>
+      ${adjNoteHtml(r)}<div class="cond">${esc(r.conditions)}</div>${r.prog_notes && r.prog_notes.length ? `<div class="cond progn"><b>Program:</b> ${esc(r.prog_notes.join(' · '))}</div>` : ''}</div>
     <div class="conf"><div><span class="lbl">WINNER</span></div><div><span class="stars">${stars(r.confidence)}</span><b>${r.confidence}/5</b></div>
       <div><span class="lbl">UNDERCARD 2ND–5TH</span></div><div><span class="stars u">${stars(r.undercard)}</span><b>${r.undercard}/5</b></div></div>
   </div>`;
@@ -2062,7 +2122,7 @@ function methodHtml() {
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
   <p><b>Added points</b>: lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
-  <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> (v47) are a straight two-state call. <b>KEY</b>: the top horse is 33.5%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 33.5%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 6.5% / 8% / 10% / 12.5% for 2–5 stars; trifecta 4% / 5% / 6.5% / 8.5%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
+  <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> (v47) are a straight two-state call. <b>KEY</b>: the top horse is 45%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 45%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 12.5% / 16.5% / 21% / 27% for 2–5 stars; trifecta 7% / 9.5% / 11.5% / 15%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
   <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (ML 5-1, our line 10-1).</p>
   <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b> (v47): one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
@@ -2583,7 +2643,7 @@ document.addEventListener('change', async (e) => {
     arr[+t.dataset.pos] = t.value ? +t.value : null;
     S.st.results[n] = arr;
     if (arr.some(Boolean)) { S.st.snaps[n] = snapshot(raceOf(n)); syncGradedRace(n); } else delete S.st.snaps[n];
-    saveState(); render(); scheduleLearning();
+    saveState(); render(); scheduleLearning(); scheduleCardRescore();
   }
   if (t.dataset.played) {
     const n = +t.dataset.n; S.st.played = S.st.played || {}; const p = S.st.played[n] = S.st.played[n] || {};

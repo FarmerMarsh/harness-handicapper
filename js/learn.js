@@ -7,7 +7,7 @@
 // out our lines are (temperature) so a horse we call 20% wins about 20% of the time.
 // Every fit is checked on races it didn't see (5 groups of cards); if it doesn't beat normal weights
 // there, normal weights stay in use.
-import { DEFAULT_WEIGHTS, BASE_SUM, TEMP, FACTORS, upgradeBase } from './engine.js?v=55';
+import { DEFAULT_WEIGHTS, BASE_SUM, TEMP, FACTORS, upgradeBase, linearScore } from './engine.js?v=56';
 
 const WKEYS = Object.keys(DEFAULT_WEIGHTS);
 export const LEARN_KEYS = FACTORS.map((f) => f.key).filter((k) => k !== 'offtrack');
@@ -203,4 +203,65 @@ export function learnedMult(model, { size, track, gait }) {
   apply(model.S[size]); apply(model.T[track]); apply(model.A[gait === 'TROT' ? 'TROT' : 'PACE']);
   for (const k of Object.keys(out)) out[k] = Math.min(HI, Math.max(LO, out[k]));   // all layers together stay within ¼×–4×
   return out;
+}
+
+// ---------------- v56: in-card adjustment (Marshall, Dec 19) ----------------
+// The default weights stay fixed across cards. Within ONE card, once CARD_MIN races have official results, fit a
+// slight tilt on the six slider groups from that card's graded races only, and use it for the card's remaining
+// races. Each card is independent — a newly loaded card starts on the plain defaults until its own races are graded.
+// Backtest on 62 cards (fit on a card's earlier races, predict its later ones, 375 races): 137 winners vs 133
+// for defaults alone, better log-loss, top pick changed in ~5% of races. Settings chosen there: CARD_MIN 3,
+// CARD_LAM 2 (pull toward no change), each group capped at ±25%.
+export const CARD_GROUPS = {
+  speed: ['speed', 'trend', 'sizefit'],
+  form: ['form', 'beaten', 'year', 'fresh'],
+  class: ['class', 'odds'],
+  conn: ['driver', 'trainer', 'hot', 'conn', 'driver_change'],
+  post: ['post', 'tough_trip'],
+  pace: null,   // tilt: early + pace bonus × f, close + late ÷ f
+};
+export const CARD_GROUP_LABEL = { speed: 'Speed', form: 'Form', class: 'Class', conn: 'Driver / trainer', post: 'Post & trip', pace: 'Early speed vs closers' };
+export const CARD_MIN = 3, CARD_LAM = 2, CARD_CAP = Math.log(1.25);
+const CG = Object.keys(CARD_GROUPS);
+// group multipliers → per-factor multipliers (what scoreRace / linearScore take)
+export function cardGroupMult(g) {
+  const out = {};
+  const mul = (k, v) => { out[k] = (out[k] ?? 1) * v; };
+  for (const [id, keys] of Object.entries(CARD_GROUPS)) {
+    const v = g[id] ?? 1;
+    if (v === 1) continue;
+    if (keys) for (const k of keys) mul(k, v);
+    else { mul('early', v); mul('pace', v); mul('close', 1 / v); mul('late', 1 / v); }
+  }
+  return out;
+}
+// rows: this card's graded races [{ feat, win, size }]; base: the multipliers already in use (your sliders)
+export function fitCardAdjust(rows, base = {}, temp = TEMP) {
+  rows = rows.filter((r) => r.feat && r.feat.length >= 2 && r.feat.some(([p]) => p === r.win));
+  if (rows.length < CARD_MIN) return null;
+  const obj = (lg) => {
+    const g = Object.fromEntries(CG.map((k, i) => [k, Math.exp(lg[i])]));
+    const gm = cardGroupMult(g), m = { ...base };
+    for (const [k, v] of Object.entries(gm)) m[k] = (m[k] ?? 1) * v;
+    let ll = 0;
+    for (const r of rows) {
+      const sc = r.feat.map(([p, f]) => [p, linearScore(f, m, r.size) / temp]);
+      const mx = Math.max(...sc.map((x) => x[1]));
+      const lse = mx + Math.log(sc.reduce((a, x) => a + Math.exp(x[1] - mx), 0));
+      ll += sc.find((x) => x[0] === r.win)[1] - lse;
+    }
+    return ll - CARD_LAM * lg.reduce((a, x) => a + x * x, 0);
+  };
+  // projected gradient ascent with backtracking — 6 parameters, a handful of races: fast and stable
+  let lg = new Array(CG.length).fill(0), f0 = obj(lg), step = 0.2;
+  const clip = (x) => Math.max(-CARD_CAP, Math.min(CARD_CAP, x));
+  for (let it = 0; it < 60 && step > 1e-4; it++) {
+    const h = 1e-4, grad = lg.map((_, i) => { const a = [...lg]; a[i] += h; const b = [...lg]; b[i] -= h; return (obj(a) - obj(b)) / (2 * h); });
+    const gn = Math.hypot(...grad);
+    if (gn < 1e-6) break;
+    const cand = lg.map((x, i) => clip(x + (step * grad[i]) / gn)), f1 = obj(cand);
+    if (f1 > f0 + 1e-9) { lg = cand; f0 = f1; step *= 1.3; } else step *= 0.5;
+  }
+  const g = Object.fromEntries(CG.map((k, i) => [k, +Math.exp(lg[i]).toFixed(3)]));
+  return { n: rows.length, g, mult: cardGroupMult(g) };
 }

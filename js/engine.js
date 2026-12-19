@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=55';
+import { fmtTime } from './parse.js?v=56';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -698,14 +698,16 @@ export const KEY_AT = 0.30;
 // confidence cutoff stay on KEY_AT (30%). A trifecta/exacta only gets keyed when the top horse clears
 // KEY_AT_EXOTIC (33.5%) on his own; short of that, box the top 2 (exacta) / top 3 (trifecta) by rank —
 // no more CLUSTER detection, this replaces it with Marshall's simpler two-state system.
-export const KEY_AT_EXOTIC = 0.335;
+// v56 (Marshall, Dec 19): 33.5% → 45%. On the recalibrated (honest) line, keying at 33.5–40% hit the trifecta
+// 2.9% vs 11.7% for boxing the top 3; at 45%+ the 4-combo key beats the 6-combo box per dollar (14.2% vs 16.0%).
+export const KEY_AT_EXOTIC = 0.45;
 const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob > KEY_AT;
 const keyWinnerExotic = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >= KEY_AT_EXOTIC;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
-// v55: re-cut to fifths on 481 graded races with the recalibrated line + place discounts (old cuts would have put
-// ~90% of tickets at 5★). Checked against results: 5★ trifectas hit 17.3% (model 16.4%), 5★ exactas 29.2% (30.0%).
-const EX_CUTS = [0.127, 0.169, 0.204, 0.256], TRI_CUTS = [0.067, 0.085, 0.105, 0.131];
+// v55/v56: re-cut to fifths on 481 graded races with the recalibrated line + place discounts + the 45% exotic key
+// bar. Checked against results: 5★ trifectas hit 23.7% (model 19.0%), 5★ exactas 34.7% (32.6%).
+const EX_CUTS = [0.126, 0.166, 0.212, 0.269], TRI_CUTS = [0.069, 0.093, 0.116, 0.15];
 // Exact combo hit probability for ANY trifecta leg construction (key/cluster/overlay alike),
 // reusing the same validated Plackett-Luce simulation every other trifecta number already comes from
 // (race.sim.tri — exact 1-2-3 finish orders over 40,000 draws) rather than approximating a new one.
@@ -765,12 +767,12 @@ function trifectaCall(race) {
     // (since v47) looked up the wrong cells and left every keyed trifecta at ~0% / 1★.
     const hit = triLegsHit(race, [[0], [1, 2], [1, 2, 3]]);
     return { type: 'KEY', text: `#${pg(0)} key / ${second.map((x) => '#' + x).join(',')} for 2nd / add #${pg(3)} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
-      strength: `Winner ${pc(0)}% to win (33.5%+) — key him, #${pg(1)}/#${pg(2)} for 2nd, #${pg(1)}/#${pg(2)}/#${pg(3)} for 3rd.` };
+      strength: `Winner ${pc(0)}% to win (${Math.round(KEY_AT_EXOTIC * 100)}%+) — key him, #${pg(1)}/#${pg(2)} for 2nd, #${pg(1)}/#${pg(2)}/#${pg(3)} for 3rd.` };
   }
   const top = [pg(0), pg(1), pg(2)];
   const legs = [top, top, top];
   return { type: 'BOX', text: top.map((x) => '#' + x).join('-') + ' box', legs, combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-    strength: `No standout at 33.5%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.join('-#')}.` };
+    strength: `No standout at ${Math.round(KEY_AT_EXOTIC * 100)}%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.join('-#')}.` };
 }
 
 function exactaCall(race) {
