@@ -1,0 +1,105 @@
+// v60 (Marshall, Dec 19): read an OffTrackBetting.com results page (select all → copy → paste) — finish order plus
+// every payout — and work out what our tickets would have returned. Payouts are quoted per base ($2 win, $2 exacta,
+// $1 superfecta …); a ticket bought at a different base returns the payout × (our base / quoted base).
+
+const money = (s) => (s == null || s === '' ? null : +String(s).replace(/[$,\s]/g, '') || null);
+
+// exotic name → key we use everywhere ('exacta', 'trifecta', 'superfecta', 'dd', 'pick3', …)
+export function betKey(name) {
+  const t = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (t.includes('superfecta')) return 'superfecta';
+  if (t.includes('trifecta')) return 'trifecta';
+  if (t.includes('exacta')) return 'exacta';
+  if (t.includes('quinella')) return 'quinella';
+  if (t.endsWith('double') || t === 'dd') return 'dd';   // daily / early / late double
+  if (t.includes('high5') || t.includes('pentafecta')) return 'high5';
+  const m = t.match(/pick(\d)/);
+  return m ? `pick${m[1]}` : t;
+}
+// "4-6-2" → [[4],[6],[2]] · "5/1,8/4/5" → [[5],[1,8],[4],[5]] (a dead heat lists both horses in that leg)
+export function comboLegs(combo) {
+  const s = String(combo || '').trim();
+  const parts = s.includes('/') ? s.split('/') : s.split('-');
+  return parts.map((p) => p.split(',').map((x) => parseInt(x, 10)).filter(Number.isFinite)).filter((l) => l.length);
+}
+
+// Returns { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…] } },
+// or null when the text doesn't look like an OTB results page.
+export function parseOtb(text) {
+  const clean = String(text || '').replace(/\r/g, '');
+  if (!/Bet Type/i.test(clean) || !/\bRace\s+\d{1,2}\s*\n/i.test(clean)) return null;
+  const marks = [...clean.matchAll(/(?:^|\n)\s*Race\s+(\d{1,2})\s*\n/gi)];
+  const out = {};
+  for (let i = 0; i < marks.length; i++) {
+    const n = +marks[i][1];
+    const block = clean.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : clean.length);
+    const lines = block.split('\n');
+    const fin = [], wps = [], ex = [];
+    let scr = [];
+    let inPay = false;
+    for (let j = 0; j < lines.length; j++) {
+      const raw = lines[j], t = raw.trim();
+      if (!t) continue;
+      if (/^Bet Type\b/i.test(t)) { inPay = true; continue; }
+      if (/^Scratches?\s*:/i.test(t)) { scr = t.replace(/^Scratches?\s*:\s*/i, '').split(/\s*,\s*/).filter(Boolean); continue; }
+      if (/^(Also Ran|Watch|Conditions)\b/i.test(t)) { if (/^Also Ran/i.test(t)) inPay = false; continue; }
+      if (inPay) {
+        // "$2  Exacta\t4-6\t$39.70" — also tolerate runs of spaces instead of tabs
+        const cells = raw.split(/\t+|\s{2,}/).map((x) => x.trim()).filter(Boolean);
+        const m = cells.length >= 3 ? cells[0].match(/^\$(\d+(?:\.\d+)?)$/) : null;
+        if (m && cells.length >= 4) {
+          const pay = money(cells[cells.length - 1]);
+          if (pay) ex.push({ key: betKey(cells[1]), name: cells[1], base: +m[1], combo: cells[2], legs: comboLegs(cells[2]), pay });
+          continue;
+        }
+        const m2 = t.match(/^\$(\d+(?:\.\d+)?)\s+(.+?)\s+([\d,\/-]+)\s+\$([\d,]+\.\d{2})$/);
+        if (m2) { ex.push({ key: betKey(m2[2]), name: m2[2], base: +m2[1], combo: m2[3], legs: comboLegs(m2[3]), pay: money(m2[4]) }); continue; }
+        continue;
+      }
+      // finishers: a program number on its own line, then "Name\tDriver\t$win\t$place\t$show"
+      if (/^\d{1,2}$/.test(t) && fin.length < 5) {
+        const next = (lines[j + 1] || '');
+        const cells = next.split('\t').map((x) => x.trim());
+        if (cells.filter(Boolean).length >= 1 && /[A-Za-z]/.test(next)) {
+          const pgm = +t, $ = cells.slice(-3).map(money);
+          fin.push(pgm); wps.push([pgm, ...(cells.length >= 5 ? $ : [null, null, null])]);
+          j++;
+          continue;
+        }
+      }
+      // same row on one line: "4  Meetmeatthebar  Daniel Dube  $8.12 $4.34 $3.72"
+      const one = raw.match(/^\s*(\d{1,2})\t+([^\t]*[A-Za-z][^\t]*)\t(.*)$/);
+      if (one && fin.length < 5) {
+        const $ = one[3].split('\t').map((x) => x.trim()).slice(-3).map(money);
+        fin.push(+one[1]); wps.push([+one[1], ...$]);
+      }
+    }
+    if (fin.length >= 2) out[n] = { fin, wps, ex, scr };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// Does a ticket (legs = [[pgm…] per position or per race leg]) cover a winning combination? Any horse of a dead-heat
+// leg counts.
+export function legsCover(legs, winLegs) {
+  if (!legs || !winLegs || legs.length !== winLegs.length) return false;
+  if (winLegs.every((w) => w.length === 1)) {
+    const seq = winLegs.map((w) => w[0]);
+    if (new Set(seq).size === seq.length) return legs.every((l, i) => l.includes(seq[i]));   // same-race order: distinct horses
+  }
+  return legs.every((l, i) => winLegs[i].some((w) => l.includes(w)));
+}
+
+// What a ticket returned: payout × (our base / quoted base), summed over every listed payout it covers (dead heats
+// can list two). key = 'exacta' | 'trifecta' | 'superfecta' | 'dd' | 'pick3' …; null when no payout of that kind was listed.
+export function ticketReturn(rows, key, legs, base) {
+  const list = (rows || []).filter((r) => r.key === key);
+  if (!list.length || !legs || !(base > 0)) return null;
+  return list.reduce((a, r) => a + (legsCover(legs, r.legs) ? (r.pay * base) / r.base : 0), 0);
+}
+// $2 win price for one horse (null if he didn't win or no price was listed)
+export function winPrice(race, pgm) {
+  if (!race || !race.fin || race.fin[0] !== pgm) return null;
+  const row = (race.wps || []).find((x) => x[0] === pgm);
+  return row && row[1] != null ? row[1] : null;
+}

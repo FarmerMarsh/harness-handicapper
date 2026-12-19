@@ -1,13 +1,14 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=59';
+import { parseProgram, fmtTime } from './parse.js?v=60';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=59';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=59';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=59';
+} from './engine.js?v=60';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=60';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=60';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=60';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -446,7 +447,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=59', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=60', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -976,7 +977,7 @@ function oldPlayHit(kindName, play, top, fin) {
   if (t === 'KEY') return fin[0] === top[0] && sub(fin.slice(1, 4), top.slice(1, 5));
   return sub(fin.slice(0, 4), top.slice(0, 4));
 }
-function gradeRace(snap, fin, played = null) {
+function gradeRace(snap, fin, played = null, pay = null) {
   const o = snap.order;
   const row = { conf: snap.conf, under: snap.under, win: fin[0] === o[0], itm: fin.slice(0, 3).includes(o[0]) };
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
@@ -996,13 +997,28 @@ function gradeRace(snap, fin, played = null) {
   row.top = snap.top || null;
   row.cal = (snap.wp || []).map(([pg, pr]) => [pr, pg === fin[0]]);
   row.gv = (snap.vdet || []).filter((d) => d[1] === 'good').map((d) => { const [a, b] = String(d[4] || '').split(/[/-]/).map(Number); return { ml: b ? a / b : null, w: d[0] === fin[0], itm: fin.slice(0, 3).includes(d[0]) }; });
+  // v60: what the bets returned, when the race's payouts were imported (OTB paste). Returns are per our own
+  // base; a win bet is $2. Null = payouts not known for that bet.
+  if (pay && pay.fin) {
+    row.paid = true;
+    const wp = winPrice(pay, o[0]);
+    row.win_ret = fin[0] === o[0] ? wp : 0;
+    for (const k of ['exacta', 'trifecta', 'superfecta']) {
+      const pl = snap.plays[k];
+      if (row[k] == null) { row[k + '_ret'] = null; continue; }
+      const base = pl.combos ? pl.cost / pl.combos : null;
+      row[k + '_ret'] = row[k] ? ticketReturn(pay.ex, k, pl.legs, base) : 0;
+    }
+    row.good_ret = v.good.reduce((a, p) => a + (p === fin[0] ? (winPrice(pay, p) || 0) : 0), 0);
+    row.good_cost = v.good.length * 2;
+  }
   return row;
 }
 function gradedRows(st) {
   const rows = [];
   for (const [rn, fin] of Object.entries(st.results || {})) {
     const f = (fin || []).filter((x) => x);
-    if (f.length >= 1 && st.snaps && st.snaps[rn]) rows.push({ race: +rn, ...gradeRace(st.snaps[rn], f, (st.played || {})[rn]) });
+    if (f.length >= 1 && st.snaps && st.snaps[rn]) rows.push({ race: +rn, ...gradeRace(st.snaps[rn], f, (st.played || {})[rn], (st.payouts || {})[rn]) });
   }
   return rows.sort((a, b) => a.race - b.race);
 }
@@ -1690,7 +1706,22 @@ function resultStripHtml(r) {
     const mark = (v) => (v == null ? '<span class="faint">no play</span>' : v ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
     ours = `<div class="rs-ours">Our pick #${pick}: ${at === 0 ? '<span class="ok">won</span>' : at > 0 ? `finished ${ORD[at]}` : 'out of the top ' + fin.length} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)}${g.superfecta != null ? ` · Superfecta ${mark(g.superfecta)}` : ''}</div>`;
   }
-  return `<div class="resultstrip"><span class="rs-lbl">RESULT</span><div class="rs-order">${fin.map((p, i) => `<span class="rs-f">${ORD[i]} ${nm(p)}</span>`).join('')}</div>${ours}</div>`;
+  const pay = (S.st.payouts || {})[r.number];
+  let pays = '';
+  if (pay) {
+    const w = (pay.wps || [])[0];
+    const lbl = { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta', dd: 'Double' };
+    const parts = [w && w[1] != null ? `$2 win #${w[0]} <b>${dollars(w[1])}</b>` : '', ...(pay.ex || []).filter((e) => lbl[e.key] || /^pick/.test(e.key)).map((e) => `$${e.base} ${esc(lbl[e.key] || e.name)} ${esc(e.combo)} <b>${dollars(e.pay)}</b>`)].filter(Boolean);
+    let back = '';
+    if (snap) {
+      const g = gradeRace(snap, fin, null, pay);
+      const bets = [['Top pick $2 win', 2, g.win_ret], ...['exacta', 'trifecta', 'superfecta'].filter((k) => g[k] != null).map((k) => [lbl[k], g[k + '_cost'], g[k + '_ret']])];
+      const staked = bets.reduce((a, b) => a + b[1], 0), ret = bets.reduce((a, b) => a + (b[2] || 0), 0);
+      back = `<div class="rs-back">Our suggested bets: ${dollars(staked)} in, <b class="${ret >= staked ? 'ok' : 'no'}">${dollars(ret)} back</b>${bets.filter((b) => b[2]).map((b) => ` · ${esc(b[0])} paid ${dollars(b[2])}`).join('')}</div>`;
+    }
+    pays = `<div class="rs-pay">${parts.join(' · ')}</div>${back}`;
+  }
+  return `<div class="resultstrip"><span class="rs-lbl">RESULT</span><div class="rs-order">${fin.map((p, i) => `<span class="rs-f">${ORD[i]} ${nm(p)}</span>`).join('')}</div>${ours}${pays}</div>`;
 }
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
@@ -1874,7 +1905,7 @@ function renderResults() {
   ${quickResultsGrid()}
   <div class="panel" style="margin-top:12px"><h3>Paste results</h3>
     <textarea id="pasteBox" placeholder="Paste anything with the results, e.g. the results page text — or type one race per line like:&#10;1: 3-8-7-2&#10;2: 4-3-5-1">${esc(p ? p.text : '')}</textarea>
-    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="parse-results">Read results</button><span class="note">Picks up "order of finish", finish lines or horse names in finishing order.</span></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="parse-results">Read results</button><span class="note">Picks up "order of finish", finish lines or horse names in finishing order. <b>OffTrackBetting.com results page:</b> open it, press Ctrl+A then Ctrl+C (⌘A / ⌘C on a Mac), paste here — the payouts come in too, so the Record can show what our bets returned.</span></div>
   </div>
   ${p ? `<div class="panel" style="margin-top:12px"><h3>Check before applying</h3>
     ${Object.keys(p.found).length ? `<table class="rec"><thead><tr><th>Use</th><th>Race</th><th>Order found</th><th>Read from</th><th>Already entered</th></tr></thead><tbody>
@@ -1926,13 +1957,19 @@ function summarize(rows, onlyPlayed = false) {
     const g = rows.filter((x) => x.conf === c);
     if (g.length) by[c] = { n: g.length, w: g.filter((x) => x.win).length, itm: g.filter((x) => x.itm).length };
   }
-  const tot = (list, hitOf, costOf) => ({ n: list.length, hit: list.filter(hitOf).length, cost: list.reduce((a, x) => a + costOf(x), 0) });
+  // v60: ret/pcost = returned and staked over the races whose payouts were imported (pn of them)
+  const tot = (list, hitOf, costOf, retOf = null) => {
+    const paid = retOf ? list.filter((x) => x.paid && retOf(x) != null) : [];
+    return { n: list.length, hit: list.filter(hitOf).length, cost: list.reduce((a, x) => a + costOf(x), 0),
+      pn: paid.length, pcost: paid.reduce((a, x) => a + costOf(x), 0), ret: paid.reduce((a, x) => a + retOf(x), 0) };
+  };
   const plays = {};
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
     const g = rows.filter((x) => x[k] != null && (!onlyPlayed || (x.pl && x.pl[k])));
-    plays[k] = tot(g, (x) => x[k], (x) => x[k + '_cost']);
+    plays[k] = tot(g, (x) => x[k], (x) => x[k + '_cost'], (x) => x[k + '_ret']);
   }
-  const winbet = tot(rows, (x) => x.win, () => 2);
+  const winbet = tot(rows, (x) => x.win, () => 2, (x) => x.win_ret);
+  const goodbet = tot(rows.filter((x) => x.good), (x) => x.good_w > 0, (x) => x.good * 2, (x) => (x.paid ? x.good_ret : null));
   const CB = [[0, 0.1], [0.1, 0.2], [0.2, 0.3], [0.3, 1.01]];
   const cal = CB.map(([lo, hi]) => { const g = rows.flatMap((x) => x.cal || []).filter(([pr]) => pr >= lo && pr < hi); return { lo, hi, n: g.length, exp: g.reduce((a, [pr]) => a + pr, 0), w: g.filter(([, w]) => w).length }; });
   const sum = (k) => rows.reduce((a, x) => a + (x[k] || 0), 0);
@@ -1947,25 +1984,29 @@ function summarize(rows, onlyPlayed = false) {
     if (b != null) { const B = bands[b]; B.n++; B.w += x.win ? 1 : 0; B.itm += x.itm ? 1 : 0; B.exp += x.top.p || 0; }
     for (const g of x.gv || []) { const gb = band(g.ml); if (gb != null) { bands[gb].gn++; bands[gb].gw += g.w ? 1 : 0; bands[gb].gitm += g.itm ? 1 : 0; } }
   }
-  return { by, plays, val, bands, winbet, cal, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
+  return { by, plays, val, bands, winbet, goodbet, cal, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
 }
 const BANDS = ['Under 2-1', '2-1 to 7-2', '4-1 to 7-1', '8-1 and up'];
 function recordTables(sum, rows) {
   const conf = Object.entries(sum.by).sort((a, b) => b[0] - a[0]).map(([c, v]) => `<tr><td><span class="stars">${stars(+c)}</span> ${c}/5</td><td>${v.w}/${v.n}</td><td>${Math.round((100 * v.w) / v.n)}%</td><td>${v.itm}/${v.n}</td></tr>`).join('');
   const label = { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta' };
-  const prow = (name, v, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${v.hit}/${v.n}</td><td>${v.n ? Math.round((100 * v.hit) / v.n) + '%' : '—'}</td><td>${dollars(v.cost)}</td></tr>`;
-  const add = (a, v) => ({ n: a.n + v.n, hit: a.hit + v.hit, cost: a.cost + v.cost });
-  const zero = { n: 0, hit: 0, cost: 0 };
+  const anyPaid = [...Object.values(sum.plays), sum.winbet].some((v) => v.pn);
+  const money = (v) => (v.pn ? `${dollars(v.ret)}` : '—');
+  const profit = (v) => { if (!v.pn) return '—'; const p = v.ret - v.pcost; return `<span class="${p >= 0 ? 'ok' : 'no'}">${p >= 0 ? '+' : '−'}${dollars(Math.abs(p))}</span> <span class="muted">${v.pcost ? Math.round((100 * p) / v.pcost) + '%' : ''}</span>`; };
+  const prow = (name, v, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${v.hit}/${v.n}</td><td>${v.n ? Math.round((100 * v.hit) / v.n) + '%' : '—'}</td><td>${dollars(v.cost)}</td>${anyPaid ? `<td>${money(v)}</td><td>${profit(v)}</td>` : ''}</tr>`;
+  const add = (a, v) => ({ n: a.n + v.n, hit: a.hit + v.hit, cost: a.cost + v.cost, pn: a.pn + v.pn, pcost: a.pcost + v.pcost, ret: a.ret + v.ret });
+  const zero = { n: 0, hit: 0, cost: 0, pn: 0, pcost: 0, ret: 0 };
   const mainAll = Object.values(sum.plays).reduce(add, zero);
   const plays = Object.entries(sum.plays).map(([k, v]) => prow(label[k], v)).join('') + prow('All main plays', mainAll, 'tot');
   const vr = (lbl, v, cls) => `<tr><td><span class="${cls}">${lbl}</span></td><td>${v.n}</td><td>${v.w}</td><td>${v.mlexp ? v.mlexp.toFixed(1) : '—'}</td><td>${v.itm} (${v.n ? Math.round((100 * v.itm) / v.n) : 0}%)</td></tr>`;
-  const th = '<thead><tr><th>Bet</th><th>Hit</th><th>Hit %</th><th>Wagered</th></tr></thead>';
+  const th = `<thead><tr><th>Bet</th><th>Hit</th><th>Hit %</th><th>Wagered</th>${anyPaid ? '<th>Returned</th><th>Profit</th>' : ''}</tr></thead>`;
+  const paidNote = anyPaid ? `<p class="note"><b>Returned / Profit</b> count only races whose payouts you've imported (OTB paste on Enter results) — ${sum.winbet.pn} of ${sum.winbet.n} graded races here. Profit % is return on what was bet in those races.</p>` : '<p class="note">Paste an OffTrackBetting.com results page on <b>Enter results</b> and this shows what each bet returned and the profit.</p>';
   const calAny = sum.cal.some((c) => c.n);
   return `<div class="grid2">
     <div class="panel"><h3>Winners by confidence</h3><table class="rec"><thead><tr><th>Confidence</th><th>Won</th><th>Win %</th><th>In the money</th></tr></thead><tbody>${conf || '<tr><td colspan="4" class="muted">No graded races yet</td></tr>'}</tbody></table>
-      <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}</tbody></table></div>
+      <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}${sum.goodbet.n ? prow('Good-value horses, $2 to win', sum.goodbet) : ''}</tbody></table></div>
     <div class="panel"><h3>Main plays${sum.onlyPlayed ? ' — played' : ''}</h3><table class="rec">${th}<tbody>${plays}</tbody></table>
-      <p class="note">Wagered is at the program's base amount.</p></div>
+      <p class="note">Wagered is at the program's base amount.</p>${paidNote}</div>
     <div class="panel"><h3>Value horses</h3><table class="rec"><thead><tr><th>Flag</th><th>Horses</th><th>Won</th><th>ML says</th><th>In the money</th></tr></thead><tbody>${vr('Good value', sum.val.good, 'gv')}${vr('Bad value', sum.val.bad, 'bv')}</tbody></table>
       <p class="note"><b>ML says</b> = how many wins the morning line expects from those horses. Good value is working when <b>Won</b> beats it; bad value is working when <b>Won</b> falls short of it.</p></div>
     <div class="panel"><h3>By morning-line price</h3><table class="rec"><thead><tr><th>ML price</th><th>Top picks won</th><th>We expected</th><th>Good-value horses won</th><th>…in the money</th></tr></thead><tbody>${sum.bands.map((b, i) => `<tr><td style="white-space:nowrap">${BANDS[i]}</td><td>${b.n ? `${b.w}/${b.n} (${Math.round((100 * b.w) / b.n)}%)` : '—'}</td><td>${b.n ? b.exp.toFixed(1) : '—'}</td><td>${b.gn ? `${b.gw}/${b.gn}` : '—'}</td><td>${b.gn ? `${b.gitm}/${b.gn}` : '—'}</td></tr>`).join('')}</tbody></table>
@@ -1986,6 +2027,23 @@ function recordChart(per) {
   const grid = [0.25, 0.5].map((g) => `<line x1="${pad}" x2="${W - pad}" y1="${y(g)}" y2="${y(g)}" stroke="#d9dee7" stroke-dasharray="3 3"/><text x="${pad - 4}" y="${y(g) + 3}" text-anchor="end" font-size="10" fill="#8a93a3">${g * 100}%</text>`).join('');
   return `<div class="panel" style="margin-top:12px"><h3>Top picks that won, card by card</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto" role="img" aria-label="Top-pick winners by card">${grid}<line x1="${pad}" x2="${W - pad}" y1="${H - 44}" y2="${H - 44}" stroke="#8a93a3"/>${bars}</svg></div>`;
 }
+// v60: a multi-race ticket's return from the payout listed under its last race (null = not imported)
+function pickReturn(t) {
+  const last = t.b.races[t.b.races.length - 1], pay = (S.st.payouts || {})[last];
+  if (!pay) return null;
+  return ticketReturn(pay.ex, betKey(t.b.name), t.legs.map((l) => l.sel), t.base);
+}
+// top-pick $2 win + every called exacta/trifecta/superfecta, over the races with imported payouts
+function cardProfit(rows) {
+  const paid = rows.filter((x) => x.paid);
+  if (!paid.length) return null;
+  let cost = 0, ret = 0;
+  for (const x of paid) {
+    cost += 2; ret += x.win_ret || 0;
+    for (const k of ['exacta', 'trifecta', 'superfecta']) if (x[k] != null && x[k + '_ret'] != null) { cost += x[k + '_cost']; ret += x[k + '_ret']; }
+  }
+  return { n: paid.length, cost, ret, p: ret - cost };
+}
 function renderRecord() {
   const cur = S.key ? gradedRows(S.st) : [];
   const cards = LS.get(CARDS_KEY, {});
@@ -2005,9 +2063,9 @@ function renderRecord() {
     <div class="seg" role="group" aria-label="Which bets"><button data-recplayed="0" class="${op ? '' : 'on'}">Every suggested bet</button><button data-recplayed="1" class="${op ? 'on' : ''}">Only bets I played</button></div></div>
   ${op ? '<p class="note">Showing only tickets you ticked <b>played</b> on the race pages (or with “Mark these as played” on the bet slip).</p>' : ''}
   ${recordTables(summarize(rows, op), rows)}
-  ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th></tr></thead><tbody>${tickets.map((t) => `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th><th>Returned</th></tr></thead><tbody>${tickets.map((t) => { const ret = pickReturn(t); return `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td><td>${ret == null ? '<span class="muted">—</span>' : dollars(ret)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
   ${tab === 'all' ? recordChart(per) : ''}
-  ${tab === 'all' && per.length ? `<div class="panel" style="margin-top:12px"><h3>Cards</h3><table class="rec"><thead><tr><th>Card</th><th>Graded</th><th>Winners</th></tr></thead><tbody>${per.map(([v, rows]) => `<tr><td>${esc(v.track)} · ${esc(v.date)}</td><td>${rows.length}</td><td>${rows.filter((x) => x.win).length}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  ${tab === 'all' && per.length ? `<div class="panel" style="margin-top:12px"><h3>Cards</h3><table class="rec"><thead><tr><th>Card</th><th>Graded</th><th>Winners</th><th>Suggested bets: profit</th></tr></thead><tbody>${per.map(([v, rows]) => { const pr = cardProfit(rows); return `<tr><td>${esc(v.track)} · ${esc(v.date)}</td><td>${rows.length}</td><td>${rows.filter((x) => x.win).length}</td><td>${pr ? `<span class="${pr.p >= 0 ? 'ok' : 'no'}">${pr.p >= 0 ? '+' : '−'}${dollars(Math.abs(pr.p))}</span> <span class="muted">on ${dollars(pr.cost)} · ${pr.n} races</span>` : '<span class="muted">—</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
 }
 
 // ---------------- weight suggestions ----------------
@@ -2621,14 +2679,27 @@ document.addEventListener('click', (e) => {
     clearSharedUrl(); render();
   } else if (act === 'parse-results') {
     const text = $('#pasteBox').value;
-    S.pasted = { text, found: parseResults(text, S.card) };
+    // v60: an OffTrackBetting.com results page (select all → copy) brings the payouts along with the order
+    const otb = parseOtb(text);
+    let found = {};
+    if (otb) {
+      for (const [n, x] of Object.entries(otb)) {
+        const r = raceOf(+n); if (!r) continue;
+        const pg = new Set(r.horses.map((h) => h.pgm)), order = x.fin.filter((p) => pg.has(p)).slice(0, 4);
+        if (order.length >= 2) found[+n] = { order, how: `OTB results + ${x.ex.length} payout${x.ex.length === 1 ? '' : 's'}`, pay: x };
+      }
+    }
+    if (!Object.keys(found).length) found = parseResults(text, S.card);
+    S.pasted = { text, found };
     render();
   } else if (act === 'apply-results') {
     const boxes = [...document.querySelectorAll('[data-pr]')];
     let nApplied = 0;
     for (const b of boxes) if (b.checked) {
       const n = +b.dataset.pr;
-      applyResult(n, S.pasted.found[n].order);
+      const f = S.pasted.found[n];
+      if (f.pay) { S.st.payouts = S.st.payouts || {}; S.st.payouts[n] = f.pay; }
+      applyResult(n, f.order);
       nApplied++;
     }
     saveState(); S.pasted = null; location.hash = '#/record'; render();
