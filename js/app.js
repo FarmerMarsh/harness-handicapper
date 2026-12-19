@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=57';
+import { parseProgram, fmtTime } from './parse.js?v=58';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V,
-} from './engine.js?v=57';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=57';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=57';
+  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
+} from './engine.js?v=58';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=58';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=58';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -480,7 +480,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=57', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=58', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -2106,7 +2106,7 @@ function methodHtml() {
   const wt = Object.entries(DEFAULT_WEIGHTS).map(([k, v]) => `${WEIGHT_LABELS[k].toLowerCase()} ${v}`).join(', ');
   return `<div class="panel method"><h3>How the numbers are built</h3>
   <p><b>Mile-adjusted times (*)</b>: every time is converted to a mile-track equivalent (half-mile −2.0s, ⅝ −1.0s, ⅞ −0.4s; quarters get ¼ of that), then corrected for the program's track variant (0.2s per point, capped at ±1.6s), which also covers off tracks.</p>
-  <p><b>Track normal</b>: "Normal" changes with the race. Half-mile tracks count early speed 1.75× and closing 0.6× (leavers, pocket and first-over horses win most there); ⅝ tracks early 1.25×, closing 0.9×; ⅞ early 0.9×, closing 1.25×; mile tracks early 0.75×, closing 1.5×. Trotters count their opening ¼ more (1.1×) and closing, form, class and post a little more too; pacers count their closing ¼ more (1.1×). A track that plays fast or fair to closers tilts it further (Track book), and Dec–Mar cards lean slightly toward closers. Your own settings multiply on top.</p>
+  <p><b>Track normal</b>: "Normal" changes with the race. Half-mile tracks count post position 1.25× (the opening/closing tilt was removed in v56 — 543 graded races showed closing speed matters about equally on every size); ⅝ tracks early 1.25×, closing 0.9×; ⅞ early 0.9×, closing 1.25×; mile tracks early 0.75×, closing 1.5×. Trotters count their opening ¼ more (1.1×) and closing, form, class and post a little more too; pacers count their closing ¼ more (1.1×). A track that plays fast or fair to closers tilts it further (Track book), and Dec–Mar cards lean slightly toward closers. Your own settings multiply on top.</p>
   <p><b>Avg mark</b>: average final time over the last 4 starts, throwing out breaks, parked-out trips (3-wide at any call or first-over at 3+ calls), qualifiers and DNFs — only races from the last 120 days when there are any.</p>
   <p><b>Open ¼</b>: estimated time at the first quarter (leader's quarter + 0.2s per length behind) and average position there. <b>Close ¼</b>: the horse's own last quarter. <b>¾→Fin</b>: average spots gained or lost from the 3/4 call to the wire. <b>Avg fin L3</b>: average finish over the last 3 real starts — this is also what the Form score now uses (v27: was the last 4). <b>Speed</b> is one number: average speed rating 55%, average adjusted mile 25%, best rating 20%, last 4 clean starts. <b>Beaten lengths</b>, <b>last-start odds</b>, <b>days since last start</b> (7–21 best) and <b>track-size fit</b> (speed ratings on today's size vs his other sizes) also count.</p>
   <p><b>Post position</b> uses the track's real win rate from each post — the program's post table when it has one (fast or off, blended 75/25 with the last 30 days), else the horse's post rating, else the last table saved for that track, else a typical table for the size blended with your own results there. Half-mile: rail best, post 8 worst; ⅝: posts 4–5 best; ⅞ and mile: posts 5–6 best.</p>
@@ -2116,11 +2116,11 @@ function methodHtml() {
   <p> <b>TM ratings</b> (Power, Speed, Pace, Class) are TrackMaster's own numbers from Platinum programs; they're shown for reference and highlighted, but not scored.</p>
   <p><b>Green / red</b>: the best and worst number in the race for each column (marks compared mile-adjusted; win % needs 5+ lifetime or 3+ this-year starts).</p>
   <p><b>Class</b>: average class rating of the last 3 races versus today's, plus a circuit adjustment for shippers (Yonkers, the Meadowlands and Mohawk tougher; Vernon, Tioga, fairs softer).</p>
-  <p><b>Added points</b>: lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data.</p>
+  <p><b>Added points</b> (raw, before the v55 scaling): lone speed +${ADJ.lone_speed}, closer with a hot pace +${ADJ.closer_setup}, driver upgrade +${ADJ.driver_up}/+${ADJ.driver_up_big}, tough trip that still finished close +${ADJ.tough_trip} each (max +${ADJ.tough_trip_cap}); speed duel ${ADJ.speed_duel}, driver downgrade ${ADJ.driver_down}. Penalties for breaks, layoffs, stale form and thin data. Since v55 these are scaled from the results review: pace setup ×${CAL.pace}, driver change ×${CAL.driver_change}, tough trip ×${CAL.tough_trip}, break and layoff penalties ×${CAL.breaks}.</p>
   <p><b>Winner confidence</b> blends the top pick's points margin with data quality. <b>Undercard</b> rates how often the projected 2nd–5th finish within one spot of projection in 40,000 simulated races.</p>
   <p><b>Win pick</b>: only called when the top horse clears 30% to win — below that, no structured win recommendation on a race. <b>Exacta &amp; trifecta</b> (v47) are a straight two-state call. <b>KEY</b>: the top horse is 45%+ to win — key him on top, exacta over #2/#3, trifecta over #2/#3 for 2nd and #2/#3/#4 for 3rd. Short of 45%: <b>BOX</b> — box our top 2 (exacta) / top 3 (trifecta) in the order we rank them, no exception. Each ticket is rated out of 5 from the model's chance it hits (exacta 12.5% / 16.5% / 21% / 27% for 2–5 stars; trifecta 7% / 9.5% / 11.5% / 15%). A superfecta shows only when the trifecta is a key and the next two picks are each 14%+ to win.</p>
   <p><b>Suggested stake</b> (v39): a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
-  <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (ML 5-1, our line 10-1).</p>
+  <p><b>Value</b> (morning line vs our line): <span class="gv">good value</span> = ML at least 1.75× our line and 2+ points longer (ML 10-1, our line 5-1). <span class="bv">Bad value</span> = our line at least 3× the ML and 2+ points longer, on horses 8-1 or shorter (ML 3-1, our line 9-1).</p>
   <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b> (v47): one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
   <p><b>Grade (A/B/C)</b>: A = our top pick, B = ranks 2–3, C = ranks 4–6 — checked against 207 of your graded races (Nov 29): real in-the-money rate is 65.7% / 55.1% / 30.8% for those three bands, with the sharpest break in the data landing right at the B/C line. <b>Power Rating</b> is our score ×10 — compare it within a race, not race to race. The 8 badges (Top 3, Dominant, FA+, Sit+, Value, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, value flag, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
   <p><b>Multi-race tickets</b> single a horse when he's 5/5 and 35%+ (or clears the style's coverage alone) and otherwise add horses in projected order until the leg covers 45% (tight), 60% (balanced) or 75% (wide) of the model's win chance.</p>
