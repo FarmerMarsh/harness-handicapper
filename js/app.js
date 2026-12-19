@@ -1,13 +1,13 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=54';
+import { parseProgram, fmtTime } from './parse.js?v=55';
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC,
-} from './engine.js?v=54';
-import { learnAll, learnedMult } from './learn.js?v=54';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=54';
+  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V,
+} from './engine.js?v=55';
+import { learnAll, learnedMult } from './learn.js?v=55';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=55';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -409,7 +409,7 @@ function effMult() { return S.mult; }
 // what learning adds for this race (all tracks × size × track × gait), plus tonight's lean if you applied one
 function learnedFor(r) {
   const L = S.learned;
-  if (!L || !L.ok || !L.model || S.prefs.learnUse === false || !S.card) return { mult: {}, temp: 1 };
+  if (!L || !L.ok || !L.model || L.v !== BASE_V || S.prefs.learnUse === false || !S.card) return { mult: {}, temp: 1 };
   const size = r.track_size ?? (S.book && S.book.size);
   return { mult: learnedMult(L.model, { size, track: S.card.track, gait: r.gait }), temp: L.model.temp || 1 };
 }
@@ -452,7 +452,7 @@ function learnRows() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=54', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=55', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -479,6 +479,7 @@ async function runLearning() {
     S.learning = false;
     if (!res) { renderLearnStatus(); return; }
     const prevOk = S.learned && S.learned.ok;
+    res.v = BASE_V;   // v55: learning fitted against older defaults is ignored until it re-runs (see learnedFor)
     S.learned = res; LS.set(LEARN_KEY, res);
     if (S.key) rescoreAll();   // v22: always refresh — pooled post-index/Trends can change even when res.ok/prevOk don't
     render();
@@ -1916,7 +1917,7 @@ function trainingRows(track = null) {
       const w = (fin || []).find(Boolean);
       if (!snap || !snap.feat || !w || !snap.feat.some(([p]) => p === w)) continue;
       // v22: pn + key let callers (trackPoolMerge) dedupe a local race already present in the shared pool
-      rows.push({ feat: snap.feat, win: w, pn: snap.pn, key: dateStr ? poolKeyFor(normKey(t), dateStr, +rn) : null });
+      rows.push({ feat: snap.feat, win: w, pn: snap.pn, size: (snap.meta || {}).size ?? null, key: dateStr ? poolKeyFor(normKey(t), dateStr, +rn) : null });
     }
   }
   return rows;
@@ -1925,7 +1926,7 @@ function evalMult(rows, mult) {
   let ll = 0, hits = 0;
   for (const r of rows) {
     let best = -Infinity, bestP = null, sw = 0;
-    const sc = r.feat.map(([p, f]) => { const s = linearScore(f, mult) / TEMP; if (s > best) { best = s; bestP = p; } if (p === r.win) sw = s; return s; });
+    const sc = r.feat.map(([p, f]) => { const s = linearScore(f, mult, r.size) / TEMP; if (s > best) { best = s; bestP = p; } if (p === r.win) sw = s; return s; });
     const lse = best + Math.log(sc.reduce((a, s) => a + Math.exp(s - best), 0));
     ll += sw - lse;
     if (bestP === r.win) hits++;

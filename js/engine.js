@@ -1,46 +1,56 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=54';
+import { fmtTime } from './parse.js?v=55';
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
 
-// Points → win chance: p ∝ exp(score / TEMP). 35 keeps the lines in step with real morning lines
-// (favorites mostly 8-5 to 3-1, nothing shorter than even money on a normal card).
-export const TEMP = 35;
+// Points → win chance: p ∝ exp(score / TEMP).
+// v55 (Marshall, Dec 19 — 543-race weights review): 35 → 17. At 35 the lines were badly under-confident: top
+// picks we called 20–30% won 31%, 30–40% won 42%, 40–50% won 57%. 17 (with ML_SHARP 2.0 below) is the best
+// fit on those races and calibrates the blended line (called 40–50% → won 45%, 60–70% → won 62%).
+export const TEMP = 17;
 let CUR_TEMP = TEMP;   // learning can widen or tighten the lines (temp × 0.7–1.4)
 
+// v55 (Marshall, Dec 19): every weight re-set from a conditional-logit fit on 543 graded races (62 cards),
+// cross-checked on held-out nights (top pick 29.7% → ~32.4% on unseen nights; 34% in-sample) and bootstrapped
+// for stability — see the project doc weights-review-dec19.md. Biggest moves: post 7 → 18 (stable 17–22 across
+// resamples), form 14 → 4 and beaten 10 → 3 (double-counting speed), trainer/driver/fresh/trend up.
 export const DEFAULT_WEIGHTS = {
   speed: 30,      // one speed number (v11): avg speed rating 55% + avg adjusted mile 25% + best rating 20%, clean last 4
-  close: 12,      // avg adjusted last quarter
-  early: 8,       // v17: how often he leaves (1st–3rd at the ¼), fitted to tonight's post and the leavers inside him, + ¼ position/time
-  form: 14,       // avg finish last 3 starts (v17: 16 → 12, hold-out check; v27 (Marshall): window 4 → 3, weight 12 → 14)
+  close: 8,       // avg adjusted last quarter (v55: 12 → 8)
+  early: 4,       // v17: how often he leaves (1st–3rd at the ¼), fitted to tonight's post and the leavers inside him, + ¼ position/time (v55: 8 → 4)
+  form: 4,        // avg finish last 3 starts (v17: 16 → 12; v27: 12 → 14; v55: 14 → 4 — adds almost nothing once speed is in)
   class: 8,       // class ratings faced + circuit tier + same-track purse move
-  year: 8,        // current-year win / top-3 %
-  driver: 7,      // driver UDR
+  year: 7,        // current-year win / top-3 % (v55: 8 → 7)
+  driver: 9,      // driver UDR (v55: 7 → 9)
   // v48 (Marshall, Dec 14): 3 → 6 — the Dec 14 backtest review found trainer has the 2nd-highest point-biserial
   // correlation with actual wins of any factor (0.148, behind only speed at 0.200), well above driver/post/odds
   // (0.136/0.129/0.112) despite being weighted far below them. The horses the model underrated as "bad value"
   // scored higher-than-field specifically on trainer/driver/post — the comparatively underweighted factors.
-  trainer: 6,     // trainer win %
-  post: 7,        // the track's real post-position win index (front page / program post rating)
+  trainer: 10,    // trainer win % (v55: 6 → 10)
+  post: 18,       // the track's real post-position win index (front page / program post rating) (v55: 7 → 18)
   late: 0,        // v31 (Marshall): dropped from scoring — not a reliable way to judge closers; closing 1/4 time
                   // (the 'close' weight above) is. The ¾→Fin stat, its Gains/Fades late pro/con lines, and tonight's
                   // pace-lean tilt logic are untouched — purely informational trip context now, no score weight.
-  trend: 4,       // (v17: 10 → 4 — no predictive value in the hold-out check) speed figures rising or falling over the last 3–4 starts
+  trend: 8,       // (v17: 10 → 4; v55: 4 → 8 — 543 races say it does help once form/beaten stop double-counting) speed figures rising or falling over the last 3–4 starts
   hot: 5,         // driver & trainer last 30 days vs the year
   conn: 3,        // v31 (Marshall): 5 → 3, less weight on driver/trainer team record, record at this track, new-barn move
   offtrack: 6,    // off-track record + sire off-track (only when the track is set to Off)
-  beaten: 10,     // (v17: 5 → 10) avg beaten lengths, last 4 real starts (winners count 0)
-  odds: 7,        // (v17: 4 → 7) last-start odds — how the bettors rated him last time
-  fresh: 6,       // (v17: 3 → 6) days since last start (7–21 days is the sweet spot)
-  sizefit: 4,     // speed figures on today's track size vs his other sizes
+  beaten: 3,      // (v17: 5 → 10; v55: 10 → 3) avg beaten lengths, last 4 real starts (winners count 0)
+  odds: 6,        // (v17: 4 → 7; v55: 7 → 6) last-start odds — how the bettors rated him last time
+  fresh: 9,       // (v17: 3 → 6; v55: 6 → 9) days since last start (7–21 days is the sweet spot)
+  sizefit: 1,     // speed figures on today's track size vs his other sizes (v55: 4 → 1)
 };
 
 // ---- Track size / gait / track bias / season: the "Normal" that changes with the race (v11) ----
 // Multipliers on top of DEFAULT_WEIGHTS; your own settings multiply on top of these.
 // Sources: Pandolfo (DRF) on half-mile, ⅝ and mile tracks; Meadowlands / Mohawk / Flamboro post tables; HRU.
+// v55 (Marshall, Dec 19): half-mile opening/closing tilt removed (was early 1.75, pace 1.5, close 0.6, late 0.6).
+// On 543 races closing ¼ predicted about equally on every size (half 1.30, ⅝ 1.16, ⅞+ 1.27) and opening speed
+// was stronger at ⅝ than half. Post boost kept. Snapshots saved before v55 still carry the old tilt in their
+// stored base multipliers — upgradeBase() takes it back out when they're re-scored for learning.
 export const SIZE_MULT = {
-  0.5:   { early: 1.75, pace: 1.5,  close: 0.6,  late: 0.6,  post: 1.25, tough_trip: 1.25 },  // leave, pocket or first over
+  0.5:   { post: 1.25, tough_trip: 1.25 },  // post matters most on half-milers
   0.625: { early: 1.25, pace: 1.25, close: 0.9,  late: 0.9 },                                // mostly speed; closers not too far back
   0.875: { early: 0.9,  close: 1.25, late: 1.25, post: 0.9, tough_trip: 0.9 },               // long stretch + passing lane
   1:     { early: 0.75, pace: 0.75, close: 1.5,  late: 1.5,  post: 0.9, tough_trip: 0.75 },  // closers get their share
@@ -107,7 +117,33 @@ export function baseMult(race, { today, book, season = true } = {}) {
 // change how spread out the win chances are — only which horses get the credit.
 export const BASE_SUM = 108;
 // v17: the pick blends our numbers with the morning line (or live odds). Value calls still use our pure line.
-export const ML_BLEND = 0.35, LIVE_BLEND = 0.5, ML_SHARP = 1.5;
+// v55: ML_SHARP 1.5 → 2.0, fitted together with TEMP 17 so the morning line keeps its share of the pick.
+export const ML_BLEND = 0.35, LIVE_BLEND = 0.5, ML_SHARP = 2.0;
+
+// v55 (Marshall, Dec 19): model-level scaling of the bonus/penalty groups, applied at scoring time to the raw
+// points (stored snapshots keep raw points, so old and new races are scored the same way).
+//   pace ×0.25 — lone-speed / speed-duel / closer-setup showed no measurable value
+//   driver_change ×1.5 — the one adjustment the data says is under-weighted
+//   tough_trip ×0.5, breaks ×0.25, layoff ×0.25 — penalized horses won exactly what the model gives them with
+//   NO penalty (breaks: 10.3% actual vs 10.4% unpenalized) — form/speed already count it.
+export const CAL = { pace: 0.25, driver_change: 1.5, tough_trip: 0.5, breaks: 0.25, layoff: 0.25 };
+export const BASE_V = 55;
+export function withCal(B) {
+  const out = { ...(B || {}) };
+  for (const [k, v] of Object.entries(CAL)) out[k] = (out[k] ?? 1) * v;
+  out._v = BASE_V;
+  return out;
+}
+// Stored per-horse base multipliers from before v55: take out the old half-mile tilt (only half-milers had a
+// close multiplier under 0.9 — old max 0.6×1.1×1.2×1.1 = 0.87, new min 1.1×0.85 = 0.94) and add CAL.
+export function upgradeBase(b, size) {
+  if (b && b._v >= BASE_V) return b;
+  const o = { ...(b || {}) };
+  if (size === 0.5 && (o.close ?? 1) < 0.9) {
+    for (const [k, v] of Object.entries({ early: 1.75, pace: 1.5, close: 0.6, late: 0.6 })) o[k] = (o[k] ?? 1) / v;
+  }
+  return withCal(o);
+}
 
 // Everything a user can turn up or down. Multiplier 1 = normal.
 export const FACTORS = [
@@ -549,6 +585,10 @@ function mulberry32(a) {
   };
 }
 
+// v55 (Marshall, Dec 19): place discounts fitted on 481 graded races (Lo/Bacon-Shone style). Without them the
+// recalibrated win line overstated exotics (trifecta box said 18.9%, hit 11.4%); with them 11.4% / 11.4%,
+// exacta box 19.6% / 19.8%.
+export const PLACE_L2 = 0.77, PLACE_L3 = 0.52;
 function simulate(ranked, n = 40000, seed = 7) {
   const rnd = mulberry32(seed);
   const k = ranked.length;
@@ -559,12 +599,17 @@ function simulate(ranked, n = 40000, seed = 7) {
   const tri = new Uint32Array(4096);   // exact 1-2-3 orders, index a*256+b*16+c (ranked indices)
   const g = new Float64Array(k);
   const idx = Array.from({ length: k }, (_, i) => i);
+  const gum = () => { let u = rnd(); if (u <= 0) u = 1e-12; return -Math.log(-Math.log(u)); };
   for (let s = 0; s < n; s++) {
-    for (let i = 0; i < k; i++) {
-      let u = rnd(); if (u <= 0) u = 1e-12;
-      g[i] = lam[i] - Math.log(-Math.log(u));
-    }
-    const order = idx.slice().sort((a, b) => g[b] - g[a]);
+    // v55: winner drawn from the win chances; 2nd and 3rd-onward from discounted strengths (PLACE_L2/PLACE_L3),
+    // since straight win chances overrate favourites for the minor spots once the line is properly sharp.
+    for (let i = 0; i < k; i++) g[i] = lam[i] + gum();
+    let a = 0;
+    for (let i = 1; i < k; i++) if (g[i] > g[a]) a = i;
+    let b = -1, bv = -Infinity;
+    for (let i = 0; i < k; i++) { if (i === a) continue; const v = PLACE_L2 * lam[i] + gum(); if (v > bv) { bv = v; b = i; } }
+    for (let i = 0; i < k; i++) g[i] = i === a ? 2e300 : i === b ? 1e300 : PLACE_L3 * lam[i] + gum();
+    const order = idx.slice().sort((x, y) => g[y] - g[x]);
     for (let j = 0; j < k; j++) {
       const i = order[j];
       posCount[i][j]++;
@@ -605,7 +650,8 @@ function simulate(ranked, n = 40000, seed = 7) {
 
 function undercardConf(sim) {
   const u = sim.undercard_near;
-  for (const [stars, cut] of [[1, 0.433], [2, 0.458], [3, 0.48], [4, 0.53]]) if (u < cut) return stars;
+  // v55: cuts moved with the place-discounted simulation so the star mix stays the same (old 0.433/0.458/0.48/0.53)
+  for (const [stars, cut] of [[1, 0.435], [2, 0.461], [3, 0.488], [4, 0.548]]) if (u < cut) return stars;
   return 5;
 }
 
@@ -657,7 +703,9 @@ const keyWinner = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >
 const keyWinnerExotic = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >= KEY_AT_EXOTIC;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
-const EX_CUTS = [0.078, 0.09, 0.10, 0.117], TRI_CUTS = [0.046, 0.058, 0.07, 0.083];   // v17: re-cut to fifths after the blend
+// v55: re-cut to fifths on 481 graded races with the recalibrated line + place discounts (old cuts would have put
+// ~90% of tickets at 5★). Checked against results: 5★ trifectas hit 17.3% (model 16.4%), 5★ exactas 29.2% (30.0%).
+const EX_CUTS = [0.127, 0.169, 0.204, 0.256], TRI_CUTS = [0.067, 0.085, 0.105, 0.131];
 // Exact combo hit probability for ANY trifecta leg construction (key/cluster/overlay alike),
 // reusing the same validated Plackett-Luce simulation every other trifecta number already comes from
 // (race.sim.tri — exact 1-2-3 finish orders over 40,000 draws) rather than approximating a new one.
@@ -713,7 +761,9 @@ function trifectaCall(race) {
   if (keyWinnerExotic(race) && rk.length >= 4) {
     const second = [pg(1), pg(2)], third = [pg(1), pg(2), pg(3)];
     const legs = [[pg(0)], second, third];
-    const hit = triLegsHit(race, legs);
+    // v55 fix: triLegsHit works in ranked indices (race.sim.tri), not program numbers — passing the pgm legs
+    // (since v47) looked up the wrong cells and left every keyed trifecta at ~0% / 1★.
+    const hit = triLegsHit(race, [[0], [1, 2], [1, 2, 3]]);
     return { type: 'KEY', text: `#${pg(0)} key / ${second.map((x) => '#' + x).join(',')} for 2nd / add #${pg(3)} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
       strength: `Winner ${pc(0)}% to win (33.5%+) — key him, #${pg(1)}/#${pg(2)} for 2nd, #${pg(1)}/#${pg(2)}/#${pg(3)} for 3rd.` };
   }
@@ -815,8 +865,10 @@ function valueCall(race) {
   // good: ML at least 1.75× our line and 2+ points longer (e.g. ML 10-1, our line 5-1)
   const good = rk.filter((h) => has(h) && h.mkt_dec >= 1.75 * h.line_dec && h.mkt_dec - h.line_dec >= 2)
     .map((h) => ((h.value_ratio = h.mkt_dec / h.line_dec), h)).sort((a, b) => b.value_ratio - a.value_ratio).slice(0, 3);
-  // bad: our line at least 2× the ML and 2+ points longer, on horses 8-1 or shorter (e.g. ML 5-1, our line 10-1) — 2× since Nov 6
-  const bad = rk.filter((h) => has(h) && h.mkt_dec <= 8 && h.line_dec >= 2 * h.mkt_dec && h.line_dec - h.mkt_dec >= 2)
+  // bad: our line at least 3× the ML and 2+ points longer, on horses 8-1 or shorter (e.g. ML 3-1, our line 9-1).
+  // v55 (Marshall, Dec 19): 2× → 3×. At 2× the flagged horses won 16.6% against an ML-implied 18.1% — the flag
+  // was mostly wrong. At 3× (on the recalibrated line) they won 12.7% against an ML-implied 20.1%.
+  const bad = rk.filter((h) => has(h) && h.mkt_dec <= 8 && h.line_dec >= 3 * h.mkt_dec && h.line_dec - h.mkt_dec >= 2)
     .map((h) => ((h.value_ratio = h.line_dec / h.mkt_dec), h)).sort((a, b) => b.value_ratio - a.value_ratio).slice(0, 2);
   for (const h of good) h.value = 'good';
   for (const h of bad) h.value = 'bad';
@@ -984,8 +1036,9 @@ export function buildMultiTicket(races, base, budget, fixed = {}) {
 
 export const FEATURE_VERSION = 2;
 // Score from stored features with any set of multipliers (used to test weight mixes against results).
-export function linearScore(f, mult) {
-  const U = { ...DEFAULT_MULT, ...(mult || {}) }, B = f.b || {};
+// v55: size lets pre-v55 snapshots drop the old half-mile tilt (upgradeBase); without it only CAL is added.
+export function linearScore(f, mult, size = null) {
+  const U = { ...DEFAULT_MULT, ...(mult || {}) }, B = upgradeBase(f.b, size);
   const M = Object.fromEntries(Object.keys(U).map((k) => [k, U[k] * (B[k] ?? 1)]));
   let s = 0, ws = 0;
   for (const k of Object.keys(DEFAULT_WEIGHTS)) {
@@ -1077,7 +1130,8 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.book = book;
   if (race.track_size == null && TRACK_INFO[race.track_code]) race.track_size = TRACK_INFO[race.track_code].size;
   race.post_scale = POST_SCALE[race.track_size] ?? 2;   // used for wording only — the real post index already carries the size effect
-  const B = base ? baseMult(race, { today, book, season }) : {};
+  // v55: CAL (model-level bonus/penalty scaling) always applies, even with the track normal turned off
+  const B = withCal(base ? baseMult(race, { today, book, season }) : {});
   race.base_mult = B;
   const U = { ...DEFAULT_MULT, ...(mult || {}) };
   const M = Object.fromEntries(Object.keys(U).map((k) => [k, U[k] * (B[k] ?? 1)]));
