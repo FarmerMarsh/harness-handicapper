@@ -1,14 +1,17 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime } from './parse.js?v=60';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=61';
+// v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
+const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
+const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=60';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=60';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=60';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=60';
+} from './engine.js?v=61';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=61';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=61';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=61';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -447,7 +450,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=60', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=61', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -572,7 +575,7 @@ function tonightHtml() {
     const ch = S.card.races.filter((r) => r.adj && r.adj.changed).map((r) => `<a href="#/race/${r.number}">R${r.number}</a>`);
     adj = `<span class="ns-lbl">Adjusting from tonight</span> ${moved.length ? moved.join('') : '<span class="ns-faint">no meaningful change yet</span>'}${ch.length ? ` <span class="ns-faint">· changed ${ch.join(', ')} ⟳</span>` : ''}`;
   }
-  const facts = t && t.n >= 3 ? `<span class="ns-facts"><b>${t.n} run:</b> ${t.early} won with top-3 early speed · ${t.close} top-3 closers · winning posts ${t.posts.join(', ')}</span>` : '';
+  const facts = t && t.n >= 3 ? `<span class="ns-facts"><b>${t.n} run:</b> ${t.early} won with top-3 early speed · ${t.close} top-3 closers · winning posts ${t.posts.map(PL).join(', ')}</span>` : '';
   return `<div class="nightstrip">${adj}${facts}</div>`;
 }
 // ---------------- trends: what tonight's graded races are actually showing ----------------
@@ -834,7 +837,7 @@ function miniBarSync() {
     const srcKey = `${S.key}|${r.number}`;
     if (bar.dataset.src !== srcKey) {
       const h = r.ranked[0];
-      bar.innerHTML = `<b>R${r.number}</b> <span class="stars">${stars(r.confidence)}</span> <span class="mb-pick"><b>#${h.pgm}</b> ${esc(tc(h.name))}</span> <span class="mb-pct">${Math.round(h.win_prob * 100)}%</span>`;
+      bar.innerHTML = `<b>R${r.number}</b> <span class="stars">${stars(r.confidence)}</span> <span class="mb-pick"><b>#${PL(h.pgm)}</b> ${esc(tc(h.name))}</span> <span class="mb-pct">${Math.round(h.win_prob * 100)}%</span>`;
       bar.dataset.src = srcKey;
     }
     bar.classList.add('show');
@@ -955,7 +958,9 @@ function snapshot(r) {
     feat: r.ranked.map((h) => [h.pgm, h.feat]),
     pn: r.ranked.map((h) => [h.pgm, h.m.post_no ?? h.pgm]),
     wp: r.ranked.map((h) => [h.pgm, +h.win_prob.toFixed(4)]),
-    top: { ml: r.ranked[0].ml_dec ?? null, p: r.ranked[0].win_prob, own: r.ranked[0].own_rank === 1 },
+    // v61: p is the betting interest's chance (a coupled entry's two horses share one bet), which is what the
+    // key bar and the calibration check are about; the per-horse chances stay in feat/wp.
+    top: { ml: r.ranked[0].ml_dec ?? null, p: ((r.betRanked || r.ranked).find((h) => betNum(h.pgm) === betNum(r.ranked[0].pgm)) || r.ranked[0]).win_prob, own: r.ranked[0].own_rank === 1 },
     meta: { track: S.card ? S.card.track : null, size: r.track_size ?? null, gait: r.gait || '', code: r.track_code || null, date: S.today || null },
   };
 }
@@ -979,7 +984,10 @@ function oldPlayHit(kindName, play, top, fin) {
 }
 function gradeRace(snap, fin, played = null, pay = null) {
   const o = snap.order;
-  const row = { conf: snap.conf, under: snap.under, win: fin[0] === o[0], itm: fin.slice(0, 3).includes(o[0]) };
+  // v61: a win bet on one half of a coupled entry (1 / 1A) cashes when either wins, so the bet counts as a win;
+  // `exact` records whether the horse we actually named came first, so the Record can tell the two apart.
+  const exact = fin[0] === o[0], win = betNum(fin[0]) === betNum(o[0]);
+  const row = { conf: snap.conf, under: snap.under, win, exact, entry_win: win && !exact, itm: fin.slice(0, 3).some((p) => betNum(p) === betNum(o[0])) };
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
     const pl = snap.plays[k];
     row[k] = pl.type === 'PASS' || pl.type === 'N/A' ? null : pl.legs ? legsHit(pl.legs, fin) : oldPlayHit(k, pl, o, fin);
@@ -1002,7 +1010,7 @@ function gradeRace(snap, fin, played = null, pay = null) {
   if (pay && pay.fin) {
     row.paid = true;
     const wp = winPrice(pay, o[0]);
-    row.win_ret = fin[0] === o[0] ? wp : 0;
+    row.win_ret = betNum(fin[0]) === betNum(o[0]) ? (winPrice(pay, fin[0]) ?? wp) : 0;   // v61: coupled entry pays as one interest
     for (const k of ['exacta', 'trifecta', 'superfecta']) {
       const pl = snap.plays[k];
       if (row[k] == null) { row[k + '_ret'] = null; continue; }
@@ -1069,11 +1077,20 @@ function racePlaysHtml(r) {
   const t = r.trifecta;
   const bits = [`<span class="pill ${kind(t)}">TRI ${t.type === 'N/A' ? 'n/a' : esc(t.type.toLowerCase() + ' ' + t.text)}${t.conf ? ` · ${t.conf}/5` : ''}</span>`];
   if (r.exacta.conf) bits.push(`<span class="pill ${kind(t)}">EX ${esc(r.exacta.type.toLowerCase() + ' ' + r.exacta.text)} · ${r.exacta.conf}/5</span>`);
-  for (const p of r.value.good.slice(0, 2)) bits.push(`<span class="pill value">Value #${p} (${esc(horseOf(r, p).ml)})</span>`);
-  for (const p of r.value.bad.slice(0, 1)) bits.push(`<span class="pill badv">Bad value #${p} (${esc(horseOf(r, p).ml)})</span>`);
+  for (const p of r.value.good.slice(0, 2)) bits.push(`<span class="pill value">Value #${PL(p)} (${esc(horseOf(r, p).ml)})</span>`);
+  for (const p of r.value.bad.slice(0, 1)) bits.push(`<span class="pill badv">Bad value #${PL(p)} (${esc(horseOf(r, p).ml)})</span>`);
   return bits.join('');
 }
 
+// v61 (Marshall, Dec 19): the three richest races on the card get a highlighted card (ties at 3rd included)
+function topPurseRaces(card) {
+  const rs = card.races.filter((r) => r.ranked && r.ranked.length && r.purse > 0).sort((a, b) => b.purse - a.purse);
+  const out = new Map();
+  if (rs.length < 4) return out;   // with 3 or fewer races there's nothing to single out
+  const cut = rs[Math.min(2, rs.length - 1)].purse, top = rs[0].purse;
+  for (const r of rs) if (r.purse >= cut) out.set(r.number, r.purse >= top ? 1 : 2);   // 1 = richest (ties share it)
+  return out;
+}
 function renderCard() {
   const c = S.card;
   const best = [...c.races].filter((r) => r.ranked.length > 1).sort((a, b) =>
@@ -1092,18 +1109,20 @@ function renderCard() {
   ${tonightHtml()}
   ${playsHtml()}
   ${crossTrackRollup()}
+  ${(() => { S._purseTop = topPurseRaces(c); return ''; })()}
   <div class="races">
     ${c.races.map((r) => {
       const rk = r.ranked;
       if (!rk.length) return '';
       const fin = finOf(r.number);
-      return `<a class="racecard ${r.confidence >= 5 ? 'top' : ''}${fin.length ? ' run' : ''}" href="#/race/${r.number}">
+      const pr = S._purseTop.get(r.number);
+      return `<a class="racecard ${r.confidence >= 5 ? 'top' : ''}${fin.length ? ' run' : ''}${pr ? ' bigpurse' : ''}" href="#/race/${r.number}">${pr ? `<span class="purse-tag">${pr === 1 ? 'Top purse' : 'Big purse'}</span>` : ''}
         <div class="rc-head"><div class="rc-num">${r.number}</div>
           <div class="rc-meta">${r.post_time ? `<b>${esc(r.post_time)}</b> · ` : ''}${esc(tc(r.gait))} · ${money(r.purse)}<br>${rk.length} starters</div>
           <div class="rc-conf"><span class="stars">${stars(r.confidence)}</span> <b>${r.confidence}/5</b><br><span class="stars u">${stars(r.undercard)}</span> <span class="muted">undercard</span></div>
         </div>
-        <div class="rc-pick"><b>#${rk[0].pgm} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${Math.round(rk[0].win_prob * 100)}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${r.adj.before[0]} on top` : `Defaults had #${r.adj.before.join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
-        <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${h.pgm} ${esc(tc(h.name))}`).join(', ')}</div>${fin.length ? `<div class="rc-result"><b>Result ${fin.join('-')}</b>${(() => { const sn = S.st.snaps[r.number]; if (!sn) return ''; const at = fin.indexOf(sn.order[0]); return at === 0 ? ' <span class="settle hit">✓ our pick won</span>' : ` <span class="settle miss">our #${sn.order[0]} ${at > 0 ? ORD[at] : 'off the board'}</span>`; })()}</div>` : ''}
+        <div class="rc-pick"><b>#${PL(rk[0].pgm)} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${Math.round(rk[0].win_prob * 100)}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${PL(r.adj.before[0])} on top` : `Defaults had #${r.adj.before.map(PL).join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
+        <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${PL(h.pgm)} ${esc(tc(h.name))}`).join(', ')}</div>${fin.length ? `<div class="rc-result"><b>Result ${fin.map(PL).join('-')}</b>${(() => { const sn = S.st.snaps[r.number]; if (!sn) return ''; const at = fin.indexOf(sn.order[0]); return at === 0 ? ' <span class="settle hit">✓ our pick won</span>' : ` <span class="settle miss">our #${PL(sn.order[0])} ${at > 0 ? ORD[at] : 'off the board'}</span>`; })()}</div>` : ''}
         <div class="rc-plays">${racePlaysHtml(r)}</div>
       </a>`;
     }).join('')}
@@ -1152,7 +1171,7 @@ function playsHtml() {
   const run = (n) => (finOf(n).length ? ' run' : '');
   const card = (lbl, body, n) => `<div class="nb-card${n != null ? run(n) : ''}"><div class="nb-lbl">${lbl}</div>${body}</div>`;
   const bbHtml = card('BEST BET', bb
-    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${bb.pgm} ${esc(tc(horseOf(rOf(bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win${settleChip(bb.race, 'win', bb.pgm)}</div>`
+    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${PL(bb.pgm)} ${esc(tc(horseOf(rOf(bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win${settleChip(bb.race, 'win', bb.pgm)}</div>`
     : `<div class="nb-det faint">No standout clears ${Math.round(KEY_AT_EXOTIC * 100)}% tonight.</div>`, bb && bb.race);
   const exoCard = (lbl, x, kind) => card(lbl, `<a href="#/race/${x.race}"><b>R${x.race} ${esc(x.text)}</b></a><div class="nb-det">${esc(tc(x.type))} · model hit ~${Math.round(x.hit * 100)}% · ${dollars(x.cost)}${settleChip(x.race, kind, rOf(x.race)[kind])}</div>`, x.race);
   const pickHtml = pickN
@@ -1182,12 +1201,12 @@ function playsHtml() {
   const plays = H.plans.filter((x) => x.t.verdict === 'PLAY');
   const nPass = H.plans.length - plays.length;
   return `<section class="panel plays" aria-label="Tonight's plays"><div class="sum-head"><h2>Tonight's Plays</h2><span class="note">${esc(weightsText(effMult()))}</span></div>${head}${planBox}<div class="sgrid">
-    ${box('More win picks', ol(moreWin.map((r) => { const h = r.ranked[0]; return li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">${Math.round(h.win_prob * 100)}% · ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span>${settleChip(r.number, 'win', h.pgm)}`); })))}
+    ${box('More win picks', ol(moreWin.map((r) => { const h = r.ranked[0]; return li(r.number, `${lnk(r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} <span class="muted">${Math.round(h.win_prob * 100)}% · ML ${esc(h.ml)} · line ${esc(h.line)} · ${r.confidence}/5</span>${settleChip(r.number, 'win', h.pgm)}`); })))}
     ${box('More trifectas', ol(moreTri.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span>${settleChip(r.number, 'trifecta', r.trifecta)}`))))}
     ${box('More exactas', ol(moreEx.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span>${settleChip(r.number, 'exacta', r.exacta)}`))))}
     ${box('Superfectas', ol(H.sups.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b>`)} <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%</span>${settleChip(r.number, 'superfecta', r.superfecta)}`))))}
-    ${box('<span class="gv">Good value</span> <span class="muted">ML → our line</span>', ol(H.good.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${settleChip(r.number, 'win', h.pgm)}`))))}
-    ${box('<span class="bv">Bad value</span> <span class="muted">bet against</span>', ol(H.bad.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${finOf(r.number).length ? (finOf(r.number)[0] === h.pgm ? ' <span class="settle miss">won anyway</span>' : ' <span class="settle hit">✓ lost</span>') : ''}`))))}
+    ${box('<span class="gv">Good value</span> <span class="muted">ML → our line</span>', ol(H.good.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${settleChip(r.number, 'win', h.pgm)}`))))}
+    ${box('<span class="bv">Bad value</span> <span class="muted">bet against</span>', ol(H.bad.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${finOf(r.number).length ? (finOf(r.number)[0] === h.pgm ? ' <span class="settle miss">won anyway</span>' : ' <span class="settle hit">✓ lost</span>') : ''}`))))}
     ${box('Pick 3 / 4 / 5 &amp; doubles', H.plans.length ? `${plays.length ? `<ul class="plain">${plays.map(({ b, t }) => `<li><b class="gv">PLAY</b> <a href="#/picks">${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</a> ${ticketLine(t)} = <b>${dollars(t.cost)}</b>${pickSettle(b, t)}</li>`).join('')}</ul>` : '<p class="note">No pick plays tonight.</p>'}${nPass ? `<p class="note"><a href="#/picks">${nPass} passed</a> — no good-value horse to build around or too spread out.</p>` : ''}` : '<p class="note">No multi-race wagers on this card.</p>')}
   </div></section>`;
 }
@@ -1216,7 +1235,7 @@ function crossTrackRollup() {
   return `<section class="panel summary" aria-label="Across tonight's tracks" style="margin-top:12px">
     <div class="sum-head"><h2>Across tonight's tracks</h2><span class="note">${rows.length} programs loaded</span></div>
     <div class="sgrid">${rows.map((x) => `<div class="sbox"><h3>${esc(x.track)}</h3>${x.best.length
-      ? `<ol>${x.best.map((r) => { const h = r.ranked[0]; return `<li>${go(x.key, r.number, `<b>R${r.number} #${h.pgm} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · ${r.confidence}/5</span></li>`; }).join('')}</ol>`
+      ? `<ol>${x.best.map((r) => { const h = r.ranked[0]; return `<li>${go(x.key, r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · ${r.confidence}/5</span></li>`; }).join('')}</ol>`
       : '<p class="note">No races scored yet.</p>'}</div>`).join('')}
     </div></section>`;
 }
@@ -1239,10 +1258,10 @@ function whyHtml(r) {
   const gap = h.pick - h2.pick;
   const edge = gap >= 10 ? 'clear edge' : gap < 4 ? 'narrow edge' : 'solid edge';
   const t = r.trip;
-  const pace = t ? `${t.text.charAt(0).toLowerCase() + t.text.slice(1)}${t.leader != null ? ` (leader #${t.leader}${t.pocket != null ? `, pocket #${t.pocket}` : ''}${t.firstOver != null ? `, first-over #${t.firstOver}` : ''})` : ''}` : 'not enough lines to project the trip';
-  const moved = h.own_rank > 1 ? ` <b>Public:</b> our numbers alone had #${r.ranked.find((x) => x.own_rank === 1).pgm} on top — the ${r.live ? 'live odds' : 'morning line'} tipped it to #${h.pgm}.` : '';
-  const over3 = h3 ? ` <b>Over #${h3.pgm}:</b> ${esc(reasonOver(h, h3))}.` : '';
-  return `<b>Why #${h.pgm} ${esc(tc(h.name))}:</b> ${esc(pros)}. <b>Risk:</b> ${esc(risk)}. <b>Edge over #${h2.pgm}:</b> ${edge} (${gap.toFixed(1)} pts) — ${esc(reasonOver(h, h2))}.${over3} <b>Pace:</b> ${esc(pace)}.${moved}`;
+  const pace = t ? `${t.text.charAt(0).toLowerCase() + t.text.slice(1)}${t.leader != null ? ` (leader #${PL(t.leader)}${t.pocket != null ? `, pocket #${PL(t.pocket)}` : ''}${t.firstOver != null ? `, first-over #${PL(t.firstOver)}` : ''})` : ''}` : 'not enough lines to project the trip';
+  const moved = h.own_rank > 1 ? ` <b>Public:</b> our numbers alone had #${PL(r.ranked.find((x) => x.own_rank === 1).pgm)} on top — the ${r.live ? 'live odds' : 'morning line'} tipped it to #${PL(h.pgm)}.` : '';
+  const over3 = h3 ? ` <b>Over #${PL(h3.pgm)}:</b> ${esc(reasonOver(h, h3))}.` : '';
+  return `<b>Why #${PL(h.pgm)} ${esc(tc(h.name))}:</b> ${esc(pros)}. <b>Risk:</b> ${esc(risk)}. <b>Edge over #${PL(h2.pgm)}:</b> ${edge} (${gap.toFixed(1)} pts) — ${esc(reasonOver(h, h2))}.${over3} <b>Pace:</b> ${esc(pace)}.${moved}`;
 }
 
 // v47 (Marshall, Dec 14): "How We See It Playing Out" removed — the expanded Who Gets The Trip section
@@ -1308,7 +1327,7 @@ function horseCard(h, r, scr, hl) {
   return `<details class="horse ${cls}" data-h="${hk}" ${open ? 'open' : ''}>
     <summary><div class="h-top">
       <button class="scrbtn ${scr ? 'on' : ''}" data-scr="${h.pgm}" aria-pressed="${scr}">${scr ? 'Scratched' : 'Scratch'}</button>
-      <div class="h-pgm">${h.pgm}</div>
+      <div class="h-pgm">${PL(h.pgm)}</div>
       <div style="min-width:0"><div class="h-name">${esc(tc(h.name))} ${scr ? '' : valueTag(h)}</div>
         <div class="h-sub">${esc(tc(h.driver))}${h.drv_w != null ? ` (${h.drv_w}%)` : ''} · ${esc(tc(h.trainer))}${h.trn_w != null ? ` (${hv(hlClass(hl, 'trn', h.pgm), `${h.trn_w}%`)})` : ''}</div>
         <div class="h-extra">${esc(extraLine(h))}</div>${scr ? '' : `<div class="h-extra">${tmLine(h, hl)}</div>${connLine(h)}`}</div>
@@ -1331,7 +1350,7 @@ function horseTable(r, sorted, scrSet, forPrint = false) {
     const scrCell = forPrint ? `<span class="scrbox"></span>` : `<button class="scrbtn ${scr ? 'on' : ''}" data-scr="${h.pgm}" aria-pressed="${scr}">${scr ? 'SCR' : '✕'}</button>`;
     const vt = scr ? '' : h.value === 'good' ? '<span class="s gv">good value</span>' : h.value === 'bad' ? '<span class="s bv">bad value</span>' : '';
     return `<tr class="${cls}">
-      <td>${scrCell}</td><td><b style="font-size:1.15em">${h.pgm}</b></td>
+      <td>${scrCell}</td><td><b style="font-size:1.15em">${PL(h.pgm)}</b></td>
       <td class="l"><span class="h-name"><b>${esc(tc(h.name))}</b></span><span class="s">${esc(tc(h.driver))} · ${esc(tc(h.trainer))}${h.trn_w != null ? ` (${hv(hlClass(hl, 'trn', h.pgm), `${h.trn_w}%`)})` : ''}</span><span class="s faint">${esc(extraLine(h))}</span>${scr ? '' : `<span class="s">${tmLine(h, hl)}</span>${connLine(h, 's')}`}</td>
       <td>${esc(h.ml)}${vt}</td>
       <td>${scr ? 'SCR' : `<b>${h.rank}</b><span class="s">${Math.round(h.win_prob * 100)}%</span>`}</td>
@@ -1345,14 +1364,14 @@ function horseTable(r, sorted, scrSet, forPrint = false) {
 function sortedHorses(r) {
   const scr = new Set(S.st.scratches[r.number] || []);
   const act = r.horses.filter((h) => !scr.has(h.pgm));
-  const out = S.prefs.sort === 'proj' ? [...act].sort((a, b) => a.rank - b.rank) : [...act].sort((a, b) => a.pgm - b.pgm);
-  return [...out, ...r.horses.filter((h) => scr.has(h.pgm)).sort((a, b) => a.pgm - b.pgm)];
+  const out = S.prefs.sort === 'proj' ? [...act].sort((a, b) => a.rank - b.rank) : [...act].sort((a, b) => pgmOrd(a.pgm) - pgmOrd(b.pgm));
+  return [...out, ...r.horses.filter((h) => scr.has(h.pgm)).sort((a, b) => pgmOrd(a.pgm) - pgmOrd(b.pgm))];
 }
 
 function adjNoteHtml(r) {
   const a = r.adj;
   if (!a || !a.changed) return '';
-  const what = a.top ? `top pick was #${a.before[0]}, now #${a.after[0]}` : `top 3 was #${a.before.join('-#')}, now #${a.after.join('-#')}`;
+  const what = a.top ? `top pick was #${PL(a.before[0])}, now #${PL(a.after[0])}` : `top 3 was #${a.before.map(PL).join('-#')}, now #${a.after.map(PL).join('-#')}`;
   return `<div class="adjnote">⟳ Adjusted tonight — ${what} (from ${a.n} graded races on this card)</div>`;
 }
 function bannerHtml(r) {
@@ -1397,7 +1416,7 @@ function favTile(r) {
 function valueTile(r) {
   const line = (p, good) => {
     const h = horseOf(r, p);
-    return `<li class="${good ? 'g' : 'r'}"><b>#${h.pgm} ${esc(tc(h.name))}</b> ${r.live && h.live_dec != null ? 'live' : 'ML'} <b>${esc(r.live && h.live_dec != null ? oddsStr(h.live_dec) : h.ml.replace('/', '-'))}</b> · our line <b>${esc(h.line)}</b> <span class="faint">· ranked ${ord(h.rank)}</span></li>`;
+    return `<li class="${good ? 'g' : 'r'}"><b>#${PL(h.pgm)} ${esc(tc(h.name))}</b> ${r.live && h.live_dec != null ? 'live' : 'ML'} <b>${esc(r.live && h.live_dec != null ? oddsStr(h.live_dec) : h.ml.replace('/', '-'))}</b> · our line <b>${esc(h.line)}</b> <span class="faint">· ranked ${ord(h.rank)}</span></li>`;
   };
   const g = r.value.good, b = r.value.bad;
   return `<div class="bet valuebox">${favTile(r)}<div class="lbl">VALUE vs ${r.live ? 'LIVE ODDS' : 'MORNING LINE'}</div>
@@ -1418,6 +1437,19 @@ function betsHtml(r) {
 // redundant once ML vs Our Line carried price + Pro/Con for every horse). Grade/power/tag/badges were computed once in engine.js
 // (coreContenders()); everything here is display only.
 const BADGE_DEFS = [['top3', 'Top 3'], ['dominant', 'Dominant'], ['fa', 'FA+'], ['sit', 'Sit+'], ['value', 'Value'], ['post', 'Post+'], ['driver', 'Driver+'], ['itm', 'ITM+']];
+// v61 (Marshall, Dec 19): a coupled entry (1 / 1A) is rated as two horses but bet as one interest — say so once,
+// so the per-horse win % and the ticket's combined % never look like a mistake.
+function coupledNoteHtml(r) {
+  if (!r.coupled || !r.betRanked) return '';
+  const groups = r.betRanked.filter((h) => h.coupled_with && h.coupled_with.length);
+  if (!groups.length) return '';
+  const txt = groups.map((h) => {
+    const all = [h.pgm, ...h.coupled_with].sort((a, b) => a - b);
+    const each = all.map((p) => { const x = r.ranked.find((y) => y.pgm === p); return `#${PL(p)} ${Math.round(x.win_prob * 100)}%`; }).join(' + ');
+    return `<b>${all.map((x) => '#' + PL(x)).join(' and ')}</b> are one betting interest — ${each} = <b>${Math.round(h.win_prob * 100)}%</b> on a ticket`;
+  }).join('; ');
+  return `<div class="coupled-note"><b>Coupled entry.</b> ${txt}. They're rated as separate horses, but a bet on one covers both, so exactas and trifectas can't use them as two spots.</div>`;
+}
 function coreContendersHtml(r) {
   const rk = r.ranked.filter((h) => h.grade);
   if (!rk.length) return '';
@@ -1430,14 +1462,14 @@ function coreContendersHtml(r) {
     const onLabels = BADGE_DEFS.filter(([k]) => h.badges[k]).map(([, label]) => label);
     const badges = onLabels.length ? `✓ ${onLabels.map(esc).join(' · ')}` : 'No standout traits';
     return `<div class="cc-card grade-${h.grade}">
-      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${h.pgm}</div><div style="min-width:0"><div class="cc-name">${esc(tc(h.name))}${finChip(r, h.pgm)}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
+      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${PL(h.pgm)}</div><div style="min-width:0"><div class="cc-name">${esc(tc(h.name))}${finChip(r, h.pgm)}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
       ${h.tag ? `<div class="cc-tag">${esc(h.tag)}</div>` : ''}
       <div class="cc-bar-track"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
       <div class="cc-pr">Power Rating ${h.power} · ${Math.round(h.win_prob * 100)}% to win · Rank ${h.rank}</div>
       <div class="cc-badges${onLabels.length ? '' : ' none'}">${badges}</div></div>`;
   };
   const dropped = r.ranked.filter((h) => !h.grade);
-  const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${h.pgm} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the ML vs Our Line table below, same as always.</div>` : '';
+  const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${PL(h.pgm)} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the ML vs Our Line table below, same as always.</div>` : '';
   return `<div class="sec-label">Core Contenders</div><div class="cc-grid">${rk.map(card).join('')}</div>${droppedNote}`;
 }
 
@@ -1499,7 +1531,9 @@ function fullRaceGridHtml(r) {
     const wt = (w, t3, wCls, tCls) => (w == null ? '—' : `${hv(wCls, pct0(w))}/${hv(tCls, pct0(t3))}`);
     const pstepTxt = h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`;
     const tag = tripTag(r.trip, h.pgm);
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}</td>` +
+    // v61 (Marshall, Dec 19): driver / trainer under each horse's name (a late driver change shows the new driver)
+    const conn = [h.driver ? `D: ${esc(tc(h.driver))}${h.drv_changed ? ' <span class="muted">(chg)</span>' : ''}` : '', h.trainer ? `T: ${esc(tc(h.trainer))}` : ''].filter(Boolean).join(' · ');
+    return `<tr><td>${PL(h.pgm)}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}${conn ? `<div class="frg-conn">${conn}</div>` : ''}</td>` +
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
       `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
@@ -1539,7 +1573,7 @@ function mlVsLineHtml(r) {
     const hasLine = h.mkt_dec != null && h.line_dec != null;
     const cls = hasLine ? (h.line_dec < h.mkt_dec ? 'gv' : h.line_dec > h.mkt_dec ? 'bv' : '') : '';
     const tag = cls === 'gv' ? ' <span class="muted">(stronger)</span>' : cls === 'bv' ? ' <span class="muted">(weak)</span>' : '';
-    return `<tr><td>${h.pgm}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}">${h.line ? `<b>${esc(h.line)}</b>${tag}` : '—'}</td><td class="fin">${Math.round(h.win_prob * 100)}%</td>` +
+    return `<tr><td>${PL(h.pgm)}</td><td><b>${esc(tc(h.name))}</b></td><td>${esc(h.ml)}</td><td class="${cls}">${h.line ? `<b>${esc(h.line)}</b>${tag}` : '—'}</td><td class="fin">${Math.round(h.win_prob * 100)}%</td>` +
       `<td class="pcol">${h.pros ? pcList(h.pros, 'pro') : ''}</td><td class="pcol">${h.cons ? pcList(h.cons, 'con') : ''}</td></tr>`;
   }).join('');
   return `<div class="sec-label">ML vs Our Line</div><div class="grid-wrap"><table class="frg">
@@ -1550,7 +1584,7 @@ function mlVsLineHtml(r) {
 
 // shared by the race-page "Official order" selects and the all-races-at-once results grid
 function resultOpts(r, scrSet, sel) {
-  return `<option value="">—</option>` + r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => `<option ${+sel === h.pgm ? 'selected' : ''}>${h.pgm}</option>`).join('');
+  return `<option value="">—</option>` + r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => `<option value="${h.pgm}" ${+sel === h.pgm ? 'selected' : ''}>${PL(h.pgm)}</option>`).join('');
 }
 function renderRace(n) {
   const r = raceOf(n);
@@ -1571,7 +1605,7 @@ function renderRace(n) {
     // on to win the race — "no play" on its own buried that. Now: no key + won = win (no play), in green.
     const pickStatus = hadKey ? (g.win ? '<span class="ok">won</span>' : '<span class="no">miss</span>')
       : g.win ? '<span class="ok">win (no play)</span>' : '<span class="faint">no play</span>';
-    graded = `<div class="graded">Pick #${snap.order[0]}: ${pickStatus} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)} · Superfecta ${mark(g.superfecta)}</div>`;
+    graded = `<div class="graded">Pick #${PL(snap.order[0])}: ${pickStatus} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)} · Superfecta ${mark(g.superfecta)}</div>`;
   }
   return `
   <div class="racenav"><a class="btn small" href="#/">← Card</a>
@@ -1601,7 +1635,7 @@ function renderRace(n) {
 function tripHtml(r) {
   const t = r.trip;
   if (!t) return '';
-  const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${p}</b> ${esc(tc(h.name))}` : ''; };
+  const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${PL(p)}</b> ${esc(tc(h.name))}` : ''; };
   const list = (pgms) => pgms.map((p) => nm(p)).join(pgms.length > 1 ? ', ' : '');
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
   const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
@@ -1634,10 +1668,10 @@ function cardChangesHtml() {
   const rows = c.races.filter((r) => r.horses.length).map((r) => {
     const scr = new Set(S.st.scratches[r.number] || []);
     const d = drv[r.number] || {};
-    const chips = [...r.horses].sort((a, b) => a.pgm - b.pgm).map((h) => `<button class="scrchip ${scr.has(h.pgm) ? 'on' : ''}" data-scr="${h.pgm}" data-scrn="${r.number}" aria-pressed="${scr.has(h.pgm)}" title="${esc(tc(h.name))}${scr.has(h.pgm) ? ' — scratched, click to restore' : ' — click to scratch'}">${h.pgm}</button>`).join('');
-    const changes = Object.entries(d).map(([p, name]) => `<span class="drvchg">#${p} → ${esc(tc(name))} <button class="linkbtn" data-act="cdrv-del" data-n="${r.number}" data-pgm="${p}" aria-label="Remove driver change">×</button></span>`).join('');
+    const chips = [...r.horses].sort((a, b) => pgmOrd(a.pgm) - pgmOrd(b.pgm)).map((h) => `<button class="scrchip ${scr.has(h.pgm) ? 'on' : ''}" data-scr="${h.pgm}" data-scrn="${r.number}" aria-pressed="${scr.has(h.pgm)}" title="${esc(tc(h.name))}${scr.has(h.pgm) ? ' — scratched, click to restore' : ' — click to scratch'}">${PL(h.pgm)}</button>`).join('');
+    const changes = Object.entries(d).map(([p, name]) => `<span class="drvchg">#${PL(p)} → ${esc(tc(name))} <button class="linkbtn" data-act="cdrv-del" data-n="${r.number}" data-pgm="${p}" aria-label="Remove driver change">×</button></span>`).join('');
     const live = r.horses.filter((h) => !scr.has(h.pgm));
-    const form = `<select data-cdrvh="${r.number}" aria-label="Horse"><option value="">horse…</option>${live.map((h) => `<option value="${h.pgm}">#${h.pgm}</option>`).join('')}</select><select data-cdrvd="${r.number}" aria-label="New driver"><option value="">new driver…</option>${all.map((x) => `<option value="${esc(x.name)}">${esc(tc(x.name))}</option>`).join('')}</select><button class="btn small" data-act="cdrv-add" data-n="${r.number}">Add</button>`;
+    const form = `<select data-cdrvh="${r.number}" aria-label="Horse"><option value="">horse…</option>${live.map((h) => `<option value="${h.pgm}">#${PL(h.pgm)}</option>`).join('')}</select><select data-cdrvd="${r.number}" aria-label="New driver"><option value="">new driver…</option>${all.map((x) => `<option value="${esc(x.name)}">${esc(tc(x.name))}</option>`).join('')}</select><button class="btn small" data-act="cdrv-add" data-n="${r.number}">Add</button>`;
     return `<tr><td><a href="#/race/${r.number}"><b>R${r.number}</b></a></td><td class="chips">${chips}</td><td class="drvcell">${changes}<span class="drvform">${form}</span></td></tr>`;
   }).join('');
   const sum = [nScr ? `${nScr} scratched` : '', nDrv ? `${nDrv} driver change${nDrv === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
@@ -1662,21 +1696,21 @@ function scratchHtml(r, scrSet) {
   const any = scrSet.size > 0;
   return `<details class="live" ${any ? 'open' : ''}><summary>Scratches${any ? ` — ${scrSet.size} scratched` : ''}</summary>
     <p class="note">Mark a horse scratched and the race re-ranks and rescores without him. Click again to bring him back.</p>
-    <div class="livegrid wide">${[...r.horses].sort((a, b) => a.pgm - b.pgm).map((h) => { const scr = scrSet.has(h.pgm); return `<button class="scrbtn ${scr ? 'on' : ''}" data-scr="${h.pgm}" aria-pressed="${scr}">#${h.pgm} ${esc(tc(h.name))}${scr ? ' (SCR)' : ''}</button>`; }).join('')}</div></details>`;
+    <div class="livegrid wide">${[...r.horses].sort((a, b) => pgmOrd(a.pgm) - pgmOrd(b.pgm)).map((h) => { const scr = scrSet.has(h.pgm); return `<button class="scrbtn ${scr ? 'on' : ''}" data-scr="${h.pgm}" aria-pressed="${scr}">#${PL(h.pgm)} ${esc(tc(h.name))}${scr ? ' (SCR)' : ''}</button>`; }).join('')}</div></details>`;
 }
 function drvHtml(r, scrSet) {
   const d = (S.st.drivers || {})[r.number] || {};
   const any = Object.keys(d).length > 0, all = cardDrivers();
   return `<details class="live" ${any ? 'open' : ''}><summary>Driver changes${any ? ` — ${Object.keys(d).length} in use` : ''}</summary>
     <p class="note">If the track announces a late driver change, pick the new driver and the race re-ranks with his numbers. The list is every driver on tonight's card.</p>
-    <div class="livegrid wide">${r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => { const orig = (h._d0 || h).driver || ''; return `<label><span>#${h.pgm} <i>${esc(tc(orig))}</i></span><select data-drv="${r.number}" data-pgm="${h.pgm}"><option value="">as printed</option>${all.filter((x) => x.name !== orig).map((x) => `<option value="${esc(x.name)}" ${d[h.pgm] === x.name ? 'selected' : ''}>${esc(tc(x.name))}</option>`).join('')}</select></label>`; }).join('')}</div></details>`;
+    <div class="livegrid wide">${r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => { const orig = (h._d0 || h).driver || ''; return `<label><span>#${PL(h.pgm)} <i>${esc(tc(orig))}</i></span><select data-drv="${r.number}" data-pgm="${h.pgm}"><option value="">as printed</option>${all.filter((x) => x.name !== orig).map((x) => `<option value="${esc(x.name)}" ${d[h.pgm] === x.name ? 'selected' : ''}>${esc(tc(x.name))}</option>`).join('')}</select></label>`; }).join('')}</div></details>`;
 }
 function liveHtml(r, scrSet) {
   const lv = (S.st.live || {})[r.number] || {};
   const any = Object.keys(lv).length > 0;
   return `<details class="live" ${any ? 'open' : ''}><summary>Live odds (optional)${any ? ' — in use for this race' : ''}</summary>
     <p class="note">Near post time, type the tote-board odds (5-2, 7/2 or just 9). The pick then leans on the live odds instead of the morning line, and the value box compares live odds to our line. Leave blank to keep the morning line.</p>
-    <div class="livegrid">${r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => `<label><span>#${h.pgm} <i>${esc(h.ml || '')}</i></span><input data-live="${r.number}" data-pgm="${h.pgm}" inputmode="text" autocomplete="off" value="${lv[h.pgm] != null ? esc(oddsStr(lv[h.pgm])) : ''}" placeholder="—"></label>`).join('')}</div>
+    <div class="livegrid">${r.horses.filter((h) => !scrSet.has(h.pgm)).map((h) => `<label><span>#${PL(h.pgm)} <i>${esc(h.ml || '')}</i></span><input data-live="${r.number}" data-pgm="${h.pgm}" inputmode="text" autocomplete="off" value="${lv[h.pgm] != null ? esc(oddsStr(lv[h.pgm])) : ''}" placeholder="—"></label>`).join('')}</div>
     ${any ? `<button class="btn small" data-act="live-clear" data-n="${r.number}">Clear live odds</button>` : ''}</details>`;
 }
 function parseOdds(t) {
@@ -1699,19 +1733,20 @@ function resultStripHtml(r) {
   const fin = finOf(r.number);
   if (!fin.length) return '';
   const snap = S.st.snaps[r.number];
-  const nm = (p) => { const h = horseOf(r, p); return `<b>#${p}</b> ${h ? esc(tc(h.name)) : ''}`; };
+  const nm = (p) => { const h = horseOf(r, p); return `<b>#${PL(p)}</b> ${h ? esc(tc(h.name)) : ''}`; };
   let ours = '';
   if (snap) {
     const g = gradeRace(snap, fin), pick = snap.order[0], at = fin.indexOf(pick);
     const mark = (v) => (v == null ? '<span class="faint">no play</span>' : v ? '<span class="ok">hit</span>' : '<span class="no">miss</span>');
-    ours = `<div class="rs-ours">Our pick #${pick}: ${at === 0 ? '<span class="ok">won</span>' : at > 0 ? `finished ${ORD[at]}` : 'out of the top ' + fin.length} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)}${g.superfecta != null ? ` · Superfecta ${mark(g.superfecta)}` : ''}</div>`;
+    const mate = at !== 0 && fin.length && betNum(fin[0]) === betNum(pick);   // v61: his coupled partner won
+    ours = `<div class="rs-ours">Our pick #${PL(pick)}: ${mate ? `<span class="ok">won as the entry</span> (#${PL(fin[0])} came first)` : at === 0 ? '<span class="ok">won</span>' : at > 0 ? `finished ${ORD[at]}` : 'out of the top ' + fin.length} · Exacta ${mark(g.exacta)} · Trifecta ${mark(g.trifecta)}${g.superfecta != null ? ` · Superfecta ${mark(g.superfecta)}` : ''}</div>`;
   }
   const pay = (S.st.payouts || {})[r.number];
   let pays = '';
   if (pay) {
     const w = (pay.wps || [])[0];
     const lbl = { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta', dd: 'Double' };
-    const parts = [w && w[1] != null ? `$2 win #${w[0]} <b>${dollars(w[1])}</b>` : '', ...(pay.ex || []).filter((e) => lbl[e.key] || /^pick/.test(e.key)).map((e) => `$${e.base} ${esc(lbl[e.key] || e.name)} ${esc(e.combo)} <b>${dollars(e.pay)}</b>`)].filter(Boolean);
+    const parts = [w && w[1] != null ? `$2 win #${PL(w[0])} <b>${dollars(w[1])}</b>` : '', ...(pay.ex || []).filter((e) => lbl[e.key] || /^pick/.test(e.key)).map((e) => `$${e.base} ${esc(lbl[e.key] || e.name)} ${esc(e.combo)} <b>${dollars(e.pay)}</b>`)].filter(Boolean);
     let back = '';
     if (snap) {
       const g = gradeRace(snap, fin, null, pay);
@@ -1725,8 +1760,8 @@ function resultStripHtml(r) {
 }
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
-  const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${h.pgm}</b> ${Math.round(h.win_prob * 100)}%` : `#${h.pgm}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${resultStripHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
+  const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${PL(h.pgm)}</b> ${Math.round(h.win_prob * 100)}%` : `#${PL(h.pgm)}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
+  return `${bannerHtml(r)}${resultStripHtml(r)}${coupledNoteHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -1758,7 +1793,7 @@ function ticketFor(b, budget = budgetNow()) {
   const t = buildMultiTicket(races, base, budget, fixed);
   const legs = t.legs.map((l) => ({ ...l, r: raceOf(l.n), custom: !!fixed[l.n] }));
   const fins = legs.map((l) => (S.st.results[l.n] || [])[0]);
-  const graded = fins.every(Boolean) ? legs.every((l, i) => l.sel.includes(+fins[i])) : null;
+  const graded = fins.every(Boolean) ? legs.every((l, i) => l.sel.some((x) => betNum(x) === betNum(+fins[i]))) : null;
   const edited = Object.keys(fixed).length > 0;
   return { ...t, b, legs, base, budget, graded, edited, over: t.cost > HARD_CAP + 1e-9, played: !!ps.played };
 }
@@ -1772,7 +1807,7 @@ function pickPlan(b) {
   return { t: t5, alt: t10.verdict === 'PLAY' && t10.cost > t5.cost ? t10 : null };
 }
 function ticketLine(t) {
-  return t.legs.map((l) => l.sel.join(',')).join(' / ');
+  return t.legs.map((l) => l.sel.map(PL).join(',')).join(' / ');
 }
 function verdictPill(t) {
   return t.verdict === 'PLAY' ? '<span class="pill value">PLAY</span>' : '<span class="pill pass">PASS</span>';
@@ -1804,7 +1839,7 @@ function ticketHtml({ b, t, alt }) {
       <div class="row tpay"><label class="plchk"><input type="checkbox" data-tplayed="${b.id}" ${t.played ? 'checked' : ''}> played</label></div>
       ${alt ? `<div class="alt">At $10 it's a play: <b>${ticketLine(alt)}</b> — ${alt.combos} combos = ${dollars(alt.cost)}, model hit ~${pctP(alt.hit, 1)} (${esc(alt.why)}).</div>` : ''}
       ${t.legs.map((l) => `<div class="leg"><div class="leg-h"><a href="#/race/${l.n}"><b>R${l.n}</b></a> <span class="stars">${stars(l.r.confidence)}</span> <span class="muted">${l.sel.length === 1 ? 'single' : l.sel.length + ' horses'} · covers ${Math.round(l.cover * 100)}%${l.custom ? ' · locked by you' : ''}</span></div>
-        <div class="chips">${l.r.ranked.map((h) => `<button class="chip ${l.sel.includes(h.pgm) ? 'on' : ''} ${h.value === 'good' ? 'gvc' : ''}" data-pick="${b.id}|${l.n}|${h.pgm}" aria-pressed="${l.sel.includes(h.pgm)}">#${h.pgm} <small>${Math.round(h.win_prob * 100)}% · ${esc(h.ml)}</small></button>`).join('')}</div></div>`).join('')}
+        <div class="chips">${(l.r.betRanked || l.r.ranked).map((h) => `<button class="chip ${l.sel.includes(h.pgm) ? 'on' : ''} ${h.value === 'good' ? 'gvc' : ''}" data-pick="${b.id}|${l.n}|${h.pgm}" aria-pressed="${l.sel.includes(h.pgm)}">#${PL(h.pgm)} <small>${Math.round(h.win_prob * 100)}% · ${esc(h.ml)}</small></button>`).join('')}</div></div>`).join('')}
       ${t.edited ? `<div class="row" style="margin-top:8px"><button class="btn small" data-preset-ticket="${b.id}">Back to suggested</button></div>` : ''}
     </div>`;
 }
@@ -1818,13 +1853,13 @@ function parseResults(text, card) {
     const r = card.races.find((x) => x.number === n);
     if (!r) return null;
     const pg = new Set(r.horses.map((h) => h.pgm));
-    const a = arr.map((x) => parseInt(x, 10)).filter((x) => pg.has(x));
+    const a = arr.map((x) => { const v = pgmFromText(x); return Number.isFinite(v) ? v : parseInt(x, 10); }).filter((x) => pg.has(x));
     const uniq = a.filter((x, i) => a.indexOf(x) === i);
     return uniq.length >= 2 ? uniq.slice(0, 4) : null;
   };
   // quick lines: "1: 3-8-7-2"
-  for (const m of clean.matchAll(/^\s*(?:r(?:ace)?\s*#?\s*)?(\d{1,2})\s*[:.)=]\s*(\d{1,2}(?:\s*[-\/, ]\s*\d{1,2}){1,4})\s*$/gim)) {
-    const v = valid(+m[1], m[2].split(/[^\d]+/));
+  for (const m of clean.matchAll(/^\s*(?:r(?:ace)?\s*#?\s*)?(\d{1,2})\s*[:.)=]\s*(\d{1,2}[aA]?(?:\s*[-\/, ]\s*\d{1,2}[aA]?){1,4})\s*$/gim)) {
+    const v = valid(+m[1], m[2].split(/[^\dA-Za-z]+/));
     if (v) out[+m[1]] = { order: v, how: 'typed order' };
   }
   // race blocks
@@ -1911,7 +1946,7 @@ function renderResults() {
     ${Object.keys(p.found).length ? `<table class="rec"><thead><tr><th>Use</th><th>Race</th><th>Order found</th><th>Read from</th><th>Already entered</th></tr></thead><tbody>
       ${S.card.races.filter((r) => p.found[r.number]).map((r) => { const f = p.found[r.number]; const cur = (S.st.results[r.number] || []).filter(Boolean);
         return `<tr><td><input type="checkbox" data-pr="${r.number}" checked aria-label="Use race ${r.number}"></td><td><b>${r.number}</b></td>
-        <td>${f.order.map((x) => `#${x} ${esc(tc(horseOf(r, x)?.name || ''))}`).join(' → ')}</td><td class="muted">${esc(f.how)}</td><td class="muted">${cur.length ? cur.join('-') : '—'}</td></tr>`; }).join('')}
+        <td>${f.order.map((x) => `#${PL(x)} ${esc(tc(horseOf(r, x)?.name || ''))}`).join(' → ')}</td><td class="muted">${esc(f.how)}</td><td class="muted">${cur.length ? cur.map(PL).join('-') : '—'}</td></tr>`; }).join('')}
       </tbody></table><div class="row" style="margin-top:8px"><button class="btn primary" data-act="apply-results">Apply checked results</button></div>`
     : '<p class="note">Couldn\'t find any finishing orders in that text. Try including the race numbers, or type them as "1: 3-8-7-2".</p>'}</div>` : ''}`;
 }
@@ -2289,18 +2324,18 @@ function buildPrint() {
   const H = cardHighlights();
   const nScr = Object.values(S.st.scratches).reduce((a, b) => a + b.length, 0);
   const play = (t) => (t.type === 'PASS' || t.type === 'N/A' ? `<span class="faint">${t.type === 'PASS' ? 'pass' : 'n/a'}</span>` : `${esc(tc(t.type))} ${esc(t.text)}`);
-  const vlist = (r, k) => r.value[k].map((p) => { const h = horseOf(r, p); return `#${p} ${esc(h.ml.replace('/', '-'))}→${esc(h.line)}`; }).join(', ') || '<span class="faint">—</span>';
+  const vlist = (r, k) => r.value[k].map((p) => { const h = horseOf(r, p); return `#${PL(p)} ${esc(h.ml.replace('/', '-'))}→${esc(h.line)}`; }).join(', ') || '<span class="faint">—</span>';
   const mk = (id) => (H.plan.ids.has(id) ? '<span class="gv">✓</span> ' : '');
   const head = (sub) => `<h1>${esc(c.track)} <span class="muted" style="font-size:11pt">${esc(c.date)} · ${sub}</span></h1>
     <p class="muted" style="margin:2px 0 6px">${esc(weightsText(effMult()))}${S.st.cond === 'off' ? ' · track set to OFF' : ''}${nScr ? ` · ${nScr} scratch${nScr > 1 ? 'es' : ''} applied` : ''} · Model estimates from the program — check scratches and changes before you bet.</p>`;
   const bb = H.bestBet;
-  const bestBetLine = bb ? `<p class="s2box" style="background:var(--card);border:1px solid var(--rule);border-top:3px solid var(--navy);padding:6px 10px;margin:4px 0 10px"><b>BEST BET OF THE CARD:</b> R${bb.race} #${bb.pgm} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))} — ${Math.round(bb.win_prob * 100)}% to win. <span class="muted">${esc(bb.why)}</span></p>` : '';
+  const bestBetLine = bb ? `<p class="s2box" style="background:var(--card);border:1px solid var(--rule);border-top:3px solid var(--navy);padding:6px 10px;margin:4px 0 10px"><b>BEST BET OF THE CARD:</b> R${bb.race} #${PL(bb.pgm)} ${esc(tc(horseOf(c.races.find((r) => r.number === bb.race), bb.pgm).name))} — ${Math.round(bb.win_prob * 100)}% to win. <span class="muted">${esc(bb.why)}</span></p>` : '';
   const page1 = `<section class="pp cover">${head('Card summary (1 of 2)')}${bestBetLine}
     <table><thead><tr><th>Race</th><th>Post</th><th>Win / Under</th><th>Projected top 5</th><th>Trifecta</th><th>Exacta · Super</th><th>Good value (ML→line)</th><th>Bad value (ML→line)</th></tr></thead><tbody>
     ${c.races.map((r) => { const rk = r.ranked;
       return `<tr class="${r.confidence >= 5 ? 'hi' : ''}"><td><b style="font-size:11pt">${r.number}</b></td><td>${esc(r.post_time)}<br><span class="muted">${esc(tc(r.gait))}</span></td>
       <td><span class="stars">${stars(r.confidence)}</span> ${r.confidence}/5<br><span class="stars u">${stars(r.undercard)}</span> ${r.undercard}/5</td>
-      <td><b>#${rk[0].pgm} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)})</span><br>${rk.slice(1, 5).map((h) => `#${h.pgm}`).join(' · ')}</td>
+      <td><b>#${PL(rk[0].pgm)} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)})</span><br>${rk.slice(1, 5).map((h) => `#${PL(h.pgm)}`).join(' · ')}</td>
       <td><b>${mk('tri:' + r.number)}${play(r.trifecta)}</b></td><td>${mk('ex:' + r.number)}${play(r.exacta)}<br>${mk('sup:' + r.number)}${play(r.superfecta)}</td>
       <td class="gv">${vlist(r, 'good')}</td><td class="bv">${vlist(r, 'bad')}</td></tr>`; }).join('')}
     </tbody></table></section>`;
@@ -2308,19 +2343,19 @@ function buildPrint() {
   const li = (x) => `<li>${x}</li>`;
   const page2 = `<section class="pp cover sum2">${head('Best bets & plays (2 of 2)')}
     <div class="s2">
-      <div class="s2box"><h2>Best bets</h2><ol>${H.best.map((r) => li(`<b>R${r.number} #${r.ranked[0].pgm} ${esc(tc(r.ranked[0].name))}</b> <span class="muted">ML ${esc(r.ranked[0].ml)} · line ${esc(r.ranked[0].line)} · ${r.confidence}/5</span><br><span class="small">${esc((r.ranked[0].pros[0] || ['best overall profile'])[0])}</span>`)).join('')}</ol></div>
+      <div class="s2box"><h2>Best bets</h2><ol>${H.best.map((r) => li(`<b>R${r.number} #${PL(r.ranked[0].pgm)} ${esc(tc(r.ranked[0].name))}</b> <span class="muted">ML ${esc(r.ranked[0].ml)} · line ${esc(r.ranked[0].line)} · ${r.confidence}/5</span><br><span class="small">${esc((r.ranked[0].pros[0] || ['best overall profile'])[0])}</span>`)).join('')}</ol></div>
       <div class="s2box"><h2>Best trifectas</h2><ol>${H.tris.map((r) => li(`<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b> <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · model hit ~${Math.round(r.trifecta.hit * 100)}%${r.trifecta.suggest ? ` · suggested ${dollars(r.trifecta.suggest)}` : ''}</span>`)).join('')}</ol></div>
       <div class="s2box"><h2>Best exactas</h2><ol>${H.exs.map((r) => li(`<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b> <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · model hit ~${Math.round(r.exacta.hit * 100)}%${r.exacta.suggest ? ` · suggested ${dollars(r.exacta.suggest)}` : ''}</span>`)).join('')}</ol></div>
       <div class="s2box"><h2>Superfectas</h2>${H.sups.length ? `<ol>${H.sups.map((r) => li(`<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b> <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%${r.superfecta.suggest ? ` · suggested ${dollars(r.superfecta.suggest)}` : ''}</span>`)).join('')}</ol>` : '<p class="muted">No superfecta plays on this card.</p>'}</div>
-      <div class="s2box"><h2>Good value <span class="muted">(ML → our line)</span></h2>${H.good.length ? `<ol>${H.good.slice(0, 8).map(({ r, h }) => li(`<b class="gv">R${r.number} #${h.pgm} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
-      <div class="s2box"><h2>Bad value — bet against <span class="muted">(ML → our line)</span></h2>${H.bad.length ? `<ol>${H.bad.slice(0, 8).map(({ r, h }) => li(`<b class="bv">R${r.number} #${h.pgm} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
+      <div class="s2box"><h2>Good value <span class="muted">(ML → our line)</span></h2>${H.good.length ? `<ol>${H.good.slice(0, 8).map(({ r, h }) => li(`<b class="gv">R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
+      <div class="s2box"><h2>Bad value — bet against <span class="muted">(ML → our line)</span></h2>${H.bad.length ? `<ol>${H.bad.slice(0, 8).map(({ r, h }) => li(`<b class="bv">R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b> ML ${esc(h.ml.replace('/', '-'))} → line <b>${esc(h.line)}</b> <span class="muted">· ranked ${ord(h.rank)}</span>`)).join('')}</ol>` : '<p class="muted">None on this card.</p>'}</div>
       <div class="s2box"><h2>Pick 3 / 4 / 5 &amp; doubles</h2>${H.plans.length ? `<ul class="plain">${H.plans.map(({ b, t, alt }) => li(`${t.verdict === 'PLAY' ? '<b class="gv">PLAY</b>' : '<span class="muted">PASS</span>'} <b>${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</b> ${t.verdict === 'PLAY' ? `${ticketLine(t)} = <b>${dollars(t.cost)}</b> <span class="muted">(~${pctP(t.hit, 1)})</span>` : `<span class="muted">— ${esc(t.why)}</span>`}${alt ? `<br><span class="small">At $10: ${ticketLine(alt)} = ${dollars(alt.cost)} (~${pctP(alt.hit, 1)})</span>` : ''}`)).join('')}</ul>` : '<p class="muted">No multi-race wagers on this card.</p>'}</div>
     </div>
     <div class="spend"><b>Card plan ${dollars(H.plan.spent)} of ${dollars(H.plan.budget)}:</b> ${planText(H.plan)} <span class="muted">(✓ on page 1)</span>${H.plan.out.length ? `<br><span class="small muted">Left out to stay on budget: ${H.plan.out.map((x) => `${esc(x.label)} ${dollars(x.cost)}`).join(' · ')} — playing everything would be ${dollars(H.plan.all)}.</span>` : ''}</div>
   </section>`;
   const races = c.races.map((r) => {
     const res = S.st.results[r.number] || [];
-    return `<section class="pp">${bannerHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${tripHtml(r)}
+    return `<section class="pp">${bannerHtml(r)}${coupledNoteHtml(r)}${coreContendersHtml(r)}${betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}<div class="why">${whyHtml(r)}</div>${tripHtml(r)}
       <div class="pnotes"><span class="ord">OFFICIAL ORDER ${['1st', '2nd', '3rd', '4th'].map((l, i) => `${l}<span>${res[i] || ''}</span>`).join('')}</span>NOTES — RACE ${r.number} <span class="faint">· green = best in race, red = worst</span><br>${esc(S.st.notes[r.number] || '')}</div></section>`;
   }).join('');
   const root = $('#print');
@@ -2422,12 +2457,12 @@ function picksText() {
     const rk = r.ranked;
     if (!rk.length) continue;
     const h = rk[0], fin = finOf(r.number);
-    L.push(`R${r.number}${r.post_time ? ` (${r.post_time})` : ''}: #${h.pgm} ${tc(h.name)} ${Math.round(h.win_prob * 100)}% (ML ${h.ml})${fin.length ? ` — result ${fin.join('-')}` : ''}`);
-    L.push(`  Top 5: ${rk.slice(0, 5).map((x) => x.pgm).join('-')}`);
+    L.push(`R${r.number}${r.post_time ? ` (${r.post_time})` : ''}: #${PL(h.pgm)} ${tc(h.name)} ${Math.round(h.win_prob * 100)}% (ML ${h.ml})${fin.length ? ` — result ${fin.map(PL).join('-')}` : ''}`);
+    L.push(`  Top 5: ${rk.slice(0, 5).map((x) => PL(x.pgm)).join('-')}`);
     const ex = r.exacta && r.exacta.legs ? `Ex ${tc(r.exacta.type)} ${r.exacta.text}` : '';
     const tri = r.trifecta && r.trifecta.legs ? `Tri ${tc(r.trifecta.type)} ${r.trifecta.text}` : '';
     if (ex || tri) L.push(`  ${[ex, tri].filter(Boolean).join(' · ')}`);
-    const gv = r.value.good.map((p) => { const x = horseOf(r, p); return `#${p} ${x.ml}→${x.line}`; });
+    const gv = r.value.good.map((p) => { const x = horseOf(r, p); return `#${PL(p)} ${x.ml}→${x.line}`; });
     if (gv.length) L.push(`  Value: ${gv.join(', ')}`);
   }
   return L.join('\n');
@@ -2447,10 +2482,10 @@ function emailBody() {
   const H = cardHighlights();
   const L = [`${S.card.track} — ${S.card.date}`, weightsText(), ''];
   L.push('BEST BETS');
-  for (const r of H.best) L.push(`  R${r.number} #${r.ranked[0].pgm} ${tc(r.ranked[0].name)} (ML ${r.ranked[0].ml}, our line ${r.ranked[0].line}) ${r.confidence}/5`);
+  for (const r of H.best) L.push(`  R${r.number} #${PL(r.ranked[0].pgm)} ${tc(r.ranked[0].name)} (ML ${r.ranked[0].ml}, our line ${r.ranked[0].line}) ${r.confidence}/5`);
   L.push('', 'TRIFECTAS');
   for (const r of S.card.races) if (!['N/A', 'PASS'].includes(r.trifecta.type)) L.push(`  R${r.number} ${tc(r.trifecta.type)} ${r.trifecta.text}`);
-  if (H.good.length) { L.push('', 'GOOD VALUE (ML -> our line)'); for (const { r, h } of H.good.slice(0, 6)) L.push(`  R${r.number} #${h.pgm} ${tc(h.name)} ${h.ml.replace('/', '-')} -> ${h.line}`); }
+  if (H.good.length) { L.push('', 'GOOD VALUE (ML -> our line)'); for (const { r, h } of H.good.slice(0, 6)) L.push(`  R${r.number} #${PL(h.pgm)} ${tc(h.name)} ${h.ml.replace('/', '-')} -> ${h.line}`); }
   const plays = H.plans.filter((x) => x.t.verdict === 'PLAY');
   if (plays.length) { L.push('', 'PICK PLAYS'); for (const { b, t } of plays) L.push(`  ${b.name} R${b.races[0]}-${b.races[b.races.length - 1]}: ${ticketLine(t)} = $${t.cost.toFixed(2)}`); }
   L.push('', `Full race-by-race PDF attached (${pdfName()}).`);
@@ -2571,7 +2606,7 @@ document.addEventListener('click', (e) => {
     const found = parseScratches($('#scrPaste').value, S.card), done = [];
     for (const [n, pgms] of Object.entries(found)) {
       const r = raceOf(+n), list = new Set(S.st.scratches[n] || []);
-      for (const p of pgms) if (r.horses.length - list.size > 2) { list.add(p); done.push(`R${n} #${p}`); }
+      for (const p of pgms) if (r.horses.length - list.size > 2) { list.add(p); done.push(`R${n} #${PL(p)}`); }
       S.st.scratches[n] = [...list]; scoreOne(r);
     }
     S.prefs.changesOpen = true; LS.set(PREF_KEY, S.prefs);

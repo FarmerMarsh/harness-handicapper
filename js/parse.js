@@ -4,6 +4,13 @@
 export const TRACK_SIZE = { 'Á': 0.625, 'Â': 0.875, '½': 0.5, '1': 1.0 };
 
 const isDigits = (s) => /^\d+$/.test(s || '');
+// v61 (Marshall, Dec 19): coupled entries ("1" and "1A" — same owner/trainer, one betting interest) are rated as two
+// horses. Internally 1A = 101, 1B = 201 … so they never collide with a real number; pgmLabel() shows them as "1A".
+// betNum() folds an entry back to its betting interest (101 → 1) for grading tickets and payouts.
+export const pgmFromText = (t) => { const m = String(t || '').trim().match(/^(\d{1,2})([A-Za-z]?)$/); return m ? +m[1] + (m[2] ? (m[2].toUpperCase().charCodeAt(0) - 64) * 100 : 0) : NaN; };
+export const pgmLabel = (p) => (p >= 100 ? `${p % 100}${String.fromCharCode(64 + Math.floor(p / 100))}` : String(p ?? ''));
+export const betNum = (p) => (p >= 100 ? p % 100 : p);
+const isPgm = (s) => /^\d{1,2}[A-Za-z]?$/.test(s || '');
 
 export function tsec(main, fifth = null) {
   if (main == null) return null;
@@ -293,13 +300,13 @@ export async function parseProgram(pdfDoc) {
     }
     const footTops = ws.filter((w) => w.text === 'Help' || w.text === '©').map((w) => w.top);
     const footer = footTops.length ? Math.min(...footTops) : height;
-    const nums = ws.filter((w) => w.size > 18 && w.size < 33 && w.x0 < 40 && w.top > (isCont ? 10 : 60) && isDigits(w.text)).sort((a, b) => a.top - b.top);
+    const nums = ws.filter((w) => w.size > 18 && w.size < 33 && w.x0 < 40 && w.top > (isCont ? 10 : 60) && isPgm(w.text)).sort((a, b) => a.top - b.top);
     const horses = race.horses;
     nums.forEach((nw, i) => {
       const b0 = nw.top - 21;
       const b1 = i + 1 < nums.length ? nums[i + 1].top - 21 : footer;
       const bw = ws.filter((w) => w.top >= b0 && w.top < b1);
-      const h = { pgm: parseInt(nw.text, 10) };
+      const h = { pgm: pgmFromText(nw.text) };
       const namew = bw.filter((w) => w.size > 12 && w.size < 14).sort((a, b) => a.x0 - b.x0);
       const name = namew.map((w) => w.text).join(' ');
       h.lasix = name.includes('Â');
@@ -578,7 +585,7 @@ async function parseUSTA(pdfDoc) {
     nums.forEach((nw, i) => {
       const b0 = nw.top - 4.5, b1 = i + 1 < nums.length ? nums[i + 1].top - 4.5 : footer - 1;
       const bw = ws.filter((w) => w.top >= b0 && w.top < b1);
-      const h = { pgm: parseInt(nw.text, 10), post_no: parseInt(nw.text, 10) };
+      const h = { pgm: pgmFromText(nw.text), post_no: parseInt(nw.text, 10) };
       const namew = bw.filter((w) => w.size > 12 && w.size < 15).sort((a, b) => a.x0 - b.x0);
       h.name = namew.map((w) => w.text).join(' ').replace(/\((L|†|\+)\)/g, '').replace(/\s+/g, ' ').trim();
       const nameTop = namew.length ? namew[0].top : nw.top + 6;
@@ -813,12 +820,12 @@ async function parseWoodbine(pdfDoc) {
       card.races.push(race);
     }
     if (!race) return;
-    const nums = ws.filter((w) => w.size > 15 && w.size < 25 && w.x0 < 30 && w.top > 55 && /^\d+$/.test(w.text)).sort((a, b) => a.top - b.top);
+    const nums = ws.filter((w) => w.size > 15 && w.size < 25 && w.x0 < 30 && w.top > 55 && isPgm(w.text)).sort((a, b) => a.top - b.top);
     nums.forEach((nw, i) => {
       const T = nw.top, b0 = T - 1.5, b1 = i + 1 < nums.length ? nums[i + 1].top - 1.5 : height;
       const bw = ws.filter((w) => w.top >= b0 && w.top < b1);
       const rowAt = (dt, tol = 1.2) => bw.filter((w) => Math.abs(w.top - (T + dt)) < tol).sort((a, b) => a.x0 - b.x0);
-      const h = { pgm: parseInt(nw.text, 10), post_no: parseInt(nw.text, 10) };
+      const h = { pgm: pgmFromText(nw.text), post_no: parseInt(nw.text, 10) };
       const r1 = rowAt(1);
       const ml = r1.find((w) => w.x0 >= 40 && w.x0 < 70 && /^\d+-\d+$/.test(w.text));
       h.ml = ml ? ml.text.replace('-', '/') : '';

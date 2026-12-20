@@ -2,6 +2,9 @@
 // every payout — and work out what our tickets would have returned. Payouts are quoted per base ($2 win, $2 exacta,
 // $1 superfecta …); a ticket bought at a different base returns the payout × (our base / quoted base).
 
+// coupled entries: "1A" → 101 (same encoding as parse.js); bet combos count an entry as its base number
+const pgmOf = (t) => { const m = String(t || '').trim().match(/^(\d{1,2})([A-Za-z]?)$/); return m ? +m[1] + (m[2] ? (m[2].toUpperCase().charCodeAt(0) - 64) * 100 : 0) : NaN; };
+const bn = (p) => (p >= 100 ? p % 100 : p);
 const money = (s) => (s == null || s === '' ? null : +String(s).replace(/[$,\s]/g, '') || null);
 
 // exotic name → key we use everywhere ('exacta', 'trifecta', 'superfecta', 'dd', 'pick3', …)
@@ -57,21 +60,21 @@ export function parseOtb(text) {
         continue;
       }
       // finishers: a program number on its own line, then "Name\tDriver\t$win\t$place\t$show"
-      if (/^\d{1,2}$/.test(t) && fin.length < 5) {
+      if (/^\d{1,2}[A-Za-z]?$/.test(t) && fin.length < 5) {
         const next = (lines[j + 1] || '');
         const cells = next.split('\t').map((x) => x.trim());
         if (cells.filter(Boolean).length >= 1 && /[A-Za-z]/.test(next)) {
-          const pgm = +t, $ = cells.slice(-3).map(money);
+          const pgm = pgmOf(t), $ = cells.slice(-3).map(money);
           fin.push(pgm); wps.push([pgm, ...(cells.length >= 5 ? $ : [null, null, null])]);
           j++;
           continue;
         }
       }
       // same row on one line: "4  Meetmeatthebar  Daniel Dube  $8.12 $4.34 $3.72"
-      const one = raw.match(/^\s*(\d{1,2})\t+([^\t]*[A-Za-z][^\t]*)\t(.*)$/);
+      const one = raw.match(/^\s*(\d{1,2}[A-Za-z]?)\t+([^\t]*[A-Za-z][^\t]*)\t(.*)$/);
       if (one && fin.length < 5) {
         const $ = one[3].split('\t').map((x) => x.trim()).slice(-3).map(money);
-        fin.push(+one[1]); wps.push([+one[1], ...$]);
+        fin.push(pgmOf(one[1])); wps.push([pgmOf(one[1]), ...$]);
       }
     }
     if (fin.length >= 2) out[n] = { fin, wps, ex, scr };
@@ -83,6 +86,7 @@ export function parseOtb(text) {
 // leg counts.
 export function legsCover(legs, winLegs) {
   if (!legs || !winLegs || legs.length !== winLegs.length) return false;
+  legs = legs.map((l) => l.map(bn));   // a coupled entry (1 / 1A) is one betting interest
   if (winLegs.every((w) => w.length === 1)) {
     const seq = winLegs.map((w) => w[0]);
     if (new Set(seq).size === seq.length) return legs.every((l, i) => l.includes(seq[i]));   // same-race order: distinct horses
@@ -99,7 +103,7 @@ export function ticketReturn(rows, key, legs, base) {
 }
 // $2 win price for one horse (null if he didn't win or no price was listed)
 export function winPrice(race, pgm) {
-  if (!race || !race.fin || race.fin[0] !== pgm) return null;
-  const row = (race.wps || []).find((x) => x[0] === pgm);
+  if (!race || !race.fin || bn(race.fin[0]) !== bn(pgm)) return null;
+  const row = (race.wps || []).find((x) => bn(x[0]) === bn(pgm));
   return row && row[1] != null ? row[1] : null;
 }

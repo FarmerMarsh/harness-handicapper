@@ -1,5 +1,6 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime } from './parse.js?v=60';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=61';
+const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
 const TRACK_OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
@@ -589,6 +590,21 @@ function mulberry32(a) {
 // recalibrated win line overstated exotics (trifecta box said 18.9%, hit 11.4%); with them 11.4% / 11.4%,
 // exacta box 19.6% / 19.8%.
 export const PLACE_L2 = 0.77, PLACE_L3 = 0.52;
+// one row per betting interest: the best-ranked horse of each coupled pair, carrying the pair's win chance
+function betInterests(ranked) {
+  const seen = new Map();
+  for (const h of ranked) {
+    const k = betNum(h.pgm), prev = seen.get(k);
+    if (prev) prev.win_prob += h.win_prob;
+    else seen.set(k, { ...h, coupled_with: null });
+  }
+  const out = [...seen.values()];
+  for (const h of out) {
+    const mates = ranked.filter((x) => betNum(x.pgm) === betNum(h.pgm) && x.pgm !== h.pgm);
+    if (mates.length) h.coupled_with = mates.map((x) => x.pgm);
+  }
+  return out.sort((a, b) => b.win_prob - a.win_prob);
+}
 function simulate(ranked, n = 40000, seed = 7) {
   const rnd = mulberry32(seed);
   const k = ranked.length;
@@ -701,7 +717,8 @@ export const KEY_AT = 0.30;
 // v56 (Marshall, Dec 19): 33.5% → 45%. On the recalibrated (honest) line, keying at 33.5–40% hit the trifecta
 // 2.9% vs 11.7% for boxing the top 3; at 45%+ the 4-combo key beats the 6-combo box per dollar (14.2% vs 16.0%).
 export const KEY_AT_EXOTIC = 0.45;
-const keyWinnerExotic = (race) => race.ranked.length >= 2 && race.ranked[0].win_prob >= KEY_AT_EXOTIC;
+// v61: keying is a betting decision, so it reads the interest list — a coupled entry's two horses count as one
+const keyWinnerExotic = (race) => (race.betRanked || race.ranked).length >= 2 && (race.betRanked || race.ranked)[0].win_prob >= KEY_AT_EXOTIC;
 // confidence /5 for a ticket, from the model's chance it hits
 const starsFor = (hit, cuts) => 1 + cuts.filter((c) => hit >= c).length;
 // v55/v56: re-cut to fifths on 481 graded races with the recalibrated line + place discounts + the 45% exotic key
@@ -741,20 +758,21 @@ export function countCombos(legs) {
 }
 export function legsHit(legs, fin) {
   if (!legs || fin.length < legs.length) return null;
-  return legs.every((leg, i) => leg.includes(fin[i]));
+  // v61: a coupled entry (1 / 1A) is one betting interest — either horse finishing there cashes the ticket
+  return legs.every((leg, i) => leg.some((x) => betNum(x) === betNum(fin[i])));
 }
 export function legsText(legs) {
   const same = legs.every((l) => l.length === legs[0].length && l.every((x) => legs[0].includes(x)));
-  if (same && legs[0].length > 1) return legs[0].join('-') + ' box';
-  if (legs.every((l) => l.length === 1)) return legs.map((l) => l[0]).join('-');
-  return legs.map((l) => l.join(',')).join(' / ');
+  if (same && legs[0].length > 1) return legs[0].map(PL).join('-') + ' box';
+  if (legs.every((l) => l.length === 1)) return legs.map((l) => PL(l[0])).join('-');
+  return legs.map((l) => l.map(PL).join(',')).join(' / ');
 }
 
 // v47 (Marshall, Dec 14): simplified to two states, no more CLUSTER detection. A true standout
 // (KEY_AT_EXOTIC, 33.5%+ to win) gets keyed: win horse on top, #2/#3 for 2nd, #2/#3/#4 added in for 3rd.
 // Short of that, box the top 3 by rank — the race's own order is the box, nothing else to detect.
 function trifectaCall(race) {
-  const rk = race.ranked, s = race.sim, base = wagerBase(race, 'TRIFECTA') ?? 1.0;
+  const rk = race.betRanked, s = race.sim, base = wagerBase(race, 'TRIFECTA') ?? 1.0;
   const pg = (i) => rk[i].pgm;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '' };
   const pc = (i) => Math.round((rk[i] ? rk[i].win_prob : 0) * 100);
@@ -765,27 +783,27 @@ function trifectaCall(race) {
     // v55 fix: triLegsHit works in ranked indices (race.sim.tri), not program numbers — passing the pgm legs
     // (since v47) looked up the wrong cells and left every keyed trifecta at ~0% / 1★.
     const hit = triLegsHit(race, [[0], [1, 2], [1, 2, 3]]);
-    return { type: 'KEY', text: `#${pg(0)} key / ${second.map((x) => '#' + x).join(',')} for 2nd / add #${pg(3)} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
-      strength: `Winner ${pc(0)}% to win (${Math.round(KEY_AT_EXOTIC * 100)}%+) — key him, #${pg(1)}/#${pg(2)} for 2nd, #${pg(1)}/#${pg(2)}/#${pg(3)} for 3rd.` };
+    return { type: 'KEY', text: `#${PL(pg(0))} key / ${second.map((x) => '#' + PL(x)).join(',')} for 2nd / add #${PL(pg(3))} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS),
+      strength: `Winner ${pc(0)}% to win (${Math.round(KEY_AT_EXOTIC * 100)}%+) — key him, #${PL(pg(1))}/#${PL(pg(2))} for 2nd, #${PL(pg(1))}/#${PL(pg(2))}/#${PL(pg(3))} for 3rd.` };
   }
   const top = [pg(0), pg(1), pg(2)];
   const legs = [top, top, top];
-  return { type: 'BOX', text: top.map((x) => '#' + x).join('-') + ' box', legs, combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
-    strength: `No standout at ${Math.round(KEY_AT_EXOTIC * 100)}%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.join('-#')}.` };
+  return { type: 'BOX', text: top.map((x) => '#' + PL(x)).join('-') + ' box', legs, combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
+    strength: `No standout at ${Math.round(KEY_AT_EXOTIC * 100)}%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.map(PL).join('-#')}.` };
 }
 
 function exactaCall(race) {
-  const rk = race.ranked, s = race.sim, base = wagerBase(race, 'EXACTA');
+  const rk = race.betRanked, s = race.sim, base = wagerBase(race, 'EXACTA');
   const pg = (i) => rk[i].pgm;
   const b = base ?? 1;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base: b, legs: null };
-  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${pg(0)} key over #${pg(1)}, #${pg(2)}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
+  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${PL(pg(0))} key over #${PL(pg(1))}, #${PL(pg(2))}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
   const top = [pg(0), pg(1)];
-  return { type: 'BOX', text: top.map((x) => '#' + x).join('-') + ' box', legs: [top, top], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
+  return { type: 'BOX', text: top.map((x) => '#' + PL(x)).join('-') + ' box', legs: [top, top], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
 }
 
 function superfectaCall(race) {
-  const rk = race.ranked, s = race.sim, base = wagerBase(race, 'SUPERFECTA');
+  const rk = race.betRanked, s = race.sim, base = wagerBase(race, 'SUPERFECTA');
   const pg = (i) => rk[i].pgm;
   if (base == null || rk.length < 5) return { type: 'N/A', text: 'not offered', combos: 0, cost: 0, hit: 0, base, legs: null };
   // Marshall (Nov 6): superfecta only when we're strong enough to key, and keep it cheap —
@@ -794,7 +812,7 @@ function superfectaCall(race) {
   const strong2 = rk[1].win_prob >= 0.14 && rk[2].win_prob >= 0.14;
   if (race.trifecta.type === 'KEY' && strong2) {
     const u = [pg(1), pg(2), pg(3)];
-    return { type: 'KEY', text: `#${pg(0)} over ${u.map((x) => '#' + x).join(', ')}`, legs: [[pg(0)], u, u, u], combos: 6, cost: 6 * base, hit: s.sf_key_1_over_234, base };
+    return { type: 'KEY', text: `#${PL(pg(0))} over ${u.map((x) => '#' + PL(x)).join(', ')}`, legs: [[pg(0)], u, u, u], combos: 6, cost: 6 * base, hit: s.sf_key_1_over_234, base };
   }
   return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: s.sf_key_1_over_234, base, legs: null, why: race.trifecta.type === 'KEY' ? 'needs two strong horses behind the key' : 'only played when the trifecta is a key' };
 }
@@ -805,7 +823,7 @@ function superfectaCall(race) {
 // such a horse is genuinely sitting outside the top 3; otherwise there's nothing real to build around, so
 // race.overlay is null rather than forcing a ticket on a race that doesn't have one.
 function overlayCall(race) {
-  const rk = race.ranked;
+  const rk = race.betRanked;   // v61: bettable interests — a coupled entry can't fill two spots on one ticket
   if (rk.length < 4) return null;
   const candidates = rk.filter((h) => h.value === 'good' && h.rank > 3).sort((a, b) => b.value_ratio - a.value_ratio);
   if (!candidates.length) return null;
@@ -821,11 +839,11 @@ function overlayCall(race) {
   // land in any of the three spots rather than betting on exactly where
   const box = [0, 1, oi];
   const triHit = triLegsHit(race, [box, box, box]);
-  const why = `#${ov.pgm} is rated rank ${ov.rank} by our numbers but priced at ${ov.ml} on the morning line — our own line has him around ${ov.line}.`;
+  const why = `#${PL(ov.pgm)} is rated rank ${ov.rank} by our numbers but priced at ${ov.ml} on the morning line — our own line has him around ${ov.line}.`;
   return {
     pgm: ov.pgm, why,
-    exacta: { type: 'OVERLAY', text: `#${top.pgm} over #${ov.pgm}`, legs: [[top.pgm], [ov.pgm]], combos: 1, cost: 1 * exBase, hit: exHit, base: exBase, conf: starsFor(exHit, EX_CUTS) },
-    trifecta: { type: 'OVERLAY', text: `#${top.pgm}, #${second.pgm}, #${ov.pgm} box`, legs: [[top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm]], combos: 6, cost: 6 * triBase, hit: triHit, base: triBase, conf: starsFor(triHit, TRI_CUTS) },
+    exacta: { type: 'OVERLAY', text: `#${PL(top.pgm)} over #${PL(ov.pgm)}`, legs: [[top.pgm], [ov.pgm]], combos: 1, cost: 1 * exBase, hit: exHit, base: exBase, conf: starsFor(exHit, EX_CUTS) },
+    trifecta: { type: 'OVERLAY', text: `#${PL(top.pgm)}, #${PL(second.pgm)}, #${PL(ov.pgm)} box`, legs: [[top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm], [top.pgm, second.pgm, ov.pgm]], combos: 6, cost: 6 * triBase, hit: triHit, base: triBase, conf: starsFor(triHit, TRI_CUTS) },
   };
 }
 
@@ -897,16 +915,16 @@ function favoriteCall(race) {
   let label, why;
   if (fav.value === 'bad') {
     label = 'VULNERABLE';
-    why = `#${fav.pgm} is one of our bad-value horses — our own line has him around ${fav.line}, well above his ${toLine(fav.mkt_dec).text} morning line.`;
+    why = `#${PL(fav.pgm)} is one of our bad-value horses — our own line has him around ${fav.line}, well above his ${toLine(fav.mkt_dec).text} morning line.`;
   } else if (isTop && fav.win_prob > KEY_AT && sep != null && sep >= 1.35) {
     label = 'STRONG';
-    why = `#${fav.pgm} is also our top pick, clear of the field (${Math.round(fav.win_prob * 100)}% vs ${Math.round(second.win_prob * 100)}% for #${second.pgm}).`;
+    why = `#${PL(fav.pgm)} is also our top pick, clear of the field (${Math.round(fav.win_prob * 100)}% vs ${Math.round(second.win_prob * 100)}% for #${PL(second.pgm)}).`;
   } else if (isTop) {
     label = 'AVERAGE';
-    why = `#${fav.pgm} is our top pick too, but without much separation from #${second ? second.pgm : '?'} — a contestable favorite.`;
+    why = `#${PL(fav.pgm)} is our top pick too, but without much separation from #${PL(second ? second.pgm : '?')} — a contestable favorite.`;
   } else {
     label = 'WEAK';
-    why = `#${fav.pgm} isn't our top pick — #${rk[0].pgm} rates higher on our numbers.`;
+    why = `#${PL(fav.pgm)} isn't our top pick — #${PL(rk[0].pgm)} rates higher on our numbers.`;
   }
   return { pgm: fav.pgm, label, fade: label === 'WEAK' || label === 'VULNERABLE', why };
 }
@@ -996,7 +1014,7 @@ export function multiRaceBets(card) {
 const PICK_MIN_HIT = { 2: 0.14, 3: 0.08, 4: 0.05, 5: 0.03, 6: 0.02 };
 export function buildMultiTicket(races, base, budget, fixed = {}) {
   const legs = races.map((r) => {
-    const cand = r.ranked.filter((h) => h.win_prob > 0);
+    const cand = (r.betRanked || r.ranked).filter((h) => h.win_prob > 0);   // v61: one chip per betting interest — picking #1 already covers #1A
     const fx = fixed[r.number] && fixed[r.number].filter((p) => cand.some((h) => h.pgm === p));
     return { r, cand, sel: fx && fx.length ? cand.filter((h) => fx.includes(h.pgm)) : [cand[0]], locked: !!(fx && fx.length) };
   });
@@ -1244,7 +1262,13 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.confidence = confidence(ranked);
   race.trip = tripPicture(race, ranked, early);
   if (!sim) return race;
-  race.sim = simulate(ranked);
+  // v61 (Marshall, Dec 19): exotics are built from betting INTERESTS, not horses. A coupled entry (1 and 1A —
+  // same owner/trainer) is a single interest at the window: you cannot box #1 with #1A, the tote won't take it.
+  // So the simulation and every ticket run on one row per interest (the better-ranked horse carries the pair's
+  // combined win chance). The cards, grid and pros/cons still show both horses separately.
+  race.betRanked = betInterests(ranked);
+  race.coupled = race.betRanked.length !== ranked.length;
+  race.sim = simulate(race.betRanked);
   race.undercard = undercardConf(race.sim);
   race.trifecta = trifectaCall(race);
   race.exacta = exactaCall(race);
@@ -1356,7 +1380,7 @@ function rankOf(h, hs, key, higherBetter = true) {
 function rivalNames(h, hs, key, higherBetter = true, n = 2) {
   return hs.filter((x) => x !== h && x.m[key] != null)
     .sort((a, b) => (higherBetter ? b.m[key] - a.m[key] : a.m[key] - b.m[key]))
-    .slice(0, n).map((x) => '#' + x.pgm);
+    .slice(0, n).map((x) => '#' + PL(x.pgm));
 }
 const joinAnd = (arr) => (arr.length <= 1 ? arr[0] || '' : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1]);
 
@@ -1428,14 +1452,14 @@ function prosCons(h, hs, race, year) {
   }
   const tags = Object.fromEntries(m.adj);
   if ('lone_speed' in tags) P('Lone speed: only true early horse in the field', 3, 'Trip/Post');
-  if ('speed_duel' in tags) C(`Speed duel likely with ${race.pace.early.filter((x) => x !== h.pgm).map((x) => '#' + x).join(', ')}`, 2, 'Trip/Post');
+  if ('speed_duel' in tags) C(`Speed duel likely with ${race.pace.early.filter((x) => x !== h.pgm).map((x) => '#' + PL(x)).join(', ')}`, 2, 'Trip/Post');
   if ('closer_setup' in tags) P('Hot pace up front sets up his late kick', 2, 'Trip/Post');
   // v27-fix: no separate "First time Lasix" pro here — it duplicated the equip_note-derived
   // pro below (line ~1187) and the two competed for the same low-importance Form slot.
   const tp = race.trip;
   if (tp && !('lone_speed' in tags)) {
     if (m.trip_role === 'leader' && tp.shape !== 'contested' && tp.shape !== 'soft') P('Projected leader — should make the front', 2, 'Trip/Post');
-    else if (m.trip_role === 'pocket' && tp.leader) P(`Projected pocket trip behind #${tp.leader}`, 2, 'Trip/Post');
+    else if (m.trip_role === 'pocket' && tp.leader) P(`Projected pocket trip behind #${PL(tp.leader)}`, 2, 'Trip/Post');
     else if (m.trip_role === 'first-over' && h.rank <= 4 && race.track_size != null && race.track_size <= 0.625) C('Likely has to come first-over — the hard trip', 1, 'Trip/Post');
   }
   const dc = m.drv_change;
@@ -1556,13 +1580,15 @@ function prosCons(h, hs, race, year) {
 // among those, highest win% first, ties broken by the race's own trifecta hit%, then by whether the
 // favorite call itself is STRONG (an extra, independent check that the market agrees).
 export function bestBetOfCard(card) {
+  // v61: a win bet is on the betting interest — #1 pays if #1A wins — so this ranks on the interest's chance
+  const bri = (r) => (r.betRanked || r.ranked)[0];
   const cands = card.races.filter((r) => r.ranked && r.ranked.length >= 3 && r.trifecta && r.trifecta.type === 'KEY');
   if (!cands.length) return null;
-  cands.sort((a, b) => (b.ranked[0].win_prob - a.ranked[0].win_prob) || (b.trifecta.hit - a.trifecta.hit)
+  cands.sort((a, b) => (bri(b).win_prob - bri(a).win_prob) || (b.trifecta.hit - a.trifecta.hit)
     || ((b.fav && b.fav.label === 'STRONG' ? 1 : 0) - (a.fav && a.fav.label === 'STRONG' ? 1 : 0)));
-  const r = cands[0], top = r.ranked[0];
-  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob,
-    why: `#${top.pgm} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
+  const r = cands[0], top = bri(r);
+  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob, coupled_with: top.coupled_with,
+    why: `#${PL(top.pgm)} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
 }
 
 // v47 (Marshall, Dec 14): the single best exacta and the single best trifecta across the whole card —
