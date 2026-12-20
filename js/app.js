@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=66';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=67';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=66';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=66';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=66';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=66';
+} from './engine.js?v=67';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=67';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=67';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=67';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=66', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=67', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1967,8 +1967,12 @@ function pasteMismatch(p) {
   if (!rows.length) return null;
   const tracks = [...new Set(rows.map(([, f]) => f.track).filter(Boolean))];
   const dates = [...new Set(rows.map(([, f]) => f.date).filter(Boolean))];
-  const cardTrack = nameKey(S.card.track);
-  const offTrack = tracks.length && cardTrack && !tracks.some((t) => nameKey(t).includes(cardTrack) || cardTrack.includes(nameKey(t)));
+  // v67 (Marshall, Dec 20): match on the first word too. OTB calls the card "Woodbine (H)" where the program says
+  // "Woodbine Mohawk Park" — neither string contains the other, so whole-name matching cried wolf on a correct paste.
+  const firstWord = (x) => nameKey(String(x || '').split(/[^A-Za-z]+/).filter(Boolean)[0] || '');
+  const cardTrack = nameKey(S.card.track), cardFirst = firstWord(S.card.track);
+  const sameTrack = (t) => { const k = nameKey(t); return (cardTrack && (k.includes(cardTrack) || cardTrack.includes(k))) || (cardFirst && firstWord(t) === cardFirst); };
+  const offTrack = tracks.length && cardTrack && !tracks.some(sameTrack);
   // the card's date is a display string ("December 19, 2026"); if it won't parse, say nothing rather than cry wolf
   const cd = new Date(S.card.date || '');
   const cardYmd = isNaN(+cd) ? null : `${cd.getFullYear()}-${String(cd.getMonth() + 1).padStart(2, '0')}-${String(cd.getDate()).padStart(2, '0')}`;
