@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=68';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=69';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -732,6 +732,8 @@ export function wagerBase(race, name) {
 // Marshall (Nov 16): key the top pick when he's over 25% to win, otherwise box the best picks.
 // v38 (Dec 2): raised to 30% (Marshall's call) — also moved the 5-star cutoff to 37% so the
 // 4-star band (over 30% but under 5-star) doesn't collapse to a near-unused 2-point sliver.
+// v69: sharpening exponent on the finished line — see the note in the scoring step below.
+export const CAL_GAMMA = 1.4;
 export const KEY_AT = 0.30;
 // v68 (Marshall, Dec 20): above this the straight win bet is still shown but flagged as no value. Over the Dec 19
 // payouts the 30-35% band returned +3.1% while 40-50% returned about -60%: those picks win more often and pay
@@ -1293,6 +1295,23 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
     ranked.forEach((h, i) => { h.win_prob = e2[i] / t2; });
     ranked = [...ranked].sort((a, b) => b.win_prob - a.win_prob);
   }
+  // v69 (Marshall, Dec 20): the quoted line came out too flat. Over 4,903 horse-observations in 622 graded races
+  // the stated chance was short of the real one everywhere above 15% and long of it below 10% — horses we called
+  // 20-30% won 25% of the time, 30-40% won 32%, while horses we called 0-10% won only 61% as often as we said.
+  // CAL_GAMMA sharpens the finished line (p^g, renormalised), fitted at 1.4 by 5-fold cross-validation held out
+  // by race night: out-of-sample Brier 0.08930 -> 0.08842, and the worst band goes from 39% off to 8% off.
+  //
+  // Deliberately a DISPLAY calibration only. win_raw keeps the pre-calibration number and every betting decision
+  // still runs on it — the key bars, the star cuts and the simulation were all fitted against that scale, and
+  // Marshall's instruction was to fix the accuracy without betting the picks any harder. Re-sharpening the scale
+  // the bars sit on moved 49% of races over the win bar to 75% and wiped out the keyed exotics entirely, which is
+  // exactly the change he didn't ask for. Re-tune the bars on the calibrated scale only with payout data to fit.
+  ranked.forEach((h) => { h.win_raw = h.win_prob; });
+  if (CAL_GAMMA !== 1) {
+    const sh = ranked.map((h) => Math.pow(Math.max(h.win_raw, 1e-12), CAL_GAMMA));
+    const ts = sh.reduce((a, b) => a + b, 0) || 1;
+    ranked.forEach((h, i) => { h.win_cal = sh[i] / ts; });
+  } else ranked.forEach((h) => { h.win_cal = h.win_raw; });
   ranked.forEach((h, i) => { h.fair_odds = 1 / h.own_prob - 1; h.rank = i + 1; h.pick = CUR_TEMP * Math.log(h.win_prob); });
   race.ranked = ranked;
   dataPowerGrade(ranked);
@@ -1626,7 +1645,7 @@ export function bestBetOfCard(card) {
   cands.sort((a, b) => (bri(b).win_prob - bri(a).win_prob) || (b.trifecta.hit - a.trifecta.hit)
     || ((b.fav && b.fav.label === 'STRONG' ? 1 : 0) - (a.fav && a.fav.label === 'STRONG' ? 1 : 0)));
   const r = cands[0], top = bri(r);
-  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob, coupled_with: top.coupled_with, no_value: top.win_prob > WIN_MAX,
+  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob, win_cal: top.win_cal ?? top.win_prob, coupled_with: top.coupled_with, no_value: top.win_prob > WIN_MAX,
     why: `#${PL(top.pgm)} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
 }
 
