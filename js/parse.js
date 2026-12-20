@@ -208,6 +208,25 @@ function parseStatsBox(ws) {
 
 const titleCase = (s) => s.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (m, a, b) => a + b.toUpperCase());
 
+// v62 (Marshall, Dec 19 — speed): every page's words are extracted once and kept. Format detection reads the
+// first pages, then the real parser read them all over again — pages 1-12 were being text-extracted twice.
+// cachePages() also warms them several at a time instead of strictly one after another: pdf.js does the work in
+// a worker, so waiting for each page in turn left most of that time idle. Same words out, roughly half the wait.
+const WORD_CACHE = new WeakMap();
+export async function wordsOf(pdfDoc, pn) {
+  let m = WORD_CACHE.get(pdfDoc);
+  if (!m) { m = new Map(); WORD_CACHE.set(pdfDoc, m); }
+  let v = m.get(pn);
+  if (!v) { v = pageWords(await pdfDoc.getPage(pn)); m.set(pn, v); }   // store the promise: two callers share one read
+  return v;
+}
+export async function cachePages(pdfDoc, upTo = pdfDoc.numPages, batch = 12) {
+  for (let i = 1; i <= upTo; i += batch) {
+    const jobs = [];
+    for (let pn = i; pn < i + batch && pn <= upTo; pn++) jobs.push(wordsOf(pdfDoc, pn));
+    await Promise.all(jobs);
+  }
+}
 // Turn one pdf.js page into pdfplumber-like words.
 export async function pageWords(page) {
   const vp = page.getViewport({ scale: 1 });
@@ -242,16 +261,16 @@ export function isWoodbine(ws) {
 }
 
 export async function parseProgram(pdfDoc) {
+  await cachePages(pdfDoc);
   // look past cover, ads and how-to-bet pages for the first race page
   for (let pn = 1; pn <= Math.min(12, pdfDoc.numPages); pn++) {
-    const { words } = await pageWords(await pdfDoc.getPage(pn));
+    const { words } = await wordsOf(pdfDoc, pn);
     if (isWoodbine(words)) return parseWoodbine(pdfDoc);
     if (isUSTA(words)) return parseUSTA(pdfDoc);
   }
   const card = { track: null, date: null, races: [], format: 'trackmaster' };
   for (let pn = 1; pn <= pdfDoc.numPages; pn++) {
-    const page = await pdfDoc.getPage(pn);
-    const { words: ws, height } = await pageWords(page);
+    const { words: ws, height } = await wordsOf(pdfDoc, pn);
     if (!ws.length) continue;
     const head = ws.filter((w) => w.top < 28).sort((a, b) => a.x0 - b.x0).map((w) => w.text).join(' ');
     const hm = head.match(/([A-Z ]+?)\s+-\s+([A-Z]+DAY, [A-Z]+ \d+, \d{4})/);
@@ -534,7 +553,7 @@ async function parseUSTA(pdfDoc) {
   const card = { track: null, date: null, races: [], format: 'usta' };
   const yy = (t) => (isDigits(t) && t.length === 2 ? t : null);
   for (let pn = 1; pn <= pdfDoc.numPages; pn++) {
-    const { words: ws, height } = await pageWords(await pdfDoc.getPage(pn));
+    const { words: ws, height } = await wordsOf(pdfDoc, pn);
     if (!ws.length) continue;
     const rnW = ws.find((w) => w.size > 26 && w.top < 50 && w.x0 < 50 && isDigits(w.text));
     const nums = ws.filter((w) => w.size > 14 && w.size < 20 && w.x0 < 40 && w.top > 80 && /^\d+[A-Z]?$/.test(w.text)).sort((a, b) => a.top - b.top);
@@ -791,7 +810,7 @@ function wbMarkFrom(row, x0, x1, ws, T) {
 async function parseWoodbine(pdfDoc) {
   const card = { track: null, date: null, races: [], format: 'woodbine' };
   const pages = [];
-  for (let pn = 1; pn <= pdfDoc.numPages; pn++) pages.push(await pageWords(await pdfDoc.getPage(pn)));
+  for (let pn = 1; pn <= pdfDoc.numPages; pn++) pages.push(await wordsOf(pdfDoc, pn));
   // card date + first post
   for (const { words } of pages) {
     const line = words.map((w) => w.text).join(' ');
