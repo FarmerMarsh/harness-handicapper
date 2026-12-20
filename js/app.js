@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=62';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=63';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=62';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=62';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=62';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=62';
+} from './engine.js?v=63';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=63';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=63';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=63';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -458,7 +458,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=62', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=63', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1958,7 +1958,8 @@ function renderResults() {
         return `<tr><td><input type="checkbox" data-pr="${r.number}" checked aria-label="Use race ${r.number}"></td><td><b>${r.number}</b></td>
         <td>${f.order.map((x) => `#${PL(x)} ${esc(tc(horseOf(r, x)?.name || ''))}`).join(' → ')}</td><td class="muted">${esc(f.how)}</td><td class="muted">${cur.length ? cur.map(PL).join('-') : '—'}</td></tr>`; }).join('')}
       </tbody></table><div class="row" style="margin-top:8px"><button class="btn primary" data-act="apply-results">Apply checked results</button></div>`
-    : '<p class="note">Couldn\'t find any finishing orders in that text. Try including the race numbers, or type them as "1: 3-8-7-2".</p>'}</div>` : ''}`;
+    : '<p class="note">Couldn\'t find any finishing orders in that text. Try including the race numbers, or type them as "1: 3-8-7-2".</p>'}
+    ${(p.skipped || []).length ? `<p class="note">Left out: ${p.skipped.map((n) => `Race ${n}`).join(', ')} — no payouts listed, so ${p.skipped.length === 1 ? "it hasn't" : "they haven't"} gone off yet. Paste again once ${p.skipped.length === 1 ? 'it has' : 'they have'} run.</p>` : ''}</div>` : ''}`;
 }
 function applyResult(n, order) {
   const r = raceOf(n);
@@ -2726,16 +2727,21 @@ document.addEventListener('click', (e) => {
     const text = $('#pasteBox').value;
     // v60: an OffTrackBetting.com results page (select all → copy) brings the payouts along with the order
     const otb = parseOtb(text);
-    let found = {};
+    let found = {}, skipped = [];
     if (otb) {
-      for (const [n, x] of Object.entries(otb)) {
+      // v63: races with no payout attached (not run yet) never come through — see parseOtb
+      skipped = otb.skipped.filter((n) => raceOf(n));
+      for (const [n, x] of Object.entries(otb.races)) {
         const r = raceOf(+n); if (!r) continue;
         const pg = new Set(r.horses.map((h) => h.pgm)), order = x.fin.filter((p) => pg.has(p)).slice(0, 4);
         if (order.length >= 2) found[+n] = { order, how: `OTB results + ${x.ex.length} payout${x.ex.length === 1 ? '' : 's'}`, pay: x };
+        else skipped.push(+n);
       }
     }
-    if (!Object.keys(found).length) found = parseResults(text, S.card);
-    S.pasted = { text, found };
+    // only fall back to the loose text reader when this wasn't an OTB page at all — on a part-run OTB card the
+    // entries of an un-run race read as 1-2-3-4, which is exactly what we just filtered out.
+    if (!otb && !Object.keys(found).length) found = parseResults(text, S.card);
+    S.pasted = { text, found, skipped: [...new Set(skipped)].sort((a, b) => a - b) };
     render();
   } else if (act === 'apply-results') {
     const boxes = [...document.querySelectorAll('[data-pr]')];

@@ -26,13 +26,17 @@ export function comboLegs(combo) {
   return parts.map((p) => p.split(',').map((x) => parseInt(x, 10)).filter(Number.isFinite)).filter((l) => l.length);
 }
 
-// Returns { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…] } },
-// or null when the text doesn't look like an OTB results page.
+// Returns { races: { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…] } },
+//           skipped: [raceNo…] }, or null when the text doesn't look like an OTB results page.
+// v63 (Marshall, Dec 19): a race that hasn't gone off yet is listed on the same page as "# Horse M/L Odds" with the
+// entries in program order and no payouts — pasting mid-card used to import that as a finish of 1-2-3-4. Now a race
+// only counts when a real payout is attached to it (a win/place/show price or an exotic payout); everything else is
+// left alone for you to enter yourself. The morning-line column is never read as money.
 export function parseOtb(text) {
   const clean = String(text || '').replace(/\r/g, '');
   if (!/Bet Type/i.test(clean) || !/\bRace\s+\d{1,2}\s*\n/i.test(clean)) return null;
   const marks = [...clean.matchAll(/(?:^|\n)\s*Race\s+(\d{1,2})\s*\n/gi)];
-  const out = {};
+  const out = {}, skipped = [];
   for (let i = 0; i < marks.length; i++) {
     const n = +marks[i][1];
     const block = clean.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : clean.length);
@@ -40,6 +44,11 @@ export function parseOtb(text) {
     const fin = [], wps = [], ex = [];
     let scr = [];
     let inPay = false;
+    // the column header tells us what this block is: a result ("Driver Win Place Show") or just the entries
+    // with their morning line ("M/L Odds"), which is what an un-run race shows.
+    const hdr = lines.find((l) => /^#\t|^#\s{2,}/.test(l.trim()) || /^#\s*Horse/i.test(l.trim())) || '';
+    const isResult = /\bWin\b/i.test(hdr) && /\bShow\b/i.test(hdr);
+    if (!isResult || /No results for[\s\S]*?yet/i.test(block)) { skipped.push(n); continue; }
     for (let j = 0; j < lines.length; j++) {
       const raw = lines[j], t = raw.trim();
       if (!t) continue;
@@ -77,9 +86,11 @@ export function parseOtb(text) {
         fin.push(pgmOf(one[1])); wps.push([pgmOf(one[1]), ...$]);
       }
     }
-    if (fin.length >= 2) out[n] = { fin, wps, ex, scr };
+    const paid = ex.length > 0 || wps.some((w) => w[1] != null || w[2] != null || w[3] != null);
+    if (fin.length >= 2 && paid) out[n] = { fin, wps, ex, scr };
+    else skipped.push(n);
   }
-  return Object.keys(out).length ? out : null;
+  return Object.keys(out).length || skipped.length ? { races: out, skipped } : null;
 }
 
 // Does a ticket (legs = [[pgm…] per position or per race leg]) cover a winning combination? Any horse of a dead-heat
