@@ -816,3 +816,8 @@ table.frg .frg-conn { font-size: 10.5px; color: var(--muted); font-weight: 400; 
 /* v61: coupled entry note */
 .coupled-note { margin: 10px 0 0; padding: 8px 12px; background: var(--card); border: 1px solid var(--rule); border-left: 4px solid var(--blue); border-radius: 8px; font-size: 13px; }
 .print-root .coupled-note { font-size: 7pt; padding: 5px 8px; margin: 6px 0 0; }
+
+/* v65: a paste that doesn't belong to the loaded card — the one failure that still looks plausible */
+.panel.warnbox { border-color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--card)); margin-top: 12px; }
+.panel.warnbox h3 { color: var(--red); }
+.mismatch { color: var(--red); font-weight: 700; }

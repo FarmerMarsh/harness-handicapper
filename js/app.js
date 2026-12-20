@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=64';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=65';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=64';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=64';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=64';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=64';
+} from './engine.js?v=65';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=65';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=65';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=65';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -458,7 +458,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=64', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=65', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1946,6 +1946,50 @@ function quickResultsGrid() {
   return `<div class="panel"><h3>All races${anyRes ? ` <button class="btn small warn" data-act="clear-card">Clear whole card</button>` : ''}</h3><p class="note">Pick the finishing order for each race — grades instantly, no need to open the race page. "Ex / Tri" is hit/miss on the ticket we actually called (KEY needs that horse to win outright; BOX just needs the boxed horses to land, any order).</p>
     <div class="htable-wrap"><table class="rec quickres"><thead><tr><th>Race</th><th>Post</th><th>1st</th><th>2nd</th><th>3rd</th><th>4th</th><th>Result</th><th>Ex / Tri</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
+// v65 (Marshall, Dec 19): the review panel used to print the program's own horse for each finishing number, so a
+// correct finish pasted onto the wrong card still read as sensible. Print the name the results page gave and flag
+// any number where the two disagree — that is the mismatch worth seeing before applying anything.
+const nameKey = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function nameCell(r, pgm, f) {
+  const otb = (f.names || {})[pgm] || '';
+  const mine = horseOf(r, pgm)?.name || '';
+  const shown = esc(tc(otb || mine));
+  if (!otb || !mine || nameKey(otb) === nameKey(mine)) return `#${PL(pgm)} ${shown}`;
+  return `#${PL(pgm)} <span class="mismatch" title="Your program has ${esc(tc(mine))} as #${PL(pgm)}">${shown} ⚠</span>`;
+}
+// Does this paste even belong to the card that's loaded? Compares the track and date the results page prints
+// against the card, and counts horses whose names disagree.
+function pasteMismatch(p) {
+  if (!p || !S.card) return null;
+  const rows = Object.entries(p.found || {});
+  if (!rows.length) return null;
+  const tracks = [...new Set(rows.map(([, f]) => f.track).filter(Boolean))];
+  const dates = [...new Set(rows.map(([, f]) => f.date).filter(Boolean))];
+  const cardTrack = nameKey(S.card.track);
+  const offTrack = tracks.length && cardTrack && !tracks.some((t) => nameKey(t).includes(cardTrack) || cardTrack.includes(nameKey(t)));
+  // the card's date is a display string ("December 19, 2026"); if it won't parse, say nothing rather than cry wolf
+  const cd = new Date(S.card.date || '');
+  const cardYmd = isNaN(+cd) ? null : `${cd.getFullYear()}-${String(cd.getMonth() + 1).padStart(2, '0')}-${String(cd.getDate()).padStart(2, '0')}`;
+  const offDate = dates.length && cardYmd && !dates.some((d) => { const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if (!m) return true; const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return `${y}-${String(+m[1]).padStart(2, '0')}-${String(+m[2]).padStart(2, '0')}` === cardYmd; });
+  let bad = 0, total = 0;
+  for (const [n, f] of rows) { const r = raceOf(+n); if (!r) continue;
+    for (const pgm of f.order) { const otb = (f.names || {})[pgm], mine = horseOf(r, pgm)?.name; if (!otb || !mine) continue; total++; if (nameKey(otb) !== nameKey(mine)) bad++; } }
+  // one or two names reading differently is just formatting between the program and the results page; a paste that
+  // belongs to another card gets nearly all of them wrong, so only that raises the banner.
+  const wrongCard = total >= 4 && bad > total / 2;
+  if (!offTrack && !offDate && !wrongCard) return null;
+  return { offTrack, offDate, bad: wrongCard ? bad : 0, total, tracks, dates };
+}
+function mismatchHtml(p) {
+  const m = pasteMismatch(p);
+  if (!m) return '';
+  const bits = [];
+  if (m.offTrack) bits.push(`these results are for <b>${esc(m.tracks.join(', '))}</b>, but the card loaded is <b>${esc(S.card.track)}</b>`);
+  if (m.offDate) bits.push(`they are dated <b>${esc(m.dates.join(', '))}</b>, but this card is <b>${esc(S.card.date)}</b>`);
+  if (m.bad) bits.push(`<b>${m.bad} of ${m.total}</b> horse numbers name a different horse than your program does`);
+  return `<div class="panel warnbox"><h3>⚠ This paste may not match the card that's loaded</h3>
+    <p class="note">${bits.join('; ')}. Applying it would put the right finishing order on the wrong horses. Check the track and date at the top of the results page against the program you loaded before you apply anything.</p></div>`;
+}
 function renderResults() {
   const p = S.pasted;
   return `<div class="cardhead"><div><h1>Enter results</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · Pick finishing order below, or paste a results chart.</div></div></div>
@@ -1954,11 +1998,11 @@ function renderResults() {
     <textarea id="pasteBox" placeholder="Paste anything with the results, e.g. the results page text — or type one race per line like:&#10;1: 3-8-7-2&#10;2: 4-3-5-1">${esc(p ? p.text : '')}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn primary" data-act="parse-results">Read results</button><span class="note">Picks up "order of finish", finish lines or horse names in finishing order. <b>OffTrackBetting.com results page:</b> open it, press Ctrl+A then Ctrl+C (⌘A / ⌘C on a Mac), paste here — the payouts come in too, so the Record can show what our bets returned.</span></div>
   </div>
-  ${p ? `<div class="panel" style="margin-top:12px"><h3>Check before applying</h3>
+  ${p ? `${mismatchHtml(p)}<div class="panel" style="margin-top:12px"><h3>Check before applying</h3>
     ${Object.keys(p.found).length ? `<table class="rec"><thead><tr><th>Use</th><th>Race</th><th>Order found</th><th>Read from</th><th>Already entered</th></tr></thead><tbody>
       ${S.card.races.filter((r) => p.found[r.number]).map((r) => { const f = p.found[r.number]; const cur = (S.st.results[r.number] || []).filter(Boolean);
         return `<tr><td><input type="checkbox" data-pr="${r.number}" checked aria-label="Use race ${r.number}"></td><td><b>${r.number}</b></td>
-        <td>${f.order.map((x) => `#${PL(x)} ${esc(tc(horseOf(r, x)?.name || ''))}`).join(' → ')}</td><td class="muted">${esc(f.how)}</td><td class="muted">${cur.length ? cur.map(PL).join('-') : '—'}</td></tr>`; }).join('')}
+        <td>${f.order.map((x) => nameCell(r, x, f)).join(' → ')}</td><td class="muted">${esc(f.how)}</td><td class="muted">${cur.length ? cur.map(PL).join('-') : '—'}</td></tr>`; }).join('')}
       </tbody></table><div class="row" style="margin-top:8px"><button class="btn primary" data-act="apply-results">Apply checked results</button></div>`
     : '<p class="note">Couldn\'t find any finishing orders in that text. Try including the race numbers, or type them as "1: 3-8-7-2".</p>'}
     ${(p.skipped || []).length ? `<p class="note">Left out: ${p.skipped.map((n) => `Race ${n}`).join(', ')} — no payouts listed, so ${p.skipped.length === 1 ? "it hasn't" : "they haven't"} gone off yet. Paste again once ${p.skipped.length === 1 ? 'it has' : 'they have'} run.</p>` : ''}</div>` : ''}`;
@@ -2746,7 +2790,7 @@ document.addEventListener('click', (e) => {
       for (const [n, x] of Object.entries(otb.races)) {
         const r = raceOf(+n); if (!r) continue;
         const pg = new Set(r.horses.map((h) => h.pgm)), order = x.fin.filter((p) => pg.has(p)).slice(0, 4);
-        if (order.length >= 2) found[+n] = { order, how: `OTB results + ${x.ex.length} payout${x.ex.length === 1 ? '' : 's'}`, pay: x };
+        if (order.length >= 2) found[+n] = { order, how: `OTB results + ${x.ex.length} payout${x.ex.length === 1 ? '' : 's'}`, pay: x, names: x.names, track: x.track, date: x.date, dropped: x.fin.filter((p) => !pg.has(p)) };
         else skipped.push(+n);
       }
     }

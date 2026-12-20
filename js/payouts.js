@@ -34,7 +34,8 @@ export function comboLegs(combo) {
   return parts.map((p) => p.split(',').map((x) => parseInt(x, 10)).filter(Number.isFinite)).filter((l) => l.length);
 }
 
-// Returns { races: { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…] } },
+// Returns { races: { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…],
+//                                 names: { [pgm]: horse name }, track, date } },
 //           skipped: [raceNo…] }, or null when the text doesn't look like an OTB results page.
 // v63 (Marshall, Dec 19): a race that hasn't gone off yet is listed on the same page as "# Horse M/L Odds" with the
 // entries in program order and no payouts — pasting mid-card used to import that as a finish of 1-2-3-4. Now a race
@@ -50,7 +51,14 @@ export function parseOtb(text) {
     const block = clean.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : clean.length);
     const lines = block.split('\n');
     const fin = [], wps = [], ex = [];
+    const names = {};
     let scr = [];
+    // v65 (Marshall, Dec 19): each block names its own track and date — "Woodbine (H) · ONE MILE · Purse $15,000 ·
+    // Post 6:30 PM · 12/19/2026". Carried through so the app can check the paste against the card that's loaded:
+    // pasting the right page onto the wrong card is the one way a correct finish still lands on the wrong horses.
+    const meta = (lines.find((l) => /·/.test(l) && /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(l)) || '').split('·').map((x) => x.trim());
+    const track = meta[0] || null;
+    const date = (meta.find((x) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(x))) || null;
     let inPay = false;
     // the column header tells us what this block is: a result ("Driver Win Place Show") or just the entries
     // with their morning line ("M/L Odds"), which is what an un-run race shows.
@@ -87,6 +95,8 @@ export function parseOtb(text) {
         const cells = next.split('\t').map((x) => x.trim());
         if (cells.filter(Boolean).length >= 1 && /[A-Za-z]/.test(next)) {
           const pgm = pgmOf(t), $ = prices(cells, cols);
+          const nm = cells.find((c) => /[A-Za-z]/.test(c) && !/^\$/.test(c));
+          if (nm) names[pgm] = nm;
           fin.push(pgm); wps.push([pgm, ...$]);
           j++;
           continue;
@@ -96,11 +106,12 @@ export function parseOtb(text) {
       const one = raw.match(/^\s*(\d{1,2}[A-Za-z]?)\t+([^\t]*[A-Za-z][^\t]*)\t(.*)$/);
       if (one && fin.length < 5) {
         const $ = prices(one[3].split('\t').map((x) => x.trim()), cols);
+        names[pgmOf(one[1])] = one[2].trim();
         fin.push(pgmOf(one[1])); wps.push([pgmOf(one[1]), ...$]);
       }
     }
     const paid = ex.length > 0 || wps.some((w) => w[1] != null || w[2] != null || w[3] != null);
-    if (fin.length >= 2 && paid) out[n] = { fin, wps, ex, scr };
+    if (fin.length >= 2 && paid) out[n] = { fin, wps, ex, scr, names, track, date };
     else skipped.push(n);
   }
   return Object.keys(out).length || skipped.length ? { races: out, skipped } : null;
