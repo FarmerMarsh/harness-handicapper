@@ -88,6 +88,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
 .btn.ghost { background: transparent; color: #fff; border-color: #3a4a70; white-space: nowrap; }
 .btn.small { padding: 5px 9px; font-size: 13px; }
+/* v64: clearing a result is destructive — mark it, but keep it quiet enough to sit inside a table row */
+.btn.warn { color: var(--red); border-color: #e7b7b7; }
+.btn.warn:hover { border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--card)); }
+h3 .btn.small { margin-left: 8px; vertical-align: middle; font-weight: 600; text-transform: none; letter-spacing: 0; }
+table.quickres td:last-child { text-align: center; }
 
 /* upload */
 .upload { max-width: 640px; margin: 28px auto 0; text-align: center; }

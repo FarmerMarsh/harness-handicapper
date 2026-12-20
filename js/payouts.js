@@ -6,6 +6,14 @@
 const pgmOf = (t) => { const m = String(t || '').trim().match(/^(\d{1,2})([A-Za-z]?)$/); return m ? +m[1] + (m[2] ? (m[2].toUpperCase().charCodeAt(0) - 64) * 100 : 0) : NaN; };
 const bn = (p) => (p >= 100 ? p % 100 : p);
 const money = (s) => (s == null || s === '' ? null : +String(s).replace(/[$,\s]/g, '') || null);
+// The row's trailing cells are the money columns the header listed, in order, padded out to [win, place, show].
+// Empty cells survive the tab split, so a horse that only got show money still lines up.
+function prices(cells, cols) {
+  const tail = cols.length ? cells.slice(-cols.length).map(money) : [];
+  const out = { Win: null, Place: null, Show: null };
+  cols.forEach((c, i) => { out[c] = tail[i] ?? null; });
+  return [out.Win, out.Place, out.Show];
+}
 
 // exotic name → key we use everywhere ('exacta', 'trifecta', 'superfecta', 'dd', 'pick3', …)
 export function betKey(name) {
@@ -47,7 +55,12 @@ export function parseOtb(text) {
     // the column header tells us what this block is: a result ("Driver Win Place Show") or just the entries
     // with their morning line ("M/L Odds"), which is what an un-run race shows.
     const hdr = lines.find((l) => /^#\t|^#\s{2,}/.test(l.trim()) || /^#\s*Horse/i.test(l.trim())) || '';
-    const isResult = /\bWin\b/i.test(hdr) && /\bShow\b/i.test(hdr);
+    // v64 (Marshall, Dec 19): read the money columns off the header instead of assuming three. A race where only
+    // two horses got a price prints "# Horse Driver Win Place" with no Show column (Woodbine does this a lot), and
+    // slicing a fixed three cells off the end then read the driver's name as the win price. An un-run race has no
+    // money column at all — it prints "M/L Odds" — which is what tells the two apart.
+    const cols = ['Win', 'Place', 'Show'].filter((c) => new RegExp(`\\b${c}\\b`, 'i').test(hdr));
+    const isResult = cols.length > 0 && !/M\/L/i.test(hdr);
     if (!isResult || /No results for[\s\S]*?yet/i.test(block)) { skipped.push(n); continue; }
     for (let j = 0; j < lines.length; j++) {
       const raw = lines[j], t = raw.trim();
@@ -73,8 +86,8 @@ export function parseOtb(text) {
         const next = (lines[j + 1] || '');
         const cells = next.split('\t').map((x) => x.trim());
         if (cells.filter(Boolean).length >= 1 && /[A-Za-z]/.test(next)) {
-          const pgm = pgmOf(t), $ = cells.slice(-3).map(money);
-          fin.push(pgm); wps.push([pgm, ...(cells.length >= 5 ? $ : [null, null, null])]);
+          const pgm = pgmOf(t), $ = prices(cells, cols);
+          fin.push(pgm); wps.push([pgm, ...$]);
           j++;
           continue;
         }
@@ -82,7 +95,7 @@ export function parseOtb(text) {
       // same row on one line: "4  Meetmeatthebar  Daniel Dube  $8.12 $4.34 $3.72"
       const one = raw.match(/^\s*(\d{1,2}[A-Za-z]?)\t+([^\t]*[A-Za-z][^\t]*)\t(.*)$/);
       if (one && fin.length < 5) {
-        const $ = one[3].split('\t').map((x) => x.trim()).slice(-3).map(money);
+        const $ = prices(one[3].split('\t').map((x) => x.trim()), cols);
         fin.push(pgmOf(one[1])); wps.push([pgmOf(one[1]), ...$]);
       }
     }

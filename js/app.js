@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=63';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=64';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=63';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=63';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=63';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=63';
+} from './engine.js?v=64';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=64';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=64';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=64';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -458,7 +458,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=63', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=64', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1939,10 +1939,12 @@ function quickResultsGrid() {
     }
     return `<tr><td><a href="#/race/${n}"><b>${n}</b></a></td><td class="muted">${esc(r.post_time || '')}<br>${esc(tc(r.gait))}</td>
       ${['1st', '2nd', '3rd', '4th'].map((lbl, i) => `<td><select data-res="${n}" data-pos="${i}" aria-label="Race ${n} ${lbl}">${resultOpts(r, scrSet, res[i])}</select></td>`).join('')}
-      <td>${status}</td><td>${tix}</td></tr>`;
+      <td>${status}</td><td>${tix}</td>
+      <td>${res.filter(Boolean).length ? `<button class="btn small" data-act="clear-race" data-n="${n}" title="Clear race ${n}">Clear</button>` : '<span class="faint">—</span>'}</td></tr>`;
   }).join('');
-  return `<div class="panel"><h3>All races</h3><p class="note">Pick the finishing order for each race — grades instantly, no need to open the race page. "Ex / Tri" is hit/miss on the ticket we actually called (KEY needs that horse to win outright; BOX just needs the boxed horses to land, any order).</p>
-    <div class="htable-wrap"><table class="rec quickres"><thead><tr><th>Race</th><th>Post</th><th>1st</th><th>2nd</th><th>3rd</th><th>4th</th><th>Result</th><th>Ex / Tri</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  const anyRes = (S.card ? S.card.races : []).some((r) => (S.st.results[r.number] || []).some(Boolean));
+  return `<div class="panel"><h3>All races${anyRes ? ` <button class="btn small warn" data-act="clear-card">Clear whole card</button>` : ''}</h3><p class="note">Pick the finishing order for each race — grades instantly, no need to open the race page. "Ex / Tri" is hit/miss on the ticket we actually called (KEY needs that horse to win outright; BOX just needs the boxed horses to land, any order).</p>
+    <div class="htable-wrap"><table class="rec quickres"><thead><tr><th>Race</th><th>Post</th><th>1st</th><th>2nd</th><th>3rd</th><th>4th</th><th>Result</th><th>Ex / Tri</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 function renderResults() {
   const p = S.pasted;
@@ -1960,6 +1962,16 @@ function renderResults() {
       </tbody></table><div class="row" style="margin-top:8px"><button class="btn primary" data-act="apply-results">Apply checked results</button></div>`
     : '<p class="note">Couldn\'t find any finishing orders in that text. Try including the race numbers, or type them as "1: 3-8-7-2".</p>'}
     ${(p.skipped || []).length ? `<p class="note">Left out: ${p.skipped.map((n) => `Race ${n}`).join(', ')} — no payouts listed, so ${p.skipped.length === 1 ? "it hasn't" : "they haven't"} gone off yet. Paste again once ${p.skipped.length === 1 ? 'it has' : 'they have'} run.</p>` : ''}</div>` : ''}`;
+}
+// v64 (Marshall, Dec 19): take a race's result back out — the finish, the snapshot it was graded against and any
+// imported payouts. What he actually played stays ticked, so re-importing a corrected result keeps his own record.
+function clearRace(n) {
+  delete S.st.results[n];
+  delete S.st.snaps[n];
+  if (S.st.payouts) delete S.st.payouts[n];
+}
+function clearCard() {
+  for (const r of (S.card ? S.card.races : [])) clearRace(r.number);
 }
 function applyResult(n, order) {
   const r = raceOf(n);
@@ -2757,6 +2769,16 @@ document.addEventListener('click', (e) => {
     if (S.card) rescoreAll();
     scheduleLearning(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
+  } else if (act === 'clear-race') {
+    const n = +t.dataset.n;
+    if (confirm(`Clear the result for race ${n}? The finish and any imported payouts go; what you played stays ticked.`)) {
+      clearRace(n); saveState(); if (S.card) rescoreAll(); scheduleLearning(300); render();
+    }
+  } else if (act === 'clear-card') {
+    const nres = (S.card ? S.card.races : []).filter((r) => (S.st.results[r.number] || []).some(Boolean)).length;
+    if (confirm(`Clear all ${nres} result${nres === 1 ? '' : 's'} on this card? Finishes and imported payouts go; what you played stays ticked. This can't be undone.`)) {
+      clearCard(); saveState(); if (S.card) rescoreAll(); scheduleLearning(300); render();
+    }
   } else if (act === 'export') {
     const blob = buildExport();
     if (DESK) saveBlob(blob, `harness-record-${new Date().toISOString().slice(0, 10)}.json`, 'export').then((path) => alert('Record saved to ' + path));
