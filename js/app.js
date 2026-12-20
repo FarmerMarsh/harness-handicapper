@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=65';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=66';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=65';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=65';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=65';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=65';
+} from './engine.js?v=66';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=66';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=66';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=66';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -97,7 +97,7 @@ function applyTheme() {
 const S = {
   key: null, base: null, card: null, st: null,
   mult: { ...DEFAULT_MULT, ...LS.get(MULT_KEY, {}) },
-  tuneOpen: false, hOpen: {}, dirty: false, shared: null, pasted: null, suggestion: null, lastRoute: {},
+  tuneOpen: false, hOpen: {}, dirty: false, shared: null, pasted: null, suggestion: null,
   prefs: { sort: 'pgm', view: 'auto', pickBudget: 5, shareName: '', emailTo: '', ...LS.get(PREF_KEY, {}) },
   driverTable: [], today: null, year: null, bets: [],
 };
@@ -321,11 +321,13 @@ function showBusy(msg) {
 function switchTo(key, hash) {
   const card = getCard(key);
   if (!card) return;
-  if (S.key) S.lastRoute[S.key] = location.hash || '#/';
   openCard(key, card);
   scheduleLearning(800);   // v22: refresh the pool for this track (post-index + cross-night Trends), even with 0 local results yet
   const m = (hash || '').match(/race\/(\d+)/);
-  let to = hash ?? S.lastRoute[key] ?? '#/';
+  // v66 (Marshall, Dec 19): switching tracks lands on the card page every time. It used to reopen whatever page
+  // you were last on for that track, which meant hopping tracks mid-card dropped you on a race or the Record.
+  // A link that names its own destination (an undercard race link) still goes there.
+  let to = hash ?? '#/';
   if (m && !card.races.some((r) => r.number === +m[1])) to = '#/';
   if (location.hash === to) render(); else location.hash = to;
 }
@@ -458,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=65', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=66', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
