@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=67';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=68';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -7,11 +7,11 @@ import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, BASE_V, CAL,
-} from './engine.js?v=67';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=67';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=67';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=67';
+  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
+} from './engine.js?v=68';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=68';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=68';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=68';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=67', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=68', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1183,7 +1183,7 @@ function playsHtml() {
   const run = (n) => (finOf(n).length ? ' run' : '');
   const card = (lbl, body, n) => `<div class="nb-card${n != null ? run(n) : ''}"><div class="nb-lbl">${lbl}</div>${body}</div>`;
   const bbHtml = card('BEST BET', bb
-    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${PL(bb.pgm)} ${esc(tc(horseOf(rOf(bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win${settleChip(bb.race, 'win', bb.pgm)}</div>`
+    ? `<a href="#/race/${bb.race}"><b>R${bb.race} #${PL(bb.pgm)} ${esc(tc(horseOf(rOf(bb.race), bb.pgm).name))}</b></a><div class="nb-det">${Math.round(bb.win_prob * 100)}% to win${bb.no_value ? ' <span class="novalue" title="Picks this short have not covered their price in the Record — the exotics on this race still stand">no value at this price</span>' : ''}${settleChip(bb.race, 'win', bb.pgm)}</div>`
     : `<div class="nb-det faint">No standout clears ${Math.round(KEY_AT_EXOTIC * 100)}% tonight.</div>`, bb && bb.race);
   const exoCard = (lbl, x, kind) => card(lbl, `<a href="#/race/${x.race}"><b>R${x.race} ${esc(x.text)}</b></a><div class="nb-det">${esc(tc(x.type))} · model hit ~${Math.round(x.hit * 100)}% · ${dollars(x.cost)}${settleChip(x.race, kind, rOf(x.race)[kind])}</div>`, x.race);
   const pickHtml = pickN
@@ -1217,7 +1217,10 @@ function playsHtml() {
     ${box('More trifectas', ol(moreTri.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.trifecta.type))} ${esc(r.trifecta.text)}</b>`)} <span class="muted">${r.trifecta.conf}/5 · ${dollars(r.trifecta.cost)} · ~${Math.round(r.trifecta.hit * 100)}%</span>${settleChip(r.number, 'trifecta', r.trifecta)}`))))}
     ${box('More exactas', ol(moreEx.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.exacta.type))} ${esc(r.exacta.text)}</b>`)} <span class="muted">${r.exacta.conf}/5 · ${dollars(r.exacta.cost)} · ~${Math.round(r.exacta.hit * 100)}%</span>${settleChip(r.number, 'exacta', r.exacta)}`))))}
     ${box('Superfectas', ol(H.sups.map((r) => li(r.number, `${lnk(r.number, `<b>R${r.number} ${esc(tc(r.superfecta.type))} ${esc(r.superfecta.text)}</b>`)} <span class="muted">${dollars(r.superfecta.cost)} · ~${Math.round(r.superfecta.hit * 100)}%</span>${settleChip(r.number, 'superfecta', r.superfecta)}`))))}
-    ${box('<span class="gv">Good value</span> <span class="muted">ML → our line</span>', ol(H.good.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${settleChip(r.number, 'win', h.pgm)}`))))}
+    <!-- v68 (Marshall, Dec 20): the Good value box used to sit here as a bet. Across 866 calls those horses won
+         7.5% while the ones flagged bad value won 16.7%, and our line scored no better than the morning line on
+         them, so they are no longer presented as plays. The flags still show on the race page, in the grid and in
+         the Record's accuracy panel. -->
     ${box('<span class="bv">Bad value</span> <span class="muted">bet against</span>', ol(H.bad.slice(0, 6).map(({ r, h }) => li(r.number, `${lnk(r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} ${esc(h.ml)} → <b>${esc(h.line)}</b>${finOf(r.number).length ? (finOf(r.number)[0] === h.pgm ? ' <span class="settle miss">won anyway</span>' : ' <span class="settle hit">✓ lost</span>') : ''}`))))}
     ${box('Pick 3 / 4 / 5 &amp; doubles', H.plans.length ? `${plays.length ? `<ul class="plain">${plays.map(({ b, t }) => `<li><b class="gv">PLAY</b> <a href="#/picks">${esc(b.name)} R${b.races[0]}–${b.races[b.races.length - 1]}</a> ${ticketLine(t)} = <b>${dollars(t.cost)}</b>${pickSettle(b, t)}</li>`).join('')}</ul>` : '<p class="note">No pick plays tonight.</p>'}${nPass ? `<p class="note"><a href="#/picks">${nPass} passed</a> — no good-value horse to build around or too spread out.</p>` : ''}` : '<p class="note">No multi-race wagers on this card.</p>')}
   </div></section>`;
@@ -2112,7 +2115,7 @@ function recordTables(sum, rows) {
   const calAny = sum.cal.some((c) => c.n);
   return `<div class="grid2">
     <div class="panel"><h3>Winners by confidence</h3><table class="rec"><thead><tr><th>Confidence</th><th>Won</th><th>Win %</th><th>In the money</th></tr></thead><tbody>${conf || '<tr><td colspan="4" class="muted">No graded races yet</td></tr>'}</tbody></table>
-      <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}${sum.goodbet.n ? prow('Good-value horses, $2 to win', sum.goodbet) : ''}</tbody></table></div>
+      <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}</tbody></table></div>
     <div class="panel"><h3>Main plays${sum.onlyPlayed ? ' — played' : ''}</h3><table class="rec">${th}<tbody>${plays}</tbody></table>
       <p class="note">Wagered is at the program's base amount.</p>${paidNote}</div>
     <div class="panel"><h3>Value horses</h3><table class="rec"><thead><tr><th>Flag</th><th>Horses</th><th>Won</th><th>ML says</th><th>In the money</th></tr></thead><tbody>${vr('Good value', sum.val.good, 'gv')}${vr('Bad value', sum.val.bad, 'bv')}</tbody></table>

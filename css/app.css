@@ -821,3 +821,7 @@ table.frg .frg-conn { font-size: 10.5px; color: var(--muted); font-weight: 400; 
 .panel.warnbox { border-color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--card)); margin-top: 12px; }
 .panel.warnbox h3 { color: var(--red); }
 .mismatch { color: var(--red); font-weight: 700; }
+
+/* v68: a win pick too short to cover its price — a warning beside the bet, not a refusal to show it */
+.novalue { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .02em; color: var(--orange); border: 1px solid var(--orange); background: color-mix(in srgb, var(--orange) 8%, transparent); }

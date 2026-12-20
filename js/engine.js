@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=67';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=68';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -589,6 +589,8 @@ function mulberry32(a) {
 // v55 (Marshall, Dec 19): place discounts fitted on 481 graded races (Lo/Bacon-Shone style). Without them the
 // recalibrated win line overstated exotics (trifecta box said 18.9%, hit 11.4%); with them 11.4% / 11.4%,
 // exacta box 19.6% / 19.8%.
+// A three-horse box costs 6 combos; above this much we key instead (v68).
+export const BOX_MAX = 3;
 export const PLACE_L2 = 0.77, PLACE_L3 = 0.52;
 // one row per betting interest: the best-ranked horse of each coupled pair, carrying the pair's win chance
 function betInterests(ranked) {
@@ -731,6 +733,10 @@ export function wagerBase(race, name) {
 // v38 (Dec 2): raised to 30% (Marshall's call) — also moved the 5-star cutoff to 37% so the
 // 4-star band (over 30% but under 5-star) doesn't collapse to a near-unused 2-point sliver.
 export const KEY_AT = 0.30;
+// v68 (Marshall, Dec 20): above this the straight win bet is still shown but flagged as no value. Over the Dec 19
+// payouts the 30-35% band returned +3.1% while 40-50% returned about -60%: those picks win more often and pay
+// too little to cover it. The pick and the exotics are unchanged — only the win bet carries the warning.
+export const WIN_MAX = 0.40;
 // v47 (Marshall, Dec 14): a second, higher bar just for exotics — the win-pick grading and the 5-star
 // confidence cutoff stay on KEY_AT (30%). A trifecta/exacta only gets keyed when the top horse clears
 // KEY_AT_EXOTIC (33.5%) on his own; short of that, box the top 2 (exacta) / top 3 (trifecta) by rank —
@@ -808,6 +814,17 @@ function trifectaCall(race) {
       strength: `Winner ${pc(0)}% to win (${Math.round(KEY_AT_EXOTIC * 100)}%+) — key him, #${PL(pg(1))}/#${PL(pg(2))} for 2nd, #${PL(pg(1))}/#${PL(pg(2))}/#${PL(pg(3))} for 3rd.` };
   }
   const top = [pg(0), pg(1), pg(2)];
+  // v68 (Marshall, Dec 20): where a three-horse box would cost more than BOX_MAX, key instead. Over the Dec 19
+  // payouts the $6 boxes returned -44.6% on 31% of everything staked, while the key shape returned +16.5%; the
+  // cheap boxes ($1.20 at Woodbine, $3 at Dayton) were not the problem, so only the dear ones convert. Trying it
+  // for a few nights — the top horse is under the 45% bar here, so this keys a horse we're less sure of.
+  if (6 * base > BOX_MAX && rk.length >= 4) {
+    const second = [pg(1), pg(2)], third = [pg(1), pg(2), pg(3)];
+    const legs = [[pg(0)], second, third];
+    const hit = triLegsHit(race, [[0], [1, 2], [1, 2, 3]]);
+    return { type: 'KEY', text: `#${PL(pg(0))} key / ${second.map((x) => '#' + PL(x)).join(',')} for 2nd / add #${PL(pg(3))} for 3rd`, legs, combos: countCombos(legs), cost: countCombos(legs) * base, hit, base, caution, conf: starsFor(hit, TRI_CUTS), boxed_down: true,
+      strength: `No standout at ${Math.round(KEY_AT_EXOTIC * 100)}%+ (top horse ${pc(0)}%), but a #${top.map(PL).join('-#')} box costs $${(6 * base).toFixed(2)} here — key #${PL(pg(0))} instead, #${PL(pg(1))}/#${PL(pg(2))} for 2nd, #${PL(pg(1))}/#${PL(pg(2))}/#${PL(pg(3))} for 3rd.` };
+  }
   const legs = [top, top, top];
   return { type: 'BOX', text: top.map((x) => '#' + PL(x)).join('-') + ' box', legs, combos: 6, cost: 6 * base, hit: s.box3, base, caution, conf: starsFor(s.box3, TRI_CUTS),
     strength: `No standout at ${Math.round(KEY_AT_EXOTIC * 100)}%+ (top horse ${pc(0)}%) — box our top three in the order we have them, #${top.map(PL).join('-#')}.` };
@@ -818,7 +835,7 @@ function exactaCall(race) {
   const pg = (i) => rk[i].pgm;
   const b = base ?? 1;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base: b, legs: null };
-  if (race.trifecta.type === 'KEY') return { type: 'KEY', text: `#${PL(pg(0))} key over #${PL(pg(1))}, #${PL(pg(2))}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
+  if (race.trifecta.type === 'KEY' && !race.trifecta.boxed_down) return { type: 'KEY', text: `#${PL(pg(0))} key over #${PL(pg(1))}, #${PL(pg(2))}`, legs: [[pg(0)], [pg(1), pg(2)]], combos: 2, cost: 2 * b, hit: s.ex_key_1_over_23, base: b, conf: starsFor(s.ex_key_1_over_23, EX_CUTS) };
   const top = [pg(0), pg(1)];
   return { type: 'BOX', text: top.map((x) => '#' + PL(x)).join('-') + ' box', legs: [top, top], combos: 2, cost: 2 * b, hit: s.ex_box2, base: b, conf: starsFor(s.ex_box2, EX_CUTS) };
 }
@@ -831,11 +848,11 @@ function superfectaCall(race) {
   // top pick over the next three (6 combos), never a 24-combo box.
   // Marshall (Nov 16): only with a key AND at least two strong horses behind him (each 14%+ to win)
   const strong2 = rk[1].win_prob >= 0.14 && rk[2].win_prob >= 0.14;
-  if (race.trifecta.type === 'KEY' && strong2) {
+  if (race.trifecta.type === 'KEY' && !race.trifecta.boxed_down && strong2) {
     const u = [pg(1), pg(2), pg(3)];
     return { type: 'KEY', text: `#${PL(pg(0))} over ${u.map((x) => '#' + PL(x)).join(', ')}`, legs: [[pg(0)], u, u, u], combos: 6, cost: 6 * base, hit: s.sf_key_1_over_234, base };
   }
-  return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: s.sf_key_1_over_234, base, legs: null, why: race.trifecta.type === 'KEY' ? 'needs two strong horses behind the key' : 'only played when the trifecta is a key' };
+  return { type: 'PASS', text: 'pass', combos: 0, cost: 0, hit: s.sf_key_1_over_234, base, legs: null, why: race.trifecta.type === 'KEY' && !race.trifecta.boxed_down ? 'needs two strong horses behind the key' : 'only played when the trifecta is a key' };
 }
 
 // v39 (Marshall, Dec 5): a ticket deliberately built around a horse the market is mispricing, even when our
@@ -1603,12 +1620,13 @@ function prosCons(h, hs, race, year) {
 export function bestBetOfCard(card) {
   // v61: a win bet is on the betting interest — #1 pays if #1A wins — so this ranks on the interest's chance
   const bri = (r) => (r.betRanked || r.ranked)[0];
-  const cands = card.races.filter((r) => r.ranked && r.ranked.length >= 3 && r.trifecta && r.trifecta.type === 'KEY');
+  // v68: a trifecta converted from a dear box isn't a genuine standout, so it doesn't make a race the night's best bet
+  const cands = card.races.filter((r) => r.ranked && r.ranked.length >= 3 && r.trifecta && r.trifecta.type === 'KEY' && !r.trifecta.boxed_down);
   if (!cands.length) return null;
   cands.sort((a, b) => (bri(b).win_prob - bri(a).win_prob) || (b.trifecta.hit - a.trifecta.hit)
     || ((b.fav && b.fav.label === 'STRONG' ? 1 : 0) - (a.fav && a.fav.label === 'STRONG' ? 1 : 0)));
   const r = cands[0], top = bri(r);
-  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob, coupled_with: top.coupled_with,
+  return { race: r.number, pgm: top.pgm, win_prob: top.win_prob, coupled_with: top.coupled_with, no_value: top.win_prob > WIN_MAX,
     why: `#${PL(top.pgm)} in Race ${r.number} — ${Math.round(top.win_prob * 100)}% to win, the clearest standout on the card tonight.` };
 }
 
