@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=71';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=72';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=71';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=71';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=71';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=71';
+} from './engine.js?v=72';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=72';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=72';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=72';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -97,7 +97,7 @@ function applyTheme() {
 const S = {
   key: null, base: null, card: null, st: null,
   mult: { ...DEFAULT_MULT, ...LS.get(MULT_KEY, {}) },
-  tuneOpen: false, hOpen: {}, dirty: false, shared: null, pasted: null, suggestion: null,
+  tuneOpen: false, hOpen: {}, dirty: false, shared: null, pasted: null, suggestion: null, cmp: null,
   prefs: { sort: 'pgm', view: 'auto', pickBudget: 5, shareName: '', emailTo: '', ...LS.get(PREF_KEY, {}) },
   driverTable: [], today: null, year: null, bets: [],
 };
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=71', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=72', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1517,6 +1517,75 @@ function tripTag(trip, pgm) {
   if (trip.cover === pgm) return 'Closer';
   return '';
 }
+// v72 (Marshall, Dec 21): head-to-head. Tick 2 or 3 horses in the Full Race Grid and this shows the races they
+// have actually been in together — same date, same track, same race number in their past lines — and who beat
+// whom. On the Dec 19 Yonkers card there were 102 such meetings across nine races, so most comparisons have
+// real history behind them rather than a projection.
+const MONS3 = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+function ppDate(d) {
+  const m = String(d || '').match(/^(\d{1,2})([A-Za-z]{3})(\d{2})$/);
+  if (!m) return 0;
+  const mo = MONS3[m[2].toLowerCase()];
+  return mo == null ? 0 : Date.UTC(2000 + +m[3], mo, +m[1]);
+}
+const finNum = (x) => { const v = parseInt(x && x.finish, 10); return Number.isFinite(v) ? v : null; };
+const ppTrack = (t) => String(t || '').replace(/[^A-Za-z0-9]+$/, '').trim();
+const ppRaceNo = (n) => (String(n || '').match(/\d+/) || [''])[0];
+function meetingsFor(r, pgms) {
+  const hs = pgms.map((p) => horseOf(r, p)).filter(Boolean);
+  const idx = new Map();
+  for (const h of hs) {
+    for (const x of (h.pp || [])) {
+      if (!x || !x.date || !x.race_no || !x.track || x.scratched) continue;
+      const k = `${x.date}|${x.track}|${x.race_no}`;
+      if (!idx.has(k)) idx.set(k, { date: x.date, track: x.track, race_no: x.race_no, cls: x.cls, purse: x.purse, by: new Map() });
+      idx.get(k).by.set(h.pgm, x);
+    }
+  }
+  return [...idx.values()].filter((m) => m.by.size >= 2).sort((a, b) => ppDate(b.date) - ppDate(a.date));
+}
+function compareHtml(r) {
+  const sel = (S.cmp && S.cmp.race === r.number) ? S.cmp.pgms.filter((p) => horseOf(r, p)) : [];
+  if (!sel.length) return '';
+  if (sel.length === 1) return `<div class="cmp-hint">Tick one or two more horses to compare them head to head. <button class="btn small" data-act="cmp-clear">Clear</button></div>`;
+  const hs = sel.map((p) => horseOf(r, p));
+  const meets = meetingsFor(r, sel);
+  // who has finished ahead of whom, over the races they were both in
+  const lines = [];
+  for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) {
+    const a = hs[i], b = hs[j];
+    let aw = 0, bw = 0, n = 0;
+    for (const m of meets) {
+      const fa = finNum(m.by.get(a.pgm)), fb = finNum(m.by.get(b.pgm));
+      if (fa == null || fb == null) continue;
+      n++; if (fa < fb) aw++; else if (fb < fa) bw++;
+    }
+    if (!n) { lines.push(`<li><b>#${PL(a.pgm)}</b> and <b>#${PL(b.pgm)}</b> have no race together with both finishes recorded.</li>`); continue; }
+    const over = `over ${n} meeting${n === 1 ? '' : 's'}.`;
+    lines.push(aw === bw
+      ? `<li><b>#${PL(a.pgm)} ${esc(tc(a.name))}</b> and <b>#${PL(b.pgm)} ${esc(tc(b.name))}</b> are level at ${aw}-${bw} ${over}</li>`
+      : `<li><b>#${PL(aw > bw ? a.pgm : b.pgm)} ${esc(tc(aw > bw ? a.name : b.name))}</b> has finished ahead of <b>#${PL(aw > bw ? b.pgm : a.pgm)} ${esc(tc(aw > bw ? b.name : a.name))}</b> ${Math.max(aw, bw)}-${Math.min(aw, bw)} ${over}</li>`);
+  }
+  const head = hs.map((h) => `<th><b>#${PL(h.pgm)}</b> ${esc(tc(h.name))}<span class="s">our ${h.rank}${ORD_SUF(h.rank)} · ${wpct(h)}% · ML ${esc(h.ml || '—')}</span></th>`).join('');
+  const body = meets.map((m) => {
+    const cells = hs.map((h) => {
+      const x = m.by.get(h.pgm);
+      if (!x) return '<td class="cmp-absent">—<span class="s">not in this race</span></td>';
+      const f = finNum(x);
+      const best = f != null && hs.every((o) => { const y = m.by.get(o.pgm), g = finNum(y); return !y || g == null || f <= g; });
+      return `<td class="${best ? 'cmp-best' : ''}"><b>${f != null ? f + ORD_SUF(f) : '—'}</b>${x.beaten != null && x.beaten !== '' && +x.beaten > 0 ? `<span class="s">bt ${esc(String(x.beaten))}</span>` : ''}${x.odds_raw ? `<span class="s">@${esc(String(x.odds_raw))}</span>` : ''}</td>`;
+    }).join('');
+    return `<tr><td class="l"><b>${esc(m.date)}</b><span class="s">${esc(ppTrack(m.track))}${ppRaceNo(m.race_no) ? ` R${esc(ppRaceNo(m.race_no))}` : ''}</span></td>
+      <td class="l">${esc(m.cls || '—')}${m.purse ? `<span class="s">$${(+m.purse).toLocaleString()}</span>` : ''}</td>${cells}</tr>`;
+  }).join('');
+  return `<div class="panel cmp"><h3>Head to head <button class="btn small" data-act="cmp-clear">Clear</button></h3>
+    ${lines.length ? `<ul class="cmp-sum">${lines.join('')}</ul>` : ''}
+    ${meets.length
+      ? `<div class="htable-wrap"><table class="rec cmptab"><thead><tr><th>Race</th><th>Class</th>${head}</tr></thead><tbody>${body}</tbody></table></div>
+         <p class="note">Every past race these horses were both in, newest first — taken from their own past-performance lines, not a projection. The best finisher of the ticked horses is highlighted in each row.</p>`
+      : `<p class="note">These horses have never met — no race appears in both their past-performance lines.</p>`}</div>`;
+}
+const ORD_SUF = (n) => (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 function fullRaceGridHtml(r) {
   const hs = r.ranked;
   if (hs.length < 2) return '';
@@ -1552,7 +1621,9 @@ function fullRaceGridHtml(r) {
     const tag = tripTag(r.trip, h.pgm);
     // v61 (Marshall, Dec 19): driver / trainer under each horse's name (a late driver change shows the new driver)
     const conn = [h.driver ? `D: ${esc(tc(h.driver))}${h.drv_changed ? ' <span class="muted">(chg)</span>' : ''}` : '', h.trainer ? `T: ${esc(tc(h.trainer))}` : ''].filter(Boolean).join(' · ');
-    return `<tr><td>${PL(h.pgm)}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}${conn ? `<div class="frg-conn">${conn}</div>` : ''}</td>` +
+    const ticked = !!(S.cmp && S.cmp.race === r.number && S.cmp.pgms.includes(h.pgm));
+    return `<tr${ticked ? ' class="cmp-on"' : ''}><td class="cmp-cell"><input type="checkbox" class="cmpbox" data-cmp="${h.pgm}" data-cmprace="${r.number}"${ticked ? ' checked' : ''} aria-label="Compare #${PL(h.pgm)}"></td>` +
+      `<td>${PL(h.pgm)}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}${conn ? `<div class="frg-conn">${conn}</div>` : ''}</td>` +
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
       `<td>${trendCell(h)}</td>` +
       `<td>${c(bands.fin5, i, h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—')}</td>` +
@@ -1571,8 +1642,8 @@ function fullRaceGridHtml(r) {
       `<td>${h.rank}</td></tr>`;
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
-  return `<div class="sec-label">Full Race Grid</div>${legend}<div class="grid-wrap"><table class="frg pin2">
-    <thead><tr><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>L5 Fin</th><th>Avg Time L3</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+  return `<div class="sec-label">Full Race Grid</div>${compareHtml(r)}${legend}<div class="grid-wrap"><table class="frg pin3">
+    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>L5 Fin</th><th>Avg Time L3</th><th>Opening ¼</th><th>Middle Race</th><th>Closing ¼</th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <details class="grid-note gridhelp"><summary>How to read this table</summary>L5 Fin, Opening/Middle/Closing ¼ and Beaten are plain averages over the horse's last 5 real starts (separate from the scoring engine's own windows); Avg Time L3 is the same kind of plain average mile time, just over the last 3; Middle Race is the 1/4-to-3/4-pole stretch. Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
@@ -2893,6 +2964,8 @@ document.addEventListener('click', (e) => {
     if (S.card) rescoreAll();
     scheduleLearning(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
+  } else if (act === 'cmp-clear') {
+    S.cmp = null; render();
   } else if (act === 'clear-race') {
     const n = +t.dataset.n;
     if (confirm(`Clear the result for race ${n}? The finish and any imported payouts go; what you played stays ticked.`)) {
@@ -2917,6 +2990,17 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.plays) {
     const books = LS.get(TRACKS_KEY, {}); books[t.dataset.plays] = { ...(books[t.dataset.plays] || { cards: {} }), plays: t.value }; LS.set(TRACKS_KEY, books);
     if (S.key) rescoreAll(); render(); return;
+  }
+  if (t.dataset.cmp) {
+    const pgm = +t.dataset.cmp, rn = +t.dataset.cmprace;
+    if (!S.cmp || S.cmp.race !== rn) S.cmp = { race: rn, pgms: [] };
+    const set = S.cmp.pgms.filter((x) => x !== pgm);
+    // three at a time is the limit — a fourth drops the one ticked longest ago
+    if (t.checked) { set.push(pgm); while (set.length > 3) set.shift(); }
+    S.cmp.pgms = set;
+    if (!set.length) S.cmp = null;
+    render();
+    return;
   }
   if (t.dataset.res) {
     const n = +t.dataset.res;

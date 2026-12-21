@@ -793,6 +793,11 @@ details.gridhelp > summary { cursor: pointer; color: var(--muted); font-size: 12
 details.gridhelp[open] > summary { margin-bottom: 4px; }
 
 /* v59: Full Race Grid keeps PP + Horse visible while scrolling sideways (screen only) */
+table.frg.pin3 th:nth-child(1), table.frg.pin3 td:nth-child(1) { position: sticky; left: 0; z-index: 2; background: var(--card); }
+table.frg.pin3 th:nth-child(2), table.frg.pin3 td:nth-child(2) { position: sticky; left: 30px; z-index: 2; background: var(--card); }
+table.frg.pin3 th:nth-child(3), table.frg.pin3 td:nth-child(3) { position: sticky; left: 64px; z-index: 2; background: var(--card); box-shadow: 2px 0 0 var(--rule); }
+table.frg.pin3 thead th:nth-child(1), table.frg.pin3 thead th:nth-child(2), table.frg.pin3 thead th:nth-child(3) { z-index: 3; background: var(--panel2); }
+.print-root table.frg.pin3 th, .print-root table.frg.pin3 td { position: static !important; box-shadow: none !important; }
 table.frg.pin2 th:nth-child(1), table.frg.pin2 td:nth-child(1) { position: sticky; left: 0; z-index: 2; min-width: 34px; width: 34px; background: var(--card); }
 table.frg.pin2 th:nth-child(2), table.frg.pin2 td:nth-child(2) { position: sticky; left: 34px; z-index: 2; background: var(--card); box-shadow: 6px 0 6px -6px rgba(0,0,0,.25); }
 table.frg.pin2 thead th:nth-child(1), table.frg.pin2 thead th:nth-child(2) { z-index: 3; background: var(--panel2); }
@@ -836,3 +841,21 @@ table.payouts .pv { display: block; font-size: 13px; line-height: 1.5; white-spa
 table.payouts .po-pl { text-align: right; white-space: nowrap; }
 tr.po-pend td { background: var(--tint); }
 .panel.po-tot { border-top: 3px solid var(--navy); }
+
+/* v72: head-to-head compare */
+.cmp-cell { width: 30px; text-align: center; padding-left: 4px !important; padding-right: 4px !important; }
+.cmpbox { width: 15px; height: 15px; cursor: pointer; accent-color: var(--navy); }
+table.frg tr.cmp-on > td { background: var(--gold-l); }
+.cmp-hint { margin: 8px 0; padding: 8px 12px; border: 1px dashed var(--rule); border-radius: 9px; font-size: 13px; color: var(--muted); }
+.panel.cmp { margin: 10px 0 12px; border-top: 3px solid var(--gold); }
+.panel.cmp h3 .btn.small { margin-left: 8px; font-weight: 600; text-transform: none; letter-spacing: 0; vertical-align: middle; }
+ul.cmp-sum { margin: 6px 0 10px; padding-left: 20px; }
+ul.cmp-sum li { margin: 3px 0; font-size: 14px; }
+table.cmptab th { vertical-align: bottom; }
+table.cmptab th .s, table.cmptab td .s { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+table.cmptab td { text-align: center; }
+table.cmptab td.l { text-align: left; white-space: nowrap; }
+table.cmptab td.cmp-best { background: var(--row-hot); }
+table.cmptab td.cmp-best b { color: var(--green-ink); }
+table.cmptab td.cmp-absent { color: var(--faint); }
+.print-root .cmp-cell, .print-root .cmpbox, .print-root .panel.cmp, .print-root .cmp-hint { display: none !important; }
