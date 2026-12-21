@@ -859,3 +859,11 @@ table.cmptab td.cmp-best { background: var(--row-hot); }
 table.cmptab td.cmp-best b { color: var(--green-ink); }
 table.cmptab td.cmp-absent { color: var(--faint); }
 .print-root .cmp-cell, .print-root .cmpbox, .print-root .panel.cmp, .print-root .cmp-hint { display: none !important; }
+
+/* v73: the grid's numbers transposed for the ticked horses */
+.cmp-sub { margin: 12px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.panel.cmp .cmp-sub:first-of-type { margin-top: 4px; }
+table.cmpnum th.l { text-align: left; white-space: nowrap; font-weight: 600; background: var(--tint); }
+table.cmpnum th.l .s { display: block; font-size: 10px; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }
+table.cmpnum td { text-align: center; white-space: nowrap; }
+table.cmpnum .trend-dot { vertical-align: middle; }

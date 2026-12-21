@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=72';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=73';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=72';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=72';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=72';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=72';
+} from './engine.js?v=73';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=73';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=73';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=73';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=72', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=73', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1544,6 +1544,44 @@ function meetingsFor(r, pgms) {
   }
   return [...idx.values()].filter((m) => m.by.size >= 2).sort((a, b) => ppDate(b.date) - ppDate(a.date));
 }
+// v73 (Marshall, Dec 21): the same numbers the Full Race Grid carries, turned on their side so the ticked
+// horses sit next to each other a row at a time. The grid's own bandAhead() needs three values to band and
+// ranks against the whole field, which isn't the question here — this marks the better of the ticked horses
+// only, using the same direction per metric the grid uses (dir 1 = higher is better, -1 = lower).
+const CMP_METRICS = [
+  { k: 'Data Rtg', dir: 1, q: (v) => Math.round(v), v: (h) => h.dataPower, f: (h) => (h.dataGrade ? `<b class="frg-grade grade-${h.dataGrade}">${h.dataGrade}</b> ${h.dataPower ?? '—'}` : (h.dataPower ?? '—')) },
+  { k: 'Trend', dir: 0, v: () => null, f: (h) => (h.m.trend_label ? `<span class="trend-dot trend-${{ Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' }[h.m.trend_label]}"></span> ${esc(h.m.trend_label)}` : '—') },
+  { k: 'L5 Fin', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_fin5, f: (h) => (h.m.avg_fin5 != null ? h.m.avg_fin5.toFixed(1) : '—') },
+  { k: 'Avg Time L3', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark3, f: (h) => fmtTime(h.m.avg_mark3) || '—' },
+  { k: 'Opening ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_open5, f: (h) => (h.m.avg_open5 != null ? h.m.avg_open5.toFixed(1) : '—') },
+  { k: 'Middle Race', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_midhalf5, f: (h) => (h.m.avg_midhalf5 != null ? h.m.avg_midhalf5.toFixed(1) : '—') },
+  { k: 'Closing ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_close5, f: (h) => (h.m.avg_close5 != null ? h.m.avg_close5.toFixed(1) : '—') },
+  { k: 'Year Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_win) : '—') },
+  { k: 'Year Top 3 %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_top3) : '—') },
+  { k: 'Life Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.life_starts >= 5 ? h.m.life_win : null), f: (h) => (h.m.life_starts >= 5 ? pct0(h.m.life_win) : '—') },
+  { k: 'Year Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.yr_mark_adj, f: (h) => fmtTime(h.m.yr_mark) || '—' },
+  { k: 'Life Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.life_mark_adj, f: (h) => fmtTime(h.m.life_mark) || '—' },
+  { k: 'Fastest SR (Yr)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_best_year, f: (h) => (h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—') },
+  { k: 'Purse Step', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.purse_step, f: (h) => (h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`) },
+  { k: 'Days Off', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.days_real, f: (h) => (h.m.days_real != null ? `${h.m.days_real}d` : '—') },
+  { k: 'Post Rtg', dir: 1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.post_adj, f: (h) => (h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—') },
+  { k: 'Beaten L5', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.beaten5, f: (h) => (h.m.beaten5 != null ? h.m.beaten5.toFixed(1) : '—') },
+  { k: 'Our rank', dir: -1, q: (v) => Math.round(v), v: (h) => h.rank, f: (h) => `${h.rank}${ORD_SUF(h.rank)}` },
+  { k: 'Our win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.win_cal ?? h.win_prob), f: (h) => `${wpct(h)}%` },
+];
+const CMP_DIRNOTE = { 1: 'higher is better', '-1': 'lower is better' };
+function compareStatsHtml(hs, head) {
+  const body = CMP_METRICS.map((m) => {
+    // compare at the precision the row is printed at — a row that reads 10% vs 10% must score as a tie
+    const vals = hs.map((h) => { const v = m.dir ? m.v(h) : null; return v == null || !isFinite(v) ? null : (m.q ? m.q(+v) : +v); });
+    const got = vals.filter((v) => v != null);
+    // only call a winner when the ticked horses actually differ on this row
+    const best = (m.dir && got.length >= 2 && Math.max(...got) !== Math.min(...got)) ? (m.dir > 0 ? Math.max(...got) : Math.min(...got)) : null;
+    const cells = hs.map((h, i) => `<td class="${best != null && vals[i] === best ? 'cmp-best' : ''}">${m.f(h)}</td>`).join('');
+    return `<tr><th class="l">${esc(m.k)}${m.dir ? `<span class="s">${CMP_DIRNOTE[m.dir]}</span>` : ''}</th>${cells}</tr>`;
+  }).join('');
+  return `<div class="htable-wrap"><table class="rec cmptab cmpnum"><thead><tr><th class="l"></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
 function compareHtml(r) {
   const sel = (S.cmp && S.cmp.race === r.number) ? S.cmp.pgms.filter((p) => horseOf(r, p)) : [];
   if (!sel.length) return '';
@@ -1580,6 +1618,10 @@ function compareHtml(r) {
   }).join('');
   return `<div class="panel cmp"><h3>Head to head <button class="btn small" data-act="cmp-clear">Clear</button></h3>
     ${lines.length ? `<ul class="cmp-sum">${lines.join('')}</ul>` : ''}
+    <div class="cmp-sub">Their numbers</div>
+    ${compareStatsHtml(hs, head)}
+    <p class="note">Green is the better of the horses you ticked on that row, not a ranking against the whole field — the Full Race Grid still does that.</p>
+    <div class="cmp-sub">Head to head</div>
     ${meets.length
       ? `<div class="htable-wrap"><table class="rec cmptab"><thead><tr><th>Race</th><th>Class</th>${head}</tr></thead><tbody>${body}</tbody></table></div>
          <p class="note">Every past race these horses were both in, newest first — taken from their own past-performance lines, not a projection. The best finisher of the ticked horses is highlighted in each row.</p>`
