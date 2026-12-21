@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=70';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=71';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=70';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=70';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=70';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=70';
+} from './engine.js?v=71';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=71';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=71';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=71';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=70', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=71', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -2003,6 +2003,72 @@ function mismatchHtml(p) {
   return `<div class="panel warnbox"><h3>⚠ This paste may not match the card that's loaded</h3>
     <p class="note">${bits.join('; ')}. Applying it would put the right finishing order on the wrong horses. Check the track and date at the top of the results page against the program you loaded before you apply anything.</p></div>`;
 }
+// v71 (Marshall, Dec 21): how every race on the card actually went, in one table — the finish, what it paid and
+// what our own calls returned. The single race page has shown this since v60, but only one race at a time; now
+// that the payouts come in from an OTB paste rather than being typed, the whole night is worth reading at once.
+function payoutRows() {
+  const out = [];
+  for (const r of S.card.races) {
+    const n = r.number, fin = finOf(n), pay = (S.st.payouts || {})[n], snap = S.st.snaps[n];
+    if (!fin.length && !pay) { out.push({ n, r, state: 'to run' }); continue; }
+    if (!pay) { out.push({ n, r, state: 'no payouts', fin, snap }); continue; }
+    const g = snap ? gradeRace(snap, fin, null, pay) : null;
+    const bets = [];
+    if (g) {
+      if (snap.top.p > KEY_AT) bets.push({ label: 'Win', cost: 2, ret: g.win_ret || 0, hit: !!g.win });
+      for (const k of ['exacta', 'trifecta', 'superfecta']) {
+        if (g[k] == null) continue;
+        bets.push({ label: k[0].toUpperCase() + k.slice(1), cost: g[k + '_cost'], ret: g[k + '_ret'] || 0, hit: !!g[k] });
+      }
+    }
+    out.push({ n, r, state: 'run', fin, pay, snap, g, bets,
+      cost: bets.reduce((a, b) => a + b.cost, 0), ret: bets.reduce((a, b) => a + b.ret, 0) });
+  }
+  return out;
+}
+function renderPayouts() {
+  const rows = payoutRows();
+  const run = rows.filter((x) => x.state === 'run');
+  const cost = run.reduce((a, x) => a + x.cost, 0), ret = run.reduce((a, x) => a + x.ret, 0);
+  const LBL = { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta', dd: 'Double', quinella: 'Quinella', high5: 'High 5' };
+  const payCell = (x) => {
+    const w = (x.pay.wps || [])[0];
+    const bits = [];
+    if (w && w[1] != null) bits.push(`<span class="pv"><b>$${(+w[1]).toFixed(2)}</b> win #${PL(w[0])}</span>`);
+    for (const e of (x.pay.ex || [])) bits.push(`<span class="pv">${esc(LBL[e.key] || tc(e.name))} <span class="muted">${esc(e.combo)}</span> <b>$${(+e.pay).toFixed(2)}</b><span class="muted"> /$${e.base}</span></span>`);
+    return bits.length ? bits.join('') : '<span class="faint">none listed</span>';
+  };
+  const oursCell = (x) => {
+    if (!x.snap) return '<span class="faint">not graded</span>';
+    const pick = x.snap.order[0], at = x.fin.indexOf(pick);
+    const mate = at !== 0 && x.fin.length && betNum(x.fin[0]) === betNum(pick);
+    const how = mate ? '<span class="ok">won as the entry</span>' : at === 0 ? '<span class="ok">won</span>' : at > 0 ? `${ORD[at]}` : '<span class="no">out</span>';
+    return `<b>#${PL(pick)}</b> ${esc(tc(horseOf(x.r, pick)?.name || ''))} — ${how}`;
+  };
+  const betsCell = (x) => (x.bets.length
+    ? x.bets.map((b) => `<span class="pv">${esc(b.label)} <span class="muted">${dollars(b.cost)}</span> → ${b.hit ? `<b class="ok">${dollars(b.ret)}</b>` : '<span class="no">0</span>'}</span>`).join('')
+    : '<span class="faint">no plays</span>');
+  const body = rows.map((x) => {
+    if (x.state === 'to run') return `<tr class="po-pend"><td><a href="#/race/${x.n}"><b>${x.n}</b></a></td><td colspan="4" class="faint">still to run</td><td></td></tr>`;
+    if (x.state === 'no payouts') return `<tr class="po-pend"><td><a href="#/race/${x.n}"><b>${x.n}</b></a></td><td>${x.fin.map((p) => `#${PL(p)}`).join('-') || '—'}</td>
+      <td colspan="2" class="faint">no payouts imported — paste the results page for this card</td><td>${oursCell({ ...x, fin: x.fin })}</td><td></td></tr>`;
+    const p = x.ret - x.cost;
+    return `<tr><td><a href="#/race/${x.n}"><b>${x.n}</b></a></td>
+      <td class="po-fin">${x.fin.map((q, i) => `<span class="finchip${i === 0 ? ' first' : ''}">${ORD[i] || i + 1} #${PL(q)}</span>`).join('')}</td>
+      <td class="po-pays">${payCell(x)}</td>
+      <td>${oursCell(x)}</td>
+      <td class="po-bets">${betsCell(x)}</td>
+      <td class="po-pl"><b class="${p >= 0 ? 'ok' : 'no'}">${p >= 0 ? '+' : '−'}${dollars(Math.abs(p))}</b></td></tr>`;
+  }).join('');
+  const tot = ret - cost;
+  return `<div class="cardhead"><div><h1>Payouts</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · What each race paid and what our calls returned.</div></div></div>
+  ${run.length ? `<div class="panel po-tot"><h3>${run.length} race${run.length === 1 ? '' : 's'} with payouts</h3>
+    <p class="note">Staked <b>${dollars(cost)}</b> · returned <b>${dollars(ret)}</b> · <b class="${tot >= 0 ? 'ok' : 'no'}">${tot >= 0 ? '+' : '−'}${dollars(Math.abs(tot))}</b>${cost ? ` <span class="muted">(${tot >= 0 ? '+' : '−'}${Math.abs(tot / cost * 100).toFixed(0)}%)</span>` : ''}
+    — every bet the program called on the races below, whether or not you played it.</p></div>` : ''}
+  <div class="panel"><h3>Race by race</h3>
+    <div class="htable-wrap"><table class="rec payouts"><thead><tr><th>Race</th><th>Finish</th><th>Paid</th><th>Our pick</th><th>Our calls</th><th>P/L</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${run.length ? '' : '<p class="note">No payouts on this card yet. Copy the results page from OffTrackBetting and paste it into <a href="#/results">Enter results</a>.</p>'}</div>`;
+}
 function renderResults() {
   const p = S.pasted;
   return `<div class="cardhead"><div><h1>Enter results</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · Pick finishing order below, or paste a results chart.</div></div></div>
@@ -2649,6 +2715,7 @@ function render() {
   if (route === 'picks') return show(renderPicks(), 'picks');
   if (route === 'trends') return show(renderTrends(), 'trends');
   if (route === 'results') return show(renderResults(), 'record');
+  if (route === 'payouts') return show(renderPayouts(), 'payouts');
   const m = route.match(/^race\/(\d+)/);
   if (m) return show(renderRace(+m[1]));
   show(renderCard(), 'card');
