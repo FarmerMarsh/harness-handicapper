@@ -326,10 +326,25 @@ export async function parseProgram(pdfDoc) {
       const b1 = i + 1 < nums.length ? nums[i + 1].top - 21 : footer;
       const bw = ws.filter((w) => w.top >= b0 && w.top < b1);
       const h = { pgm: pgmFromText(nw.text) };
-      const namew = bw.filter((w) => w.size > 12 && w.size < 14).sort((a, b) => a.x0 - b.x0);
-      const name = namew.map((w) => w.text).join(' ');
+      let namew = bw.filter((w) => w.size > 12 && w.size < 14).sort((a, b) => a.x0 - b.x0);
+      // v70 (Marshall, Dec 21): TrackMaster shrinks the type for a long name, dropping it out of the 12-14pt
+      // window above and leaving the horse with no name at all (Hurrikanekingjames, Calicojack Hanover). Fall
+      // back to the largest type on the block's own top line, left of the pedigree column — the name is always
+      // the biggest text there. Only runs when the window found nothing, so names that already parse are
+      // untouched.
+      const clean = (t) => t.replace(/[®Â†Ã]/g, '').replace(/\s+/g, ' ').trim();
+      let name = namew.map((w) => w.text).join(' ');
+      // A long name is set at 11pt instead of 13 (HURRIKANEKINGJAMES, CALICOJACK HANOVER) and so falls outside
+      // the window above — but the ® / Â markers beside it are 13.1 and 12.95, so the filter still matched those
+      // and the horse came out named nothing at all. When the cleaned name is empty, read the name line itself:
+      // the name column only, above the Driver/Trainer line, over 10pt to leave out the 6.9pt owner and pedigree
+      // text and the 9.2pt claiming price. The program number (20-30pt) sits left of the column at x0 ~22.
+      if (!clean(name)) {
+        const wide = bw.filter((w) => w.x0 >= 40 && w.x0 < 236 && w.size > 10 && w.top < nw.top + 6).sort((a, b) => a.x0 - b.x0);
+        if (clean(wide.map((w) => w.text).join(' '))) { namew = wide; name = wide.map((w) => w.text).join(' '); }
+      }
       h.lasix = name.includes('Â');
-      h.name = name.replace(/[®Â†Ã]/g, '').replace(/\s+/g, ' ').trim();
+      h.name = clean(name);
       const ml = bw.find((w) => w.x0 < 40 && /^\d+\/\d+$/.test(w.text));
       h.ml = ml ? ml.text : '';
       if (h.ml) { const [a, b] = h.ml.split('/').map(Number); h.ml_dec = b ? a / b : null; } else h.ml_dec = null;
