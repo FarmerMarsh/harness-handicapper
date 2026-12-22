@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=73';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=74';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=73';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=73';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=73';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=73';
+} from './engine.js?v=74';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=74';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=74';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=74';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=73', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=74', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -2322,6 +2322,21 @@ function recordChart(per) {
   return `<div class="panel" style="margin-top:12px"><h3>Top picks that won, card by card</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto" role="img" aria-label="Top-pick winners by card">${grid}<line x1="${pad}" x2="${W - pad}" y1="${H - 44}" y2="${H - 44}" stroke="#8a93a3"/>${bars}</svg></div>`;
 }
 // v60: a multi-race ticket's return from the payout listed under its last race (null = not imported)
+// v74 (Marshall, Dec 21): what the Pick 3/4/5 or Double actually paid, whether or not we played it. Passing on
+// a sequence is a call like any other, and the only way to judge it is to see what passing cost. Read off the
+// final leg's imported payouts, the same place pickReturn() looks.
+function pickPaid(t) {
+  const last = t.b.races[t.b.races.length - 1], pay = (S.st.payouts || {})[last];
+  if (!pay) return null;
+  const k = betKey(t.b.name);
+  return (pay.ex || []).filter((e) => e.key === k);
+}
+function pickPaidHtml(t) {
+  const rows = pickPaid(t);
+  if (rows == null) return '<span class="muted">—</span>';
+  if (!rows.length) return '<span class="faint">not listed</span>';
+  return rows.map((e) => `<span class="pv"><b>${dollars(e.pay)}</b> <span class="muted">${esc(e.combo)} /$${e.base}</span></span>`).join('');
+}
 function pickReturn(t) {
   const last = t.b.races[t.b.races.length - 1], pay = (S.st.payouts || {})[last];
   if (!pay) return null;
@@ -2357,7 +2372,8 @@ function renderRecord() {
     <div class="seg" role="group" aria-label="Which bets"><button data-recplayed="0" class="${op ? '' : 'on'}">Every suggested bet</button><button data-recplayed="1" class="${op ? 'on' : ''}">Only bets I played</button></div></div>
   ${op ? '<p class="note">Showing only tickets you ticked <b>played</b> on the race pages (or with “Mark these as played” on the bet slip).</p>' : ''}
   ${recordTables(summarize(rows, op), rows)}
-  ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th><th>Returned</th></tr></thead><tbody>${tickets.map((t) => { const ret = pickReturn(t); return `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td><td>${ret == null ? '<span class="muted">—</span>' : dollars(ret)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+  ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th><th>It paid</th><th>Returned</th></tr></thead><tbody>${tickets.map((t) => { const ret = pickReturn(t); return `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td><td class="pk-paid">${pickPaidHtml(t)}</td><td>${ret == null ? '<span class="muted">—</span>' : dollars(ret)}</td></tr>`; }).join('')}</tbody></table>
+    <p class="note"><b>It paid</b> is the official payout for that sequence, whether or not we played it — so a pass can be judged against what sitting out cost. <b>Cost</b> and <b>Returned</b> are what our own selections would have staked and brought back, which on a <b>PASS</b> is what the call was worth rather than money won.</p></div>` : ''}
   ${tab === 'all' ? recordChart(per) : ''}
   ${tab === 'all' && per.length ? `<div class="panel" style="margin-top:12px"><h3>Cards</h3><table class="rec"><thead><tr><th>Card</th><th>Graded</th><th>Winners</th><th>Suggested bets: profit</th></tr></thead><tbody>${per.map(([v, rows]) => { const pr = cardProfit(rows); return `<tr><td>${esc(v.track)} · ${esc(v.date)}</td><td>${rows.length}</td><td>${rows.filter((x) => x.win).length}</td><td>${pr ? `<span class="${pr.p >= 0 ? 'ok' : 'no'}">${pr.p >= 0 ? '+' : '−'}${dollars(Math.abs(pr.p))}</span> <span class="muted">on ${dollars(pr.cost)} · ${pr.n} races</span>` : '<span class="muted">—</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
 }

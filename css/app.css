@@ -867,3 +867,7 @@ table.cmpnum th.l { text-align: left; white-space: nowrap; font-weight: 600; bac
 table.cmpnum th.l .s { display: block; font-size: 10px; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }
 table.cmpnum td { text-align: center; white-space: nowrap; }
 table.cmpnum .trend-dot { vertical-align: middle; }
+
+/* v74: the official Pick N payout beside our own call */
+td.pk-paid { white-space: nowrap; }
+td.pk-paid .pv { display: block; font-size: 13px; line-height: 1.5; }
