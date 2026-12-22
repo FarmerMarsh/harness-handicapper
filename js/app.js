@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=74';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=75';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=74';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=74';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=74';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=74';
+} from './engine.js?v=75';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=75';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=75';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=75';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -460,7 +460,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=74', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=75', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1236,18 +1236,25 @@ function playsHtml() {
 function crossTrackRollup() {
   const today = dayCards();
   if (today.length < 2) return '';
+  // v75 (Marshall, Dec 22): cardAdj and its memo key have to be saved and put back too. openCard() below
+  // re-scores each other program, which refits the in-card adjustment for THAT card; without restoring them the
+  // card you are looking at keeps whichever adjustment was fitted last, so an un-run Northfield showed chips
+  // fitted from Dayton's and The Meadows' results. Each card adjusting only from its own races is the point.
   const save = { key: S.key, card: S.card, st: S.st, base: S.base, today: S.today, year: S.year,
-    driverTable: S.driverTable, book: S.book, bets: S.bets, noted: S._noted };
+    driverTable: S.driverTable, book: S.book, bets: S.bets, noted: S._noted, cardAdj: S.cardAdj, cak: S._cak };
   const rows = [];
   for (const [key] of today) {
     try {
-      if (key !== save.key) openCard(key, getCard(key));
+      // every program is opened, the one already showing included: after the first openCard the live state is
+      // no longer save.key, so skipping it there scored whichever card happened to be loaded last under its name
+      openCard(key, getCard(key));
       const H = cardHighlights();
       rows.push({ key, track: S.card.track, best: H.best.slice(0, 2) });
     } catch { /* a program that fails to re-score here just drops out of the rollup */ }
   }
   S.key = save.key; S.card = save.card; S.st = save.st; S.base = save.base; S.today = save.today; S.year = save.year;
   S.driverTable = save.driverTable; S.book = save.book; S.bets = save.bets; S._noted = save.noted;
+  S.cardAdj = save.cardAdj; S._cak = save.cak;
   LS.set('hh:open', save.key);   // openCard() above persisted whichever key it last touched — put it back
   if (rows.length < 2) return '';
   const go = (key, n, html) => `<a href="#/race/${n}" data-switch="${esc(key)}" data-gohash="#/race/${n}">${html}</a>`;
