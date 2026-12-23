@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=77';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=78';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -340,6 +340,11 @@ export function horseMetrics(h, race, today, year) {
   const real5 = real.slice(0, 5);
   const fins5 = real5.map((p) => p.finish || p.field || 8);
   m.avg_fin5 = fins5.length ? mean(fins5) : null;
+  // v78 (Marshall, Dec 23): the finishes themselves, newest first, for the grid to print as 1-3-5-2-7 instead
+  // of an average — a 1-2-9 and a 4-4-4 both average 4 and mean very different things. The real finish only:
+  // the average above substitutes field size when a line's finish didn't parse, which is fine for a mean but
+  // would read as a real result here, so an unparsed one is null and prints as a dash.
+  m.fins5 = real5.map((p) => (Number.isFinite(+p.finish) ? +p.finish : null));
   // v43 (Marshall): "Avg Lengths beaten last 5" — same construction as beaten4 (which stays untouched,
   // it's a real scoring input), just over the 5-start display window the rest of this block already uses.
   const bl5 = real5.map((p) => (p.finish === 1 ? 0 : p.brk || p.dnf ? 15 : Math.min(15, p.beaten ?? (p.finish ? 2 * (p.finish - 1) : 15))));

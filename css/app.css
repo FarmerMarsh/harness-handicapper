@@ -874,3 +874,11 @@ td.pk-paid .pv { display: block; font-size: 13px; line-height: 1.5; }
 
 /* v77: picks-only — the headline row carries one card instead of four */
 .nb-grid.one { grid-template-columns: 1fr; }
+
+/* v78: the last five finishes in place of their average */
+table.frg thead th .s { display: block; font-size: 10px; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }
+td.finseq { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.finseq .fin-sep { color: var(--faint); margin: 0 1px; }
+td.finseq .fin-win { color: var(--green-ink); font-weight: 800; }
+table.cmpnum .fin-sep { color: var(--faint); margin: 0 1px; }
+table.cmpnum .fin-win { color: var(--green-ink); font-weight: 800; }
