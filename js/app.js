@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=80';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=81';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=80';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=80';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=80';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=80';
+} from './engine.js?v=81';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=81';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=81';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=81';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -470,7 +470,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=80', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=81', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -987,6 +987,11 @@ function snapshot(r) {
     // beats the public's is the question that decides whether any bet strategy could ever win, and it was not
     // askable. Two numbers a horse: the morning line as decimal odds, and the probability it implies.
     ml: r.ranked.map((h) => [h.pgm, h.ml_dec ?? null, h.ml_prob != null ? +h.ml_prob.toFixed(4) : null]),
+    // v81 (Marshall, Dec 23): equipment changes, so the question "does a hopple change matter?" becomes
+    // answerable. Asked of the 724-race record it could not be: hopples never reached the snapshot at all, and
+    // first-time Lasix — the only equipment note that scores — appeared on 17 horses out of 6,318. Recorded
+    // only; it carries no weight, and should not until there are enough of them to measure.
+    equip: r.ranked.filter((h) => h.equip_note).map((h) => [h.pgm, h.equip_note]),
     // v61: p is the betting interest's chance (a coupled entry's two horses share one bet), which is what the
     // key bar and the calibration check are about; the per-horse chances stay in feat/wp.
     top: { ml: r.ranked[0].ml_dec ?? null, p: ((r.betRanked || r.ranked).find((h) => betNum(h.pgm) === betNum(r.ranked[0].pgm)) || r.ranked[0]).win_prob, own: r.ranked[0].own_rank === 1 },
