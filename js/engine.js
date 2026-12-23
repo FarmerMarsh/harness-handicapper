@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=78';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=79';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -369,6 +369,18 @@ export function horseMetrics(h, race, today, year) {
   const timed3 = real3.filter((p) => !p.brk && !p.dnf);
   const mk3 = timed3.filter((p) => p.horse_time).map((p) => adj(p, 'horse_time'));
   m.avg_mark3 = mk3.length ? mean(mk3) : null;
+  // v79 (Marshall, Dec 23): the timing columns print the last three starts themselves, newest first, instead of
+  // one average — 28.1 / 29.4 / 27.3 says something an average of 28.3 cannot. Same adjusted numbers the
+  // averages were built from, over the same last-3 timed window, so the sequence and the figure that shades it
+  // always agree. Broken and DNF lines are dropped here exactly as they are from the averages: a break times a
+  // partial, garbage mile, so a horse's three timed starts are not always his three most recent races.
+  m.marks3 = mk3;
+  const oq3 = timed3.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
+  m.opens3 = oq3; m.avg_open3 = oq3.length ? mean(oq3) : null;
+  const cq3 = timed3.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));
+  m.closes3 = cq3; m.avg_close3 = cq3.length ? mean(cq3) : null;
+  const mq3 = timed3.filter((p) => p.midhalf_q).map((p) => adj(p, 'midhalf_q', 0.25));
+  m.mids3 = mq3; m.avg_mid3 = mq3.length ? mean(mq3) : null;
   // v35: purse step up/down vs. the horse's own recent starts (from Marshall's original project notes)
   const recentPurses = real.slice(0, 3).filter((p) => p.purse).map((p) => p.purse);
   m.purse_recent = recentPurses.length ? mean(recentPurses) : null;

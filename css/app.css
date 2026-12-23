@@ -878,7 +878,16 @@ td.pk-paid .pv { display: block; font-size: 13px; line-height: 1.5; }
 /* v78: the last five finishes in place of their average */
 table.frg thead th .s { display: block; font-size: 10px; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }
 td.finseq { white-space: nowrap; font-variant-numeric: tabular-nums; }
-td.finseq .fin-sep { color: var(--faint); margin: 0 1px; }
+td.finseq .fin-sep { opacity: .45; margin: 0 1px; }
 td.finseq .fin-win { color: var(--green-ink); font-weight: 800; }
-table.cmpnum .fin-sep { color: var(--faint); margin: 0 1px; }
+table.cmpnum .fin-sep { opacity: .45; margin: 0 1px; }
 table.cmpnum .fin-win { color: var(--green-ink); font-weight: 800; }
+
+/* v79: the timing columns print their last three starts stacked, newest on top */
+td.tcell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* the band has to paint as one box around the stack, not once per line */
+td.tcell .hv { display: inline-block; }
+.tstack { display: inline-flex; flex-direction: column; line-height: 1.25; }
+.tstack .tv { font-size: 12px; color: var(--muted); }
+.tstack .tv.last { font-size: 13px; color: inherit; font-weight: 700; }
+table.cmpnum .tstack { align-items: center; }
