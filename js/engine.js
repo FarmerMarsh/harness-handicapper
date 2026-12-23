@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=75';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=76';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -39,7 +39,13 @@ export const DEFAULT_WEIGHTS = {
   offtrack: 6,    // off-track record + sire off-track (only when the track is set to Off)
   beaten: 3,      // (v17: 5 → 10; v55: 10 → 3) avg beaten lengths, last 4 real starts (winners count 0)
   odds: 6,        // (v17: 4 → 7; v55: 7 → 6) last-start odds — how the bettors rated him last time
-  fresh: 9,       // (v17: 3 → 6; v55: 6 → 9) days since last start (7–21 days is the sweet spot)
+  fresh: 5,       // (v17: 3 → 6; v55: 6 → 9; v76: 9 → 5) days since last start (7–21 days is the sweet spot).
+                  // v76 (Dec 23, 724 graded races): the only weight change the data supports. Refitting every
+                  // weight by conditional logit made things WORSE held out by race night at every regularisation
+                  // strength, so the rest of the table is left alone; fresh was the single factor whose own move
+                  // held up — better in 100% of 1,500 night-level bootstrap resamples, 95% range −0.0037 to
+                  // −0.0008 NLL per race. It shifts the top pick in 3 races out of 724, so it is a small
+                  // correction to an over-weighted factor, not a change of direction.
   sizefit: 1,     // speed figures on today's track size vs his other sizes (v55: 4 → 1)
 };
 
