@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=81';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=82';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -375,6 +375,16 @@ export function horseMetrics(h, race, today, year) {
   // always agree. Broken and DNF lines are dropped here exactly as they are from the averages: a break times a
   // partial, garbage mile, so a horse's three timed starts are not always his three most recent races.
   m.marks3 = mk3;
+  // v82 (Marshall, Dec 23): where he actually was at the first and third calls, over the same last-3 timed
+  // window as the quarters they sit beside, newest first. A 28.1 closing quarter means one thing from 2nd at
+  // the 3/4 and quite another from 8th. Broken and DNF lines are excluded here too — a horse pulled up after a
+  // break drops to last, and his call position says nothing about how he was travelling.
+  const posAt = (p, i) => { const c = (p.calls || [])[i]; return c && Number.isFinite(+c.pos) ? +c.pos : null; };
+  m.pos14_3 = timed3.map((p) => posAt(p, 0));
+  m.pos34_3 = timed3.map((p) => posAt(p, 2));
+  const p14 = m.pos14_3.filter((x) => x != null), p34 = m.pos34_3.filter((x) => x != null);
+  m.avg_pos14 = p14.length ? mean(p14) : null;
+  m.avg_pos34 = p34.length ? mean(p34) : null;
   const oq3 = timed3.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
   m.opens3 = oq3; m.avg_open3 = oq3.length ? mean(oq3) : null;
   const cq3 = timed3.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));

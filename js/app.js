@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=81';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=82';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,10 +8,10 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=81';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=81';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=81';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=81';
+} from './engine.js?v=82';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=82';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=82';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=82';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -470,7 +470,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=81', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=82', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1585,8 +1585,11 @@ const CMP_METRICS = [
   { k: 'Trend', dir: 0, v: () => null, f: (h) => (h.m.trend_label ? `<span class="trend-dot trend-${{ Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' }[h.m.trend_label]}"></span> ${esc(h.m.trend_label)}` : '—') },
   { k: 'Last 5 Fin', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_fin5, f: (h) => finSeq(h) },
   { k: 'Time L3', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark3, f: (h) => timeStack(h.m.marks3, fmtTime) },
+  { k: 'Adj Avg Mile', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark5, f: (h) => fmtTime(h.m.avg_mark5) || '—' },
   { k: 'Opening ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_open3, f: (h) => timeStack(h.m.opens3, q1) },
+  { k: 'Pos ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos14, f: (h) => timeStack(h.m.pos14_3, posFmt) },
   { k: 'Middle Race', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mid3, f: (h) => timeStack(h.m.mids3, q1) },
+  { k: 'Pos ¾', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos34, f: (h) => timeStack(h.m.pos34_3, posFmt) },
   { k: 'Closing ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_close3, f: (h) => timeStack(h.m.closes3, q1) },
   { k: 'Year Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_win) : '—') },
   { k: 'Year Top 3 %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_top3) : '—') },
@@ -1671,6 +1674,7 @@ function finSeq(h) {
 // one average. fmt turns each value into text; the cell is shaded on the mean of the same three, so the colour
 // always matches the numbers shown.
 const q1 = (v) => (v == null ? '—' : (+v).toFixed(1));
+const posFmt = (v) => (v == null ? '–' : v === 1 ? `<b class="fin-win">1</b>` : String(v));
 function timeStack(vals, fmt) {
   if (!vals || !vals.length) return '—';
   return `<span class="tstack">${vals.map((v, i) => `<span class="tv${i === 0 ? ' last' : ''}">${fmt(v)}</span>`).join('')}</span>`;
@@ -1683,6 +1687,9 @@ function fullRaceGridHtml(r) {
     power: bandAhead(col((h) => h.dataPower), 1),
     fin5: bandAhead(col((h) => h.m.avg_fin5), -1),
     mark3: bandAhead(col((h) => h.m.avg_mark3), -1),
+    mark5: bandAhead(col((h) => h.m.avg_mark5), -1),
+    pos14: bandAhead(col((h) => h.m.avg_pos14), -1),
+    pos34: bandAhead(col((h) => h.m.avg_pos34), -1),
     open5: bandAhead(col((h) => h.m.avg_open3), -1),
     mid5: bandAhead(col((h) => h.m.avg_mid3), -1),
     close5: bandAhead(col((h) => h.m.avg_close3), -1),
@@ -1717,8 +1724,11 @@ function fullRaceGridHtml(r) {
       `<td>${trendCell(h)}</td>` +
       `<td class="finseq">${c(bands.fin5, i, finSeq(h))}</td>` +
       `<td class="tcell">${c(bands.mark3, i, timeStack(h.m.marks3, fmtTime))}</td>` +
+      `<td>${c(bands.mark5, i, fmtTime(h.m.avg_mark5) || '—')}</td>` +
       `<td class="tcell">${c(bands.open5, i, timeStack(h.m.opens3, q1))}</td>` +
+      `<td class="tcell">${c(bands.pos14, i, timeStack(h.m.pos14_3, posFmt))}</td>` +
       `<td class="tcell">${c(bands.mid5, i, timeStack(h.m.mids3, q1))}</td>` +
+      `<td class="tcell">${c(bands.pos34, i, timeStack(h.m.pos34_3, posFmt))}</td>` +
       `<td class="tcell">${c(bands.close5, i, timeStack(h.m.closes3, q1))}</td>` +
       `<td>${wt(h.m.yr_starts >= 3 ? h.m.yr_win : null, h.m.yr_top3, bands.yrW.get(i) || '', bands.yrT3.get(i) || '')}</td>` +
       `<td>${h.m.life_starts >= 5 ? c(bands.lifeW, i, pct0(h.m.life_win)) : '—'}</td>` +
@@ -1732,9 +1742,9 @@ function fullRaceGridHtml(r) {
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${compareHtml(r)}${legend}<div class="grid-wrap"><table class="frg pin3">
-    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>Last 5 Fin<span class="s">new → old</span></th><th>Time L3<span class="s">new → old</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>Last 5 Fin<span class="s">new → old</span></th><th>Time L3<span class="s">new → old</span></th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
+    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
