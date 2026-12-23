@@ -871,3 +871,6 @@ table.cmpnum .trend-dot { vertical-align: middle; }
 /* v74: the official Pick N payout beside our own call */
 td.pk-paid { white-space: nowrap; }
 td.pk-paid .pv { display: block; font-size: 13px; line-height: 1.5; }
+
+/* v77: picks-only — the headline row carries one card instead of four */
+.nb-grid.one { grid-template-columns: 1fr; }
