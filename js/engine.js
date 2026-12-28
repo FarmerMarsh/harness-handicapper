@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=87';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=88';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -620,15 +620,6 @@ function lookupUdr(tbl, name) {
 }
 
 // --- simulation: Plackett–Luce via the Gumbel trick, seeded so results are repeatable ---
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // v55 (Marshall, Dec 19): place discounts fitted on 481 graded races (Lo/Bacon-Shone style). Without them the
 // recalibrated win line overstated exotics (trifecta box said 18.9%, hit 11.4%); with them 11.4% / 11.4%,
 // exacta box 19.6% / 19.8%.
@@ -659,8 +650,20 @@ const SIM_PLACES = 6;
 // Still 40,000 runs a race: the rewrite is fast enough that cutting the count would only buy ~10% more speed, and
 // keeping it holds the hit probabilities as precise as they were. Checked for bias over ten seeds against the old
 // version — the two agree to within 1 sigma, so this samples the same distribution, not a changed model.
-function simulate(ranked, n = 40000, seed = 7) {
-  const rnd = mulberry32(seed);
+// v88 (Marshall, Dec 28 — speed): the result depends only on the ranked win chances (the seed is fixed), so a race whose
+// chances haven't moved gets its last result back instead of another 40,000 runs. Everything below reads it, nothing
+// writes to it. The key is the chances at full precision: any change at all, however small, runs it again.
+const SIM_MEMO = new Map(), SIM_KEEP = 600;
+function simulate(ranked) {
+  const key = ranked.map((h) => h.win_prob).join();
+  let res = SIM_MEMO.get(key);
+  if (res) SIM_MEMO.delete(key); else res = runSim(ranked);
+  SIM_MEMO.set(key, res);   // most recently used last
+  if (SIM_MEMO.size > SIM_KEEP) SIM_MEMO.delete(SIM_MEMO.keys().next().value);
+  return res;
+}
+export function runSim(ranked, n = 40000, seed = 7) {
+  let sd = seed >>> 0;
   const k = ranked.length;
   const P = Math.min(SIM_PLACES, k);
   // weights per stage: winner by win chance, 2nd and 3rd-onward by the discounted strengths (PLACE_L2/PLACE_L3)
@@ -669,30 +672,39 @@ function simulate(ranked, n = 40000, seed = 7) {
     const p = Math.max(ranked[i].win_prob, 0);
     w1[i] = p; w2[i] = p ** PLACE_L2; w3[i] = p ** PLACE_L3;
   }
-  const posCount = Array.from({ length: k }, () => new Array(k).fill(0));
+  const cnt = new Uint32Array(k * k);
   const c = { key234: 0, key23: 0, box3: 0, box4: 0, straight: 0, exKey: 0, exBox3: 0, exBox2: 0, sfKey: 0, sfBox4: 0, sfKey3: 0 };
   const near = new Array(k).fill(0);
   const tri = new Uint32Array(4096);   // exact 1-2-3 orders, index a*256+b*16+c (ranked indices)
-  const taken = new Uint8Array(k);
   const order = new Int32Array(P);
+  // v88: the weight left in the field depends only on who has already finished, so each total is added up once per
+  // group of finishers (in the same horse order as before, so it is the same number to the last bit) and looked up after
+  const small = k <= 16, left2 = small ? new Float64Array(1 << k).fill(-1) : null, left3 = small ? new Float64Array(1 << k).fill(-1) : null;
+  const sumLeft = (w, mask) => { let t = 0; for (let i = 0; i < k; i++) if (!(mask & (1 << i))) t += w[i]; return t; };
+  const tot1 = sumLeft(w1, 0);
   for (let s = 0; s < n; s++) {
-    taken.fill(0);
+    let mask = 0;
     for (let j = 0; j < P; j++) {
       const w = j === 0 ? w1 : j === 1 ? w2 : w3;
-      let tot = 0;
-      for (let i = 0; i < k; i++) if (!taken[i]) tot += w[i];
+      let tot;
+      if (j === 0) tot = tot1;
+      else if (small) { const T = j === 1 ? left2 : left3; tot = T[mask]; if (tot < 0) tot = T[mask] = sumLeft(w, mask); }
+      else tot = sumLeft(w, mask);
       let pick = -1;
       if (tot > 0) {
-        let x = rnd() * tot;
+        sd = (sd + 0x6D2B79F5) | 0;   // mulberry32, written out in place
+        let z = Math.imul(sd ^ (sd >>> 15), 1 | sd);
+        z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z;
+        let x = (((z ^ (z >>> 14)) >>> 0) / 4294967296) * tot;
         for (let i = 0; i < k; i++) {
-          if (taken[i]) continue;
+          if (mask & (1 << i)) continue;
           x -= w[i];
           if (x <= 0) { pick = i; break; }
         }
       }
-      if (pick < 0) for (let i = 0; i < k; i++) if (!taken[i]) { pick = i; break; }   // all-zero weights, or rounding
-      taken[pick] = 1; order[j] = pick;
-      posCount[pick][j]++;
+      if (pick < 0) for (let i = 0; i < k; i++) if (!(mask & (1 << i))) { pick = i; break; }   // all-zero weights, or rounding
+      mask |= 1 << pick; order[j] = pick;
+      cnt[pick * k + j]++;
       if (pick >= 1 && pick <= 4 && Math.abs(j - pick) <= 1) near[pick]++;
     }
     const o1 = order[0], o2 = order[1], o3 = P > 2 ? order[2] : -1, o4 = P > 3 ? order[3] : -1;
@@ -713,6 +725,7 @@ function simulate(ranked, n = 40000, seed = 7) {
       if (o1 === 0 && in123(o2) && in123(o3) && in123(o4)) c.sfKey3++;
     }
   }
+  const posCount = Array.from({ length: k }, (_, i) => Array.from(cnt.subarray(i * k, i * k + k)));
   const res = { n };
   res.pos_prob = posCount.map((row) => row.slice(0, Math.min(k, 6)).map((x) => x / n));
   res.top5_prob = posCount.map((row) => row.slice(0, 5).reduce((a, b) => a + b, 0) / n);
@@ -1066,10 +1079,51 @@ function coreContenders(race) {
   });
 }
 
+// ---------------- big pools ----------------
+// v88 (Marshall, Dec 28): pools worth a look before the race. Tracks print them next to the bet, each in its own words:
+//   "$1 PICK 5 (5-6-7-8-9) **$10,000 GUARANTEED POOL** **MANDATORY PAYOUT**"      Yonkers
+//   "50 CENT PICK 4 (6-7-8-9) ($50,000 ESTIMATED POOL) (TAKEOUT 15%)"            Meadowlands
+//   "$0.20 $75000 GUAR PICK 5(1-2-3-4-5)"                                        Woodbine
+//   "PICK 5 ($3000 GUARANTEED) (1-2-3-4-5)"                                      Monticello
+// POOL_MIN is Marshall's number. A carryover gets a lower bar because it is money already lost by earlier bettors and
+// added on top of tonight's pool, where a guarantee is mostly tonight's own bets.
+export const POOL_MIN = 50000, CARRY_MIN = 10000;
+const BET_SRC = '(?:SURVIVOR\\s+)?P(?:IC)?K\\s*[3-9]|(?:JACKPOT\\s+|SUPER\\s+)?HI(?:GH)?[-\\s]?5|PENTAFECTA|SUPERFECTA|TRIFECTA|TRIPLE|EXACTA|(?:DAILY|LATE|EARLY)\\s+DOUBLE|SWINGER|OMNI';
+const POOL_WORD = 'GUARANTEED|GUARANTEE|GUAR|GTD|ESTIMATED|EST|CARRY[-\\s]?OVER|JACKPOT|POOL';
+const poolBetName = (t) => { const n = t.match(/P(?:IC)?K\s*(\d)/); return n ? `${/SURVIVOR/.test(t) ? 'Survivor ' : ''}Pick ${n[1]}` : /5|PENTA/.test(t) ? 'High 5' : /SUPERFECTA/.test(t) ? 'Superfecta' : null; };
+export function racePools(text) {
+  const w = String(text || '').toUpperCase().replace(/\s+/g, ' ');
+  const bets = [...w.matchAll(new RegExp(BET_SRC, 'g'))].map((m) => ({ at: m.index, end: m.index + m[0].length, name: poolBetName(m[0]) }));
+  const found = new Map();
+  const add = (at, end, amount, words) => {
+    // an amount written right in front of a bet belongs to it; otherwise it describes the bet before it
+    const open = /[(*]\s*$/.test(w.slice(0, at)), next = bets.find((b) => b.at >= end), prev = [...bets].reverse().find((b) => b.end <= at);
+    const bet = !open && next && /^\s*$/.test(w.slice(end, next.at)) ? next : prev || null;
+    if (!bet || !bet.name || !(amount > 0)) return;
+    const e = found.get(bet) || { bet: bet.name, pool: 0, carry: 0 };
+    if (/CARRY/.test(words)) e.carry = Math.max(e.carry, amount); else { e.pool = Math.max(e.pool, amount); e.est = /EST/.test(words); }
+    const nx = bets.find((b) => b.at >= bet.end), seg = w.slice(bet.end, nx ? nx.at : w.length);
+    const legs = seg.match(/\((\d{1,2}(?:\s*-\s*\d{1,2})+)\)/);
+    e.legs = legs ? legs[1].split('-').map((x) => parseInt(x, 10)) : null; e.mandatory = /MANDATORY/.test(seg);
+    found.set(bet, e);
+  };
+  const used = [];   // words already paired with the amount in front of them ("$12,345 CARRYOVER $2 PICK 3")
+  const num = (a, k) => parseFloat(a.replace(/,/g, '')) * (k ? 1000 : 1);
+  for (const m of w.matchAll(new RegExp(`\\$\\s?(\\d[\\d,]*(?:\\.\\d+)?)\\s?(K\\b)?\\s*((?:(?:${POOL_WORD})\\b\\s*)+)`, 'g'))) { used.push([m.index, m.index + m[0].length]); add(m.index, m.index + m[0].length, num(m[1], m[2]), m[3]); }
+  for (const m of w.matchAll(/((?:GUARANTEED|GUAR|GTD|ESTIMATED|CARRY[-\s]?OVER)(?:\s+POOL)?)\s*(?:OF|IS|:|-|–)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)\s?(K\b)?(?!\s*(?:GUAR|GTD|EST|CARRY))/g)) if (!used.some(([a, b]) => m.index >= a && m.index < b)) add(m.index, m.index + m[0].length, num(m[2], m[3]), m[1]);
+  return [...found.values()];
+}
+export const isBigPool = (x) => x.pool >= POOL_MIN || x.carry >= CARRY_MIN;
+export function bigPools(card) {
+  const out = [];
+  for (const r of card.races) for (const x of racePools(r.wagers)) if (isBigPool(x)) out.push({ ...x, race: r.number });
+  return out.sort((a, b) => (b.carry + b.pool) - (a.carry + a.pool) || a.race - b.race);
+}
+
 // Multi-race wagers listed in the program header, e.g. "50 CENT PICK 4 (1-2-3-4)".
 export function multiRaceBets(card) {
   const out = [];
-  const re = new RegExp('(?:' + BASE_RE + '\\s+)?((?:1ST HALF\\s+)?(?:DAILY|LATE|EARLY)\\s+DOUBLE|PICK\\s*[3-6])\\s*(?:\\([^)]*GUARANTEE[^)]*\\)\\s*)?\\(([\\d\\s-]+)\\)', 'g');
+  const re = new RegExp('(?:' + BASE_RE + '\\s+)?(?:\\$[\\d,]+\\s+(?:GUARANTEED|GUAR|GTD)\\.?\\s+)?((?:1ST HALF\\s+)?(?:DAILY|LATE|EARLY)\\s+DOUBLE|PICK\\s*[3-6])\\s*(?:\\([^)]*GUARANTEE[^)]*\\)\\s*)?\\(([\\d\\s-]+)\\)', 'g');
   for (const r of card.races) {
     let m;
     while ((m = re.exec(r.wagers || ''))) {

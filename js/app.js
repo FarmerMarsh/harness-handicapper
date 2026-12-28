@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=87';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=88';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -7,12 +7,12 @@ import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=87';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=87';
-import { pagesToPdf } from './pdf.js?v=87';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=87';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=87';
+  bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
+} from './engine.js?v=88';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=88';
+import { pagesToPdf } from './pdf.js?v=88';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=88';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=88';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -31,9 +31,9 @@ function idbOpen() {
 }
 function idbAll(db) {
   return new Promise((res, rej) => {
-    const out = new Map(), rq = db.transaction('kv').objectStore('kv').openCursor();
-    rq.onsuccess = () => { const c = rq.result; if (c) { out.set(c.key, c.value); c.continue(); } else res(out); };
-    rq.onerror = () => rej(rq.error);
+    const st = db.transaction('kv').objectStore('kv'), ks = st.getAllKeys(), vs = st.getAll();   // v88: one read, not one per key
+    vs.onsuccess = () => res(new Map(ks.result.map((k, i) => [k, vs.result[i]])));
+    ks.onerror = () => rej(ks.error); vs.onerror = () => rej(vs.error);
   });
 }
 function idbWrite(k, v) {
@@ -57,10 +57,14 @@ async function storageInit() {
   }
   migrateCards();
 }
+// v88: goes up whenever anything a pick could depend on is saved; what's remembered between pages is keyed on it
+let REV = 0;
+const bump = (k) => { if (!/^hh:(open|prefs|learned|migrated)$/.test(k)) REV++; };
 const LS = {
+  peek(k, d) { return MEM.has(k) ? MEM.get(k) : d; },   // read-only: no copy, so never change what it returns
   get(k, d) { return MEM.has(k) ? clone(MEM.get(k)) : d; },
-  set(k, v) { const c = clone(v); MEM.set(k, c); idbWrite(k, c); return true; },
-  del(k) { MEM.delete(k); idbWrite(k, undefined); },
+  set(k, v) { const c = clone(v); MEM.set(k, c); idbWrite(k, c); bump(k); return true; },
+  del(k) { MEM.delete(k); idbWrite(k, undefined); bump(k); },
   keys(prefix) { return [...MEM.keys()].filter((k) => k.startsWith(prefix)); },
 };
 const CARDS_KEY = 'hh:cards';            // { key: { track, date, iso, savedAt, races } } — program bodies at hh:card:<key>
@@ -281,15 +285,16 @@ function setStatus(msg, err = false) {
 // ---------------- loading ----------------
 async function parseOne(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjsLib.getDocument({ data: buf }).promise;
-  const card = await parseProgram(doc);
+  const task = pdfjsLib.getDocument({ data: buf }), card = await parseProgram(await task.promise);
+  task.destroy();   // v88: hand the PDF's memory back once it has been read
   if (!card.races.length || !card.races.some((r) => r.horses.length)) return null;
   return card;
 }
 function saveCard(card, fname) {
   const key = `${card.track || 'Track'}|${card.date || fname}`;
   const cards = LS.get(CARDS_KEY, {});
-  cards[key] = { track: card.track, date: card.date, iso: cardDate(card), savedAt: Date.now(), races: card.races.length };
+  S._savedAt = Math.max(Date.now(), (S._savedAt || 0) + 1);   // tabs sort on this, so two saved in the same millisecond keep their order
+  cards[key] = { track: card.track, date: card.date, iso: cardDate(card), savedAt: S._savedAt, races: card.races.length };
   LS.set(CARD_PREFIX + key, card);
   LS.set(CARDS_KEY, cards);
   return key;
@@ -310,15 +315,20 @@ async function loadFiles(files) {
   files = [...(files || [])].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   if (!files.length) return;
   const opened = [], failed = [];
-  for (let i = 0; i < files.length; i++) {
-    setStatus(`Reading ${files.length > 1 ? `program ${i + 1} of ${files.length}` : 'program'}…`);
-    showBusy(`Reading ${files[i].name}${files.length > 1 ? ` (${i + 1} of ${files.length})` : ''}…`);
-    try {
-      const card = await parseOne(files[i]);
-      if (!card) { failed.push(files[i].name); continue; }
-      opened.push(saveCard(card, files[i].name));
-    } catch (e) { console.error(e); failed.push(files[i].name); }
-  }
+  // v88 (speed): several programs are read side by side, three at a time, each by its own PDF reader; they are still
+  // saved in the order you picked them, so the track tabs come out the same
+  const cards = new Array(files.length), many = files.length > 1;
+  let next = 0, done = 0;
+  const say = () => { const t = `Reading ${many ? `programs, ${done} of ${files.length} done` : 'program'}…`; setStatus(t); showBusy(many ? t : `Reading ${files[0].name}…`); };
+  say();
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, async () => {
+    while (next < files.length) {
+      const i = next++;
+      try { cards[i] = await parseOne(files[i]); } catch (e) { console.error(e); }
+      done++; say();
+    }
+  }));
+  files.forEach((f, i) => { if (cards[i]) opened.push(saveCard(cards[i], f.name)); else failed.push(f.name); });
   showBusy('');
   pruneCards();
   if (failed.length) setStatus(`Couldn't find race pages in ${failed.join(', ')}. It reads the standard USTA program (Dayton, Scioto, Northfield…), Woodbine / Standardbred Canada programs (Mohawk, Georgian, Flamboro…) and Trackmaster programs.`, true);
@@ -347,13 +357,13 @@ function switchTo(key, hash) {
 // programs for the same day as the open one, by track
 function dayCards() {
   if (!S.key) return [];
-  const cards = LS.get(CARDS_KEY, {}), mine = cards[S.key];
+  const cards = LS.peek(CARDS_KEY, {}), mine = cards[S.key];
   if (!mine) return [[S.key, { track: S.card.track }]];
   return Object.entries(cards).filter(([, c]) => c.date === mine.date).sort((a, b) => (a[1].savedAt || 0) - (b[1].savedAt || 0));
 }
 function daybarHtml() {
   if (!S.key) return '';
-  const cards = LS.get(CARDS_KEY, {});
+  const cards = LS.peek(CARDS_KEY, {});
   const today = dayCards();
   const others = Object.entries(cards).filter(([k]) => !today.some(([t]) => t === k)).sort((a, b) => (Date.parse(b[1].iso || 0) || 0) - (Date.parse(a[1].iso || 0) || 0));
   const shortTrack = (t) => (t || '').replace(/\s+(Raceway|Downs|Park|Racetrack|Racing|& Casino|Casino)\b.*$/i, '');
@@ -363,9 +373,9 @@ function daybarHtml() {
     ${others.length ? `<select class="other" data-other aria-label="Other saved programs"><option value="">Other days…</option>${others.map(([k, c]) => `<option value="${esc(k)}">${esc(c.track)} · ${esc(c.date)}</option>`).join('')}</select>` : ''}</div>`;
 }
 
-function openCard(key, card) {
+function openCard(key, card, quiet = false) {
   S.key = key;
-  LS.set('hh:open', key);
+  if (!quiet) LS.set('hh:open', key);
   S.base = JSON.stringify(card);
   S.st = { scratches: {}, notes: {}, results: {}, snaps: {}, picks: {}, played: {}, drivers: {}, live: {}, liveOpen: {}, ...LS.get(stateKey(key), {}) };
   S.st.picks = S.st.picks || {};
@@ -507,7 +517,7 @@ function learnRows() {
   const rows = [];
   for (const [key, st] of allStates()) {
     const track = key.split('|')[0];
-    const book = LS.get(TRACKS_KEY, {})[track] || {};
+    const book = LS.peek(TRACKS_KEY, {})[track] || {};
     for (const [rn, fin] of Object.entries(st.results || {})) {
       const snap = st.snaps && st.snaps[rn];
       const order = [];
@@ -538,7 +548,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=87', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=88', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1007,7 +1017,7 @@ function trackLearn(name) {
   return { n, res_post: { wins, starts }, early3: e, close3: c, suggest };
 }
 function bookFor(name) {
-  const b = LS.get(TRACKS_KEY, {})[name] || {};
+  const b = clone(LS.peek(TRACKS_KEY, {})[name]) || {};
   return { ...b, ...trackLearn(name) };
 }
 // remember the track when a program loads: size, code, and the program's own post table if it prints one
@@ -1015,14 +1025,14 @@ function noteTrack(card) {
   const books = LS.get(TRACKS_KEY, {}), name = card.track;
   if (!name) return;
   const r0 = card.races.find((r) => r.track_code) || {};
-  const b = books[name] || { plays: 'auto', cards: {} };
+  const b = books[name] || { plays: 'auto', cards: {} }, was = JSON.stringify(books[name]);
   b.code = r0.track_code || b.code; b.size = r0.track_size ?? b.size;
   b.cards = b.cards || {}; b.cards[card.date || '?'] = card.races.length;
   b.has_rating = card.races.some((r) => r.horses.some((h) => h.post_rating != null));
   const ps = card.post_stats;
   if (ps && !ps.generic && ps.fast && ps.fast.win && (!b.post_tm || !b.post_tm.date || new Date(card.date) >= new Date(b.post_tm.date))) b.post_tm = { ...ps, date: card.date };
   books[name] = b;
-  LS.set(TRACKS_KEY, books);
+  if (JSON.stringify(b) !== was) LS.set(TRACKS_KEY, books);   // re-opening a program usually teaches nothing new
 }
 const saveState = () => { LS.set(stateKey(S.key), S.st); scheduleBackup(); };
 function buildExport() {
@@ -1287,6 +1297,7 @@ function renderCard() {
     <span class="note">${S.st.cond === 'off' ? 'Off-track records, sire off-track stats and the off-track post stats now count.' : 'Switch to Off if the track comes up wet — it re-ranks every race.'}</span></div>
   ${cardChangesHtml()}
   ${tonightHtml()}
+  ${poolsHtml()}
   ${playsHtml()}
   ${crossTrackRollup()}
   ${(() => { S._purseTop = topPurseRaces(c); return ''; })()}
@@ -1303,7 +1314,7 @@ function renderCard() {
         </div>
         <div class="rc-pick"><b>#${PL(rk[0].pgm)} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${wpct(rk[0])}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${PL(r.adj.before[0])} on top` : `Defaults had #${r.adj.before.map(PL).join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
         <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${PL(h.pgm)} ${esc(tc(h.name))}`).join(', ')}</div>${fin.length ? `<div class="rc-result"><b>Result ${fin.map(PL).join('-')}</b>${(() => { const sn = S.st.snaps[r.number]; if (!sn) return ''; const at = fin.indexOf(sn.order[0]); return at === 0 ? ' <span class="settle hit">✓ our pick won</span>' : ` <span class="settle miss">our #${PL(sn.order[0])} ${at > 0 ? ORD[at] : 'off the board'}</span>`; })()}</div>` : ''}
-        <div class="rc-plays">${offFavHtml(r)}${racePlaysHtml(r)}</div>
+        <div class="rc-plays">${racePools(r.wagers).filter(isBigPool).map((x) => `<span class="pooltag">${esc(x.bet)} ${bigMoney(x.carry || x.pool)}${x.carry ? ' carryover' : ''}</span>`).join('')}${offFavHtml(r)}${racePlaysHtml(r)}</div>
       </a>`;
     }).join('')}
   </div>`;
@@ -1343,6 +1354,28 @@ function pickSettle(b, t) {
   if (!legs.length || !legs.some((l) => l.fin.length)) return '';
   if (legs.some((l) => l.fin.length && !l.sel.includes(l.fin[0]))) return ' <span class="settle miss">✗ missed</span>';
   return legs.every((l) => l.fin.length) ? ' <span class="settle hit">✓ hit</span>' : ' <span class="settle">alive</span>';
+}
+// ---------------- big pools ----------------
+// v88 (Marshall, Dec 28): Pick N, superfecta and High 5 pools big enough to be worth a small shot. Only what the program
+// prints is known here; a pool drops off once its first race has a result.
+const poolsLeft = (card) => bigPools(card).filter((x) => !hasResult(x.race));
+const bigMoney = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
+const poolTitle = (x) => `R${x.race} ${x.bet}: ${[x.carry ? `${bigMoney(x.carry)} carryover` : '', x.pool ? `${bigMoney(x.pool)} ${x.est ? 'estimated' : 'guaranteed'} pool` : ''].filter(Boolean).join(' + ')}`;
+function poolDetail(x) {
+  const n = +(x.bet.match(/Pick (\d)/) || [])[1];
+  const legs = x.legs || (n ? Array.from({ length: n }, (_, i) => x.race + i) : null);
+  if (!n || /Survivor/.test(x.bet)) return '';
+  const rs = legs.map((k) => raceOf(k));
+  if (rs.some((r) => !r || !r.ranked || !r.ranked.length)) return '';
+  // one combination, our top pick in every leg, on the win % the site shows
+  const p = rs.reduce((a, r) => a * (r.ranked[0].win_cal ?? r.ranked[0].win_prob), 1);
+  return `Our top picks: ${rs.map((r) => `<b>${PL(r.ranked[0].pgm)}</b>`).join(' / ')} <span class="muted">in R${legs[0]}–${legs[legs.length - 1]}, about 1 in ${Math.round(1 / p).toLocaleString('en-US')} to hit</span>`;
+}
+function poolsHtml() {
+  const xs = poolsLeft(S.card);
+  if (!xs.length) return '';
+  return `<section class="panel pools" aria-label="Big pools"><h2>Big pools tonight</h2>${xs.map((x) => { const d = poolDetail(x); return `<div class="poolrow"><a href="#/race/${x.race}"><b>${esc(poolTitle(x))}</b></a>${x.mandatory ? ' <span class="pooltag">must pay out tonight</span>' : ''}${d ? `<div class="note">${d}</div>` : ''}</div>`; }).join('')}
+    <p class="note faint">From the program. Carryovers announced after it was printed won't be here.</p></section>`;
 }
 // v87 (Marshall, Dec 28): Tonight's Picks as one list of every race, strongest top pick first. The Best Pick is simply
 // the horse with the highest win % — it used to rank on a coupled entry's combined chance while printing one horse's,
@@ -1423,38 +1456,60 @@ function playsHtml() {
 // v22: when 2+ programs are loaded for tonight (the switcher bar), roll each one's best bets into one
 // view instead of clicking through each program's own Summary. Scores each other program by briefly
 // swapping it into the live S.* state (reusing cardHighlights()) and restoring exactly what was there.
+// v88 (speed): it used to re-score every loaded program each time the card page opened, 1.7 to 3.8 seconds with five
+// tracks. Now each program's summary is remembered until something it depends on changes, and the ones that do need
+// scoring are done one at a time after the page is already on screen. Same content, same picks saved.
+const ROLL = new Map();
+const rollSig = () => `${REV}|${S._poolRaw ? S._poolRaw.length : 0}|${JSON.stringify(S.mult)}|${['mlBlend', 'baseAuto', 'season', 'liveDrift'].map((k) => S.prefs[k]).join()}`;
+// score another program without disturbing the one on screen
+function withCard(key, fn) {
+  // v75 (Marshall, Dec 22): cardAdj and its memo key have to be put back too, or the card you are looking at keeps the
+  // in-card adjustment fitted for whichever program was scored last.
+  const keep = ['key', 'card', 'st', 'base', 'today', 'year', 'driverTable', 'book', 'bets', '_noted', 'cardAdj', '_cak', 'postAt'];
+  const save = keep.map((k) => S[k]);
+  try { openCard(key, getCard(key), true); return fn(); }
+  catch { return null; }   // a program that fails to re-score just drops out
+  finally { keep.forEach((k, i) => { S[k] = save[i]; }); }
+}
+function rollRow(key) {
+  // compact on purpose: plain values, not the scored card
+  const top = () => cardHighlights().best.slice(0, 2).map((r) => ({ n: r.number, pgm: r.ranked[0].pgm, name: r.ranked[0].name, ml: r.ranked[0].ml, conf: r.confidence }));
+  if (key === S.key) return { track: S.card.track, best: top(), pools: poolsLeft(S.card) };
+  return withCard(key, () => {
+    lockPicks();   // v87: programs loaded but not opened still get their picks saved before post
+    return { track: S.card.track, best: top(), pools: poolsLeft(S.card) };
+  });
+}
+function rollBody(today) {
+  const go = (key, n, html) => `<a href="#/race/${n}" data-switch="${esc(key)}" data-gohash="#/race/${n}">${html}</a>`;
+  return today.map(([key, c]) => {
+    const x = (ROLL.get(key) || {}).row;
+    if (x === null) return '';
+    return `<div class="sbox"><h3>${esc(x ? x.track : c.track)}</h3>${!x ? '<p class="note">Scoring…</p>' : x.best.length
+      ? `<ol>${x.best.map((h) => `<li>${go(key, h.n, `<b>R${h.n} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · ${h.conf}/5</span></li>`).join('')}</ol>`
+      : '<p class="note">No races scored yet.</p>'}${x && key !== S.key ? x.pools.map((q) => `<p class="rollpool">${go(key, q.race, `<b>${esc(poolTitle(q))}</b>`)}</p>`).join('') : ''}</div>`;
+  }).join('');
+}
+function fillRoll() {
+  clearTimeout(S._roll);
+  S._roll = setTimeout(() => {
+    const box = $('#view #roll');
+    if (!box || !S.key || S.dirty) return;
+    const today = dayCards(), next = today.find(([k]) => (ROLL.get(k) || {}).sig !== rollSig());
+    if (!next) { box.innerHTML = rollBody(today); return; }
+    const row = rollRow(next[0]);
+    ROLL.set(next[0], { sig: rollSig(), row });   // after scoring: saving that program's picks may itself have moved the count
+    box.innerHTML = rollBody(today);
+    fillRoll();
+  }, 30);
+}
 function crossTrackRollup() {
   const today = dayCards();
   if (today.length < 2) return '';
-  // v75 (Marshall, Dec 22): cardAdj and its memo key have to be saved and put back too. openCard() below
-  // re-scores each other program, which refits the in-card adjustment for THAT card; without restoring them the
-  // card you are looking at keeps whichever adjustment was fitted last, so an un-run Northfield showed chips
-  // fitted from Dayton's and The Meadows' results. Each card adjusting only from its own races is the point.
-  const save = { key: S.key, card: S.card, st: S.st, base: S.base, today: S.today, year: S.year,
-    driverTable: S.driverTable, book: S.book, bets: S.bets, noted: S._noted, cardAdj: S.cardAdj, cak: S._cak, postAt: S.postAt };
-  const rows = [];
-  for (const [key] of today) {
-    try {
-      // every program is opened, the one already showing included: after the first openCard the live state is
-      // no longer save.key, so skipping it there scored whichever card happened to be loaded last under its name
-      openCard(key, getCard(key));
-      lockPicks();   // v87: programs loaded but not opened still get their picks saved before post
-      const H = cardHighlights();
-      rows.push({ key, track: S.card.track, best: H.best.slice(0, 2) });
-    } catch { /* a program that fails to re-score here just drops out of the rollup */ }
-  }
-  S.key = save.key; S.card = save.card; S.st = save.st; S.base = save.base; S.today = save.today; S.year = save.year;
-  S.driverTable = save.driverTable; S.book = save.book; S.bets = save.bets; S._noted = save.noted;
-  S.cardAdj = save.cardAdj; S._cak = save.cak; S.postAt = save.postAt;
-  LS.set('hh:open', save.key);   // openCard() above persisted whichever key it last touched — put it back
-  if (rows.length < 2) return '';
-  const go = (key, n, html) => `<a href="#/race/${n}" data-switch="${esc(key)}" data-gohash="#/race/${n}">${html}</a>`;
+  if (today.some(([k]) => (ROLL.get(k) || {}).sig !== rollSig())) fillRoll();
   return `<section class="panel summary" aria-label="Across tonight's tracks" style="margin-top:12px">
-    <div class="sum-head"><h2>Across tonight's tracks</h2><span class="note">${rows.length} programs loaded</span></div>
-    <div class="sgrid">${rows.map((x) => `<div class="sbox"><h3>${esc(x.track)}</h3>${x.best.length
-      ? `<ol>${x.best.map((r) => { const h = r.ranked[0]; return `<li>${go(x.key, r.number, `<b>R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</b>`)} <span class="muted">ML ${esc(h.ml)} · ${r.confidence}/5</span></li>`; }).join('')}</ol>`
-      : '<p class="note">No races scored yet.</p>'}</div>`).join('')}
-    </div></section>`;
+    <div class="sum-head"><h2>Across tonight's tracks</h2><span class="note">${today.length} programs loaded</span></div>
+    <div class="sgrid" id="roll">${rollBody(today)}</div></section>`;
 }
 
 // ---------------- render: race ----------------
@@ -1596,7 +1651,7 @@ function bannerHtml(r) {
     <div class="num"><small>RACE</small><span>${r.number}</span></div>
     <div class="info"><div class="title">${esc(tc(r.gait))} · ${esc(tc(r.distance || '1 Mile'))} · ${money(r.purse)}</div>
       <div class="meta">${[r.post_time ? `Post ${esc(r.post_time)}` : '', r.cr != null ? `Class rating ${r.cr}` : '', `${r.ranked.length} starters`].filter(Boolean).join(' · ')}</div>
-      ${offFavHtml(r)}${lockNoteHtml(r)}${adjNoteHtml(r)}<div class="cond">${esc(r.conditions)}</div>${r.prog_notes && r.prog_notes.length ? `<div class="cond progn"><b>Program:</b> ${esc(r.prog_notes.join(' · '))}</div>` : ''}</div>
+      ${offFavHtml(r)}${racePools(r.wagers).filter(isBigPool).map((x) => `<span class="pooltag">${esc(poolTitle({ ...x, race: r.number }))}</span>`).join('')}${lockNoteHtml(r)}${adjNoteHtml(r)}<div class="cond">${esc(r.conditions)}</div>${r.prog_notes && r.prog_notes.length ? `<div class="cond progn"><b>Program:</b> ${esc(r.prog_notes.join(' · '))}</div>` : ''}</div>
     <div class="conf"><div><span class="lbl">WINNER</span></div><div><span class="stars">${stars(r.confidence)}</span><b>${r.confidence}/5</b></div>
       <div><span class="lbl">UNDERCARD 2ND–5TH</span></div><div><span class="stars u">${stars(r.undercard)}</span><b>${r.undercard}/5</b></div></div>
   </div>`;
@@ -2430,6 +2485,10 @@ function payoutRows() {
   }
   return out;
 }
+// v88: the big scores, marked on the Payouts page. $5,000 rather than $50,000: across the first 294 races with payouts
+// the largest was $44,392, and seven reached $5,000 — rare enough to mean something, common enough to ever show.
+const BIG_PAY = 5000;
+const isBigPay = (e) => /^(pick|superfecta|high5|p\d)/i.test(e.key) && +e.pay >= BIG_PAY;
 function renderPayouts() {
   const rows = payoutRows();
   const run = rows.filter((x) => x.state === 'run');
@@ -2439,7 +2498,7 @@ function renderPayouts() {
     const w = (x.pay.wps || [])[0];
     const bits = [];
     if (w && w[1] != null) bits.push(`<span class="pv"><b>$${(+w[1]).toFixed(2)}</b> win #${PL(w[0])}</span>`);
-    for (const e of (x.pay.ex || [])) bits.push(`<span class="pv">${esc(LBL[e.key] || tc(e.name))} <span class="muted">${esc(e.combo)}</span> <b>$${(+e.pay).toFixed(2)}</b><span class="muted"> /$${e.base}</span></span>`);
+    for (const e of (x.pay.ex || [])) bits.push(`<span class="pv${isBigPay(e) ? ' bigpay' : ''}">${esc(LBL[e.key] || tc(e.name))} <span class="muted">${esc(e.combo)}</span> <b>$${(+e.pay).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b><span class="muted"> /$${e.base}</span>${isBigPay(e) ? ' <span class="pooltag">big payout</span>' : ''}</span>`);
     return bits.length ? bits.join('') : '<span class="faint">none listed</span>';
   };
   const oursCell = (x) => {
@@ -2975,6 +3034,7 @@ function buildPrint() {
   const vals = (r, list) => list.map((p) => { const h = horseOf(r, p); return `<div${bigValue(h) ? ' class="gv"' : ''}>#${PL(p)} ${esc(h.ml)} → ${esc(h.line)}</div>`; }).join('') || '<span class="faint">—</span>';
   const picksPage = () => `<section class="pp cover picksum">${head('Tonight\'s picks')}
     ${bp ? `<div class="ps-best"><span class="ps-lbl">Best pick</span><b>Race ${bp.number} · #${PL(bp.ranked[0].pgm)} ${esc(tc(bp.ranked[0].name))}</b><span>${wpct(bp.ranked[0])}% to win · ML ${esc(bp.ranked[0].ml)} · our line ${esc(bp.ranked[0].line)}</span></div>` : ''}
+    ${poolsLeft(c).map((x) => `<div class="ps-pool"><b>${esc(poolTitle(x))}</b> ${poolDetail(x)}</div>`).join('')}
     <table><thead><tr><th>Race</th><th>Post</th><th>Our pick</th><th>Win %</th><th>Strength</th><th>Then</th><th>Value (ML → our line)</th><th>Market likes more</th></tr></thead><tbody>
     ${ranked.map((r) => { const h = r.ranked[0]; return `<tr class="${r === bp ? 'hi' : ''}"><td><b class="ps-n">${r.number}</b></td><td>${esc(r.post_time || '')}<br><span class="muted">${esc(tc(r.gait))}</span></td>
       <td><b>#${PL(h.pgm)} ${esc(tc(h.name))}</b><br><span class="muted">ML ${esc(h.ml)} · our line ${esc(h.line)}</span> ${offFavHtml(r, true)}</td>
