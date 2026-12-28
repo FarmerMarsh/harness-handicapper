@@ -907,3 +907,9 @@ table.cmpnum td .hv { margin: 0 auto; }
 /* v85: the trifecta split on the Record sits under its parent row */
 table.rec tr.sub td { color: var(--muted); font-size: .92em; }
 table.rec tr.sub td:first-child { padding-left: 22px; }
+
+/* v86: our top pick isn't the morning-line favorite — a quiet outline, information rather than a warning */
+.offfav { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid #7c6bb0; color: #57468c; background: #f3f0fa; font-size: 11px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+.nb-det .offfav, .sbox li .offfav { margin-left: 5px; }
+.banner .offfav { margin: 4px 6px 2px 0; }
+:root[data-theme="dark"] .offfav { color: #cfc3f2; background: #2a2444; border-color: #7f70b8; }
