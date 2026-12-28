@@ -886,12 +886,20 @@ table.cmpnum .fin-win { color: var(--green-ink); font-weight: 800; }
 /* v79: the timing columns print their last three starts stacked, newest on top */
 td.tcell { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* the band has to paint as one box around the stack, not once per line */
-td.tcell .hv { display: inline-block; }
-.tstack { display: inline-flex; flex-direction: column; line-height: 1.25; }
+td.tcell .hv { display: block; width: fit-content; }
+/* v84: the box and the stack are both plain blocks — the PDF capture paints inline-blocks last, which put the
+   shaded box over its own numbers and left blank colour on every exported page */
+.tstack { display: block; line-height: 1.25; }
+.tstack .tv { display: block; }
 .tstack .tv { font-size: 12px; color: var(--muted); }
 .tstack .tv.last { font-size: 13px; color: inherit; font-weight: 700; }
-table.cmpnum .tstack { align-items: center; }
+table.cmpnum .tstack { text-align: center; }
+table.cmpnum td .hv { margin: 0 auto; }
 
 /* v83: on a shaded cell the older starts take the cell's own ink — the muted grey was close to unreadable there */
 .hv .tstack .tv, td.finseq .hv .fin-win, table.cmpnum .hv .fin-win { color: inherit; }
 .hv .tstack .tv:not(.last) { opacity: 1; font-weight: 600; }
+
+/* v84: on the printed page the stacks follow the grid's small type instead of the screen sizes */
+#print .tstack .tv, #print .tstack .tv.last { font-size: 1em; }
+#print table.frg thead th .s { font-size: .85em; }
