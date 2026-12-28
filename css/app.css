@@ -903,3 +903,7 @@ table.cmpnum td .hv { margin: 0 auto; }
 /* v84: on the printed page the stacks follow the grid's small type instead of the screen sizes */
 #print .tstack .tv, #print .tstack .tv.last { font-size: 1em; }
 #print table.frg thead th .s { font-size: .85em; }
+
+/* v85: the trifecta split on the Record sits under its parent row */
+table.rec tr.sub td { color: var(--muted); font-size: .92em; }
+table.rec tr.sub td:first-child { padding-left: 22px; }

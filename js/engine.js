@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=84';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=85';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -774,7 +774,9 @@ export function wagerBase(race, name) {
 // v38 (Dec 2): raised to 30% (Marshall's call) — also moved the 5-star cutoff to 37% so the
 // 4-star band (over 30% but under 5-star) doesn't collapse to a near-unused 2-point sliver.
 // v69: sharpening exponent on the finished line — see the note in the scoring step below.
-export const CAL_GAMMA = 1.4;
+// v85 (Marshall, Dec 28): 1.4 → 1.2. Over the 297 races since Dec 19 the shown top pick averaged 42.4% and won 37.0%;
+// at 1.2 it averages 38.1%, and 1.2 has the best fit of 1.0–1.4. Display only, as before: no pick, star or bet moves.
+export const CAL_GAMMA = 1.2;
 export const KEY_AT = 0.30;
 // v68 (Marshall, Dec 20): above this the straight win bet is still shown but flagged as no value. Over the Dec 19
 // payouts the 30-35% band returned +3.1% while 40-50% returned about -60%: those picks win more often and pay

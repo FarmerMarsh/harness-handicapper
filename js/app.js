@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=84';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=85';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -7,11 +7,11 @@ import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, countCombos, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=84';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=84';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=84';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=84';
+  bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
+} from './engine.js?v=85';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=85';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=85';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=85';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -470,7 +470,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=84', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=85', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1029,6 +1029,17 @@ function recordTicket(snap, kindName) {
   const combos = countCombos(legs);
   return { type: 'KEY', legs, combos, cost: combos * base };
 }
+// v85 (Marshall, Dec 28): the Record splits the trifecta by how strong our top pick was, on the win % the site shows.
+// Rebuilt from the stored raw chances at today's display setting, so every race sits on the same scale. Only races
+// scored by the current model (v55, Dec 19 on) — the chances before that were on a different scale. 40% is where the
+// first 288 payout races divided: about even at or above it, about −74% below.
+const TRI_SPLIT = 0.40;
+function shownTop(snap) {
+  if (!snap.wp || !snap.wp.length || !(snap.feat && snap.feat[0] && snap.feat[0][1].b && snap.feat[0][1].b._v >= BASE_V)) return null;
+  const v = snap.wp.map(([, p]) => Math.pow(Math.max(p, 1e-12), CAL_GAMMA)), t = v.reduce((a, b) => a + b, 0);
+  const i = snap.wp.findIndex(([p]) => p === snap.order[0]);
+  return i < 0 ? null : v[i] / t;
+}
 function gradeRace(snap, fin, played = null, pay = null) {
   const o = snap.order;
   // v61: a win bet on one half of a coupled entry (1 / 1A) cashes when either wins, so the bet counts as a win;
@@ -1055,6 +1066,7 @@ function gradeRace(snap, fin, played = null, pay = null) {
   const exp = (k) => (snap.vdet || []).filter((d) => d[1] === k && d[2] != null).reduce((a, d) => a + d[2], 0);
   row.good_mlexp = exp('good'); row.bad_mlexp = exp('bad');
   row.top = snap.top || null;
+  row.shown = shownTop(snap);
   row.cal = ((snap.wpc || snap.wp) || []).map(([pg, pr]) => [pr, pg === fin[0]]);
   row.gv = (snap.vdet || []).filter((d) => d[1] === 'good').map((d) => { const [a, b] = String(d[4] || '').split(/[/-]/).map(Number); return { ml: b ? a / b : null, w: d[0] === fin[0], itm: fin.slice(0, 3).includes(d[0]) }; });
   // v60: what the bets returned, when the race's payouts were imported (OTB paste). Returns are per our own
@@ -2341,6 +2353,8 @@ function summarize(rows, onlyPlayed = false) {
       ? tot(rows.filter((x) => x.pl && x.pl[k] && x.called[k].hit != null), (x) => x.called[k].hit, (x) => x.called[k].cost, (x) => x.called[k].ret)
       : tot(rows.filter((x) => x[k] != null), (x) => x[k], (x) => x[k + '_cost'], (x) => x[k + '_ret']);
   }
+  const triBy = (f) => tot(rows.filter((x) => x.trifecta != null && x.shown != null && f(x.shown)), (x) => x.trifecta, (x) => x.trifecta_cost, (x) => x.trifecta_ret);
+  const triSplit = onlyPlayed ? null : { hi: triBy((p) => p >= TRI_SPLIT), lo: triBy((p) => p < TRI_SPLIT) };
   const winbet = tot(rows, (x) => x.win, () => 2, (x) => x.win_ret);
   const goodbet = tot(rows.filter((x) => x.good), (x) => x.good_w > 0, (x) => x.good * 2, (x) => (x.paid ? x.good_ret : null));
   const CB = [[0, 0.1], [0.1, 0.2], [0.2, 0.3], [0.3, 1.01]];
@@ -2357,7 +2371,7 @@ function summarize(rows, onlyPlayed = false) {
     if (b != null) { const B = bands[b]; B.n++; B.w += x.win ? 1 : 0; B.itm += x.itm ? 1 : 0; B.exp += x.top.p || 0; }
     for (const g of x.gv || []) { const gb = band(g.ml); if (gb != null) { bands[gb].gn++; bands[gb].gw += g.w ? 1 : 0; bands[gb].gitm += g.itm ? 1 : 0; } }
   }
-  return { by, plays, val, bands, winbet, goodbet, cal, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
+  return { by, plays, triSplit, val, bands, winbet, goodbet, cal, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
 }
 const BANDS = ['Under 2-1', '2-1 to 7-2', '4-1 to 7-1', '8-1 and up'];
 function recordTables(sum, rows) {
@@ -2371,7 +2385,9 @@ function recordTables(sum, rows) {
   const add = (a, v) => ({ n: a.n + v.n, hit: a.hit + v.hit, cost: a.cost + v.cost, pn: a.pn + v.pn, pcost: a.pcost + v.pcost, ret: a.ret + v.ret });
   const zero = { n: 0, hit: 0, cost: 0, pn: 0, pcost: 0, ret: 0 };
   const mainAll = Object.values(sum.plays).reduce(add, zero);
-  const plays = Object.entries(sum.plays).map(([k, v]) => prow(label[k], v)).join('') + prow('All main plays', mainAll, 'tot');
+  const ts = sum.triSplit, cut = Math.round(TRI_SPLIT * 100);
+  const triRows = ts && ts.hi.n + ts.lo.n ? prow(`top pick ${cut}% or more`, ts.hi, 'sub') + prow(`top pick under ${cut}%`, ts.lo, 'sub') : '';
+  const plays = Object.entries(sum.plays).map(([k, v]) => prow(label[k], v) + (k === 'trifecta' ? triRows : '')).join('') + prow('All main plays', mainAll, 'tot');
   const vr = (lbl, v, cls) => `<tr><td><span class="${cls}">${lbl}</span></td><td>${v.n}</td><td>${v.w}</td><td>${v.mlexp ? v.mlexp.toFixed(1) : '—'}</td><td>${v.itm} (${v.n ? Math.round((100 * v.itm) / v.n) : 0}%)</td></tr>`;
   const th = `<thead><tr><th>Bet</th><th>Hit</th><th>Hit %</th><th>Wagered</th>${anyPaid ? '<th>Returned</th><th>Profit</th>' : ''}</tr></thead>`;
   const paidNote = anyPaid ? `<p class="note"><b>Returned / Profit</b> count only races whose payouts you've imported (OTB paste on Enter results) — ${sum.winbet.pn} of ${sum.winbet.n} graded races here. Profit % is return on what was bet in those races.</p>` : '<p class="note">Paste an OffTrackBetting.com results page on <b>Enter results</b> and this shows what each bet returned and the profit.</p>';
@@ -2380,7 +2396,7 @@ function recordTables(sum, rows) {
     <div class="panel"><h3>Winners by confidence</h3><table class="rec"><thead><tr><th>Confidence</th><th>Won</th><th>Win %</th><th>In the money</th></tr></thead><tbody>${conf || '<tr><td colspan="4" class="muted">No graded races yet</td></tr>'}</tbody></table>
       <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}</tbody></table></div>
     <div class="panel"><h3>Main plays${sum.onlyPlayed ? ' — played' : ''}</h3><table class="rec">${th}<tbody>${plays}</tbody></table>
-      <p class="note">${sum.onlyPlayed ? 'Graded as the tickets the program showed you.' : 'Every race counts the same two tickets: <b>exacta</b> = our top pick keyed over our 2nd and 3rd, <b>trifecta</b> = our top pick keyed over our 2nd, 3rd and 4th. A superfecta counts only when the program called one.'} Wagered is at the track's base amount.</p>${paidNote}</div>
+      <p class="note">${sum.onlyPlayed ? 'Graded as the tickets the program showed you.' : 'Every race counts the same two tickets: <b>exacta</b> = our top pick keyed over our 2nd and 3rd, <b>trifecta</b> = our top pick keyed over our 2nd, 3rd and 4th. A superfecta counts only when the program called one. The two lines under the trifecta split it by the win % shown for our top pick, for races from Dec 19 on; they are part of the trifecta line, not extra bets.'} Wagered is at the track's base amount.</p>${paidNote}</div>
     <div class="panel"><h3>Value horses</h3><table class="rec"><thead><tr><th>Flag</th><th>Horses</th><th>Won</th><th>ML says</th><th>In the money</th></tr></thead><tbody>${vr('Good value', sum.val.good, 'gv')}${vr('Short price', sum.val.bad, 'bv')}</tbody></table>
       <p class="note"><b>ML says</b> = how many wins the morning line expects from those horses. Good value is working when <b>Won</b> beats it. Short-price horses are the other way round — the market has them shorter than our line does — but across the record they have still won about one in six, more often than any other group we flag, so treat the tag as a reason not to lean on them rather than a reason to bet against them.</p></div>
     <div class="panel"><h3>By morning-line price</h3><table class="rec"><thead><tr><th>ML price</th><th>Top picks won</th><th>We expected</th><th>Good-value horses won</th><th>…in the money</th></tr></thead><tbody>${sum.bands.map((b, i) => `<tr><td style="white-space:nowrap">${BANDS[i]}</td><td>${b.n ? `${b.w}/${b.n} (${Math.round((100 * b.w) / b.n)}%)` : '—'}</td><td>${b.n ? b.exp.toFixed(1) : '—'}</td><td>${b.gn ? `${b.gw}/${b.gn}` : '—'}</td><td>${b.gn ? `${b.gitm}/${b.gn}` : '—'}</td></tr>`).join('')}</tbody></table>
