@@ -241,7 +241,7 @@ h2.section { font-family: var(--font-head); font-size: 15px; text-transform: upp
 table.ht { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 table.ht th { background: var(--navy); color: #fff; font-family: var(--font-head); font-size: 11.5px; font-weight: 600; letter-spacing: .3px; padding: 7px 6px; text-align: center; white-space: nowrap; }
 /* floating copy of the horse-table header, shown while its real header has scrolled out of view (see floatHead() in app.js) — a true CSS sticky th can't be used here because the table also needs native horizontal scrolling on narrower desktop widths, and a horizontal-scroll container breaks position:sticky's vertical offset */
-.floathead { position: fixed; top: 134px; z-index: 20; overflow-x: hidden; box-shadow: 0 3px 10px rgba(0,0,0,.2); display: none; }
+.floathead { position: fixed; z-index: 18; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,.14); display: none; }
 /* v22: small sticky race summary while scrolling past the banner — desktop/tablet only (phones keep the bottom .pinbar) */
 .minibar { position: fixed; top: 100px; left: 0; right: 0; z-index: 19; background: var(--navy); color: #fff; padding: 7px 16px; font-size: 13px; align-items: center; gap: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.2); display: none; }
 .minibar.show { display: flex; }
@@ -250,8 +250,6 @@ table.ht th { background: var(--navy); color: #fff; font-family: var(--font-head
 .minibar .mb-pct { margin-left: auto; color: #cfd6e4; font-weight: 700; }
 @media (max-width: 719px) { .minibar { display: none !important; } }
 .floathead.show { display: block; }
-.floathead table { border-collapse: collapse; table-layout: fixed; }
-.floathead th { background: var(--navy); color: #fff; font-size: 11px; font-weight: 700; padding: 7px 6px; text-align: center; white-space: nowrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 table.ht td { border-bottom: 1px solid var(--rule); padding: 6px; text-align: center; vertical-align: middle; }
 table.ht td.l { text-align: left; }
 table.ht td.pcol { text-align: left; vertical-align: top; font-size: 12px; width: 21%; }
@@ -554,7 +552,7 @@ table.tracks select { max-width: 220px; }
 .ppi { white-space: nowrap; }
 
 /* v12: program switcher */
-.daybar { position: sticky; top: 54px; z-index: 19; background: var(--panel2); border-bottom: 1px solid var(--rule); }
+.daybar { position: sticky; top: 63px; z-index: 19; background: var(--panel2); border-bottom: 1px solid var(--rule); }
 .daybar-in { max-width: var(--maxw); margin: 0 auto; padding: 6px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .dtabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .dtabs button { border: 1px solid var(--rule); background: var(--card); color: var(--ink); border-radius: 999px; padding: 5px 14px; font: inherit; font-weight: 600; cursor: pointer; }
@@ -913,3 +911,86 @@ table.rec tr.sub td:first-child { padding-left: 22px; }
 .nb-det .offfav, .sbox li .offfav { margin-left: 5px; }
 .banner .offfav { margin: 4px 6px 2px 0; }
 :root[data-theme="dark"] .offfav { color: #cfc3f2; background: #2a2444; border-color: #7f70b8; }
+
+/* ---------- v87 ---------- */
+/* weekly download reminder */
+.bkbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; background: var(--gold-l); color: var(--ink); border-left: 4px solid var(--gold); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+.bkbar span { color: var(--muted); }
+/* locked pick note in the race banner */
+.locknote { display: inline-block; font-size: 12px; color: #cfd6e4; margin: 3px 6px 2px 0; }
+.locknote.diff { display: block; color: #fff; background: rgba(255,255,255,.12); border-radius: 6px; padding: 4px 8px; width: fit-content; }
+.locknote span { color: #cfd6e4; }
+/* value tags: green is kept for the big gaps */
+.pill.valn { background: var(--panel2); color: var(--muted); }
+/* Tonight's Picks */
+.pks { columns: 2; column-gap: 14px; margin-top: 10px; }
+.pk { display: grid; grid-template-columns: 38px minmax(0, 1fr) 118px; gap: 10px; align-items: center; break-inside: avoid; padding: 8px 10px; border-bottom: 1px solid var(--rule); text-decoration: none; border-radius: 8px; }
+.pk:hover { background: var(--panel2); }
+.pk-r { font-family: var(--font-head); font-weight: 700; font-size: 13px; color: #fff; background: var(--navy); border-radius: 7px; text-align: center; padding: 6px 0; }
+:root[data-theme="dark"] .pk-r { background: var(--panel2); color: var(--ink); }
+.pk-m { min-width: 0; line-height: 1.35; } .pk-m > b { font-size: 14.5px; }
+.pk-s { display: block; font-size: 12px; color: var(--muted); } .pk-s .offfav, .pk-s .novalue { margin-left: 6px; font-size: 10.5px; padding: 0 6px; }
+.pk-w { text-align: right; font-variant-numeric: tabular-nums; } .pk-w > b { font-size: 16px; } .pk-w .stars { display: block; font-size: 11px; letter-spacing: 1px; }
+.pk-bar { display: block; height: 6px; border-radius: 4px; background: var(--rule); overflow: hidden; margin: 2px 0; }
+.pk-bar i { display: block; height: 100%; border-radius: 4px; background: var(--blue); }
+.pk.best { background: var(--gold-l); border: 1px solid var(--gold); border-left-width: 5px; margin-bottom: 6px; padding: 10px; }
+.pk.best .pk-r { background: var(--gold); color: #1a1a1a; } .pk.best .pk-bar i { background: linear-gradient(90deg, var(--gold), #e08a1e); }
+.pk.best .pk-m > b { font-size: 17px; } .pk.best .pk-w > b { font-size: 21px; }
+.pk-crown { display: block; font-family: var(--font-head); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--pill-gold-ink, #7a5205); }
+.pk.run { opacity: .72; } .pk-res { font-size: 12px; font-weight: 700; margin-left: 4px; }
+.pk-foot { font-size: 13px; margin: 12px 0 0; }
+@media (max-width: 979px) { .pks { columns: 1; } }
+/* jump buttons */
+.jumps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.jumps button, .mb-jumps button { border: 1px solid var(--rule); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.jumps button:hover { border-color: var(--blue); }
+.mb-jumps { display: flex; gap: 4px; margin-left: 14px; }
+.mb-jumps button { background: transparent; color: #cfd6e4; border-color: rgba(255,255,255,.25); padding: 3px 9px; font-size: 12px; }
+.mb-jumps button:hover { color: #fff; border-color: #fff; }
+@media (max-width: 1023px) { .mb-jumps button { padding: 6px 8px; font-size: 11.5px; } .minibar .mb-pick { max-width: 190px; } }
+[data-sec] { scroll-margin-top: 150px; }
+/* the grid slides sideways inside its box; horse names stay put, headings follow down the page */
+.slidebox { position: relative; }
+.grid-wrap.slide { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.slidebox::after { content: ""; position: absolute; top: 4px; right: 0; bottom: 0; width: 34px; border-radius: 0 var(--radius) var(--radius) 0; background: linear-gradient(90deg, transparent, rgba(20,33,61,.20)); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.slidebox.more::after { opacity: 1; }
+.slidetip { display: none; margin-left: 12px; font-size: 12px; color: var(--muted); }
+@media (max-width: 1240px) { .slidetip { display: inline; } table.frg.pin3 td:nth-child(3) { min-width: 170px; max-width: 200px; white-space: normal; } }
+.floathead table.frg { margin: 0; background: var(--panel2); }
+.print-root .slidetip, .print-root .slidebox::after { display: none; }
+/* clickable horse names */
+.hlink { all: unset; cursor: pointer; font: inherit; color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.hlink:hover { text-decoration-color: currentColor; } .hlink:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 3px; }
+.print-root .hlink { text-decoration: none; }
+/* past-races window */
+.hdlg { width: min(1180px, 96vw); max-width: none; max-height: 92vh; overflow: auto; border: 0; border-radius: 14px; padding: 16px 18px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.hdlg::backdrop { background: rgba(10,16,30,.55); }
+.hd-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .hd-t { flex: 1; min-width: 220px; } .hd-t h2 { margin: 0; font-family: var(--font-head); font-size: 21px; }
+.hd-n { width: 42px; height: 42px; border-radius: 10px; background: var(--gold); color: #1a1a1a; font-weight: 800; font-size: 20px; display: grid; place-items: center; }
+.hd-nav { display: flex; gap: 6px; }
+.hd-stats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 12px 0; } .hd-stats i { display: block; font-style: normal; font-size: 11px; color: var(--muted); } .hd-stats b { font-size: 15px; }
+.hd-wrap { overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--rule); border-radius: 10px; }
+table.pptab { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; } table.pptab th, table.pptab td { text-align: center; padding: 6px 8px; } table.pptab .l { text-align: left; }
+table.pptab .s { display: block; font-size: 11px; color: var(--muted); font-weight: 400; } table.pptab .fr { color: var(--muted); } table.pptab .fr i { font-style: normal; opacity: .5; }
+table.pptab td.call sup { font-size: 10px; color: var(--muted); margin-left: 1px; } table.pptab td.lead b { color: var(--green); }
+table.pptab td.fin { background: var(--panel2); } table.pptab .pk3 { color: var(--orange); font-weight: 800; }
+table.pptab tr.qua td { color: var(--muted); } table.pptab .met > span { display: inline-block; margin-right: 6px; }
+/* Record splits */
+table.rec.splits tr.grp th { background: var(--panel2); text-align: left; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+
+/* locked columns: fixed widths so nothing shows between them while the rest slides under */
+table.frg.pin3 th:nth-child(1), table.frg.pin3 td:nth-child(1), table.frg.pin3 th:nth-child(2), table.frg.pin3 td:nth-child(2) { box-sizing: border-box; min-width: 36px; width: 36px; max-width: 36px; }
+table.frg.pin3 th:nth-child(2), table.frg.pin3 td:nth-child(2) { left: 36px; }
+table.frg.pin3 th:nth-child(3), table.frg.pin3 td:nth-child(3) { left: 72px; }
+/* PDF pages are measured in the PDF's own font so the type lands exactly where the browser put it */
+.print-root.capture, .print-root.capture * { font-family: Helvetica, Arial, "Liberation Sans", sans-serif !important; font-kerning: none; }
+.print-root.capture .slidetip { display: none; }
+/* PDF / print picks summary */
+.picksum .ps-best { display: flex; align-items: center; gap: 14px; background: var(--gold-l); border: 1px solid var(--gold); border-left: 6px solid var(--gold); border-radius: 8px; padding: 9px 14px; margin: 6px 0 10px; font-size: 9pt; }
+.picksum .ps-best b { font-size: 14pt; } .picksum .ps-lbl { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #7a5205; }
+.print-root .picksum table { font-size: 8.6pt; } .print-root .picksum th { text-align: left; padding: 6px 7px; font-size: 7.6pt; } .print-root .picksum td { padding: 7px; }
+.picksum .ps-n { font-size: 13pt; } .picksum .ps-bar { width: 90px; height: 5px; border-radius: 3px; background: var(--rule); overflow: hidden; margin-top: 3px; } .picksum .ps-bar i { display: block; height: 100%; background: #5a7bb0; }
+.picksum .stars { color: #c8860a; font-size: 9pt; } .picksum .offfav { font-size: 6.8pt; padding: 0 5px; }
+/* labels that kept their screen size on the printed page */
+.print-root .frg-tag { font-size: 5.4pt; padding: 0 3px; border-radius: 3px; } .print-root table.frg .pcol li .cat { font-size: 5pt; } .print-root .phase-lbl { font-size: 6.6pt; } .print-root .cc-dropped { font-size: 6.6pt; margin-top: 4px; }
+.print-root .hv { border-radius: 3px; } .print-root .offfav, .print-root .locknote { font-size: 6.8pt; }
