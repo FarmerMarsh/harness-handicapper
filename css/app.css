@@ -891,3 +891,7 @@ td.tcell .hv { display: inline-block; }
 .tstack .tv { font-size: 12px; color: var(--muted); }
 .tstack .tv.last { font-size: 13px; color: inherit; font-weight: 700; }
 table.cmpnum .tstack { align-items: center; }
+
+/* v83: on a shaded cell the older starts take the cell's own ink — the muted grey was close to unreadable there */
+.hv .tstack .tv, td.finseq .hv .fin-win, table.cmpnum .hv .fin-win { color: inherit; }
+.hv .tstack .tv:not(.last) { opacity: 1; font-weight: 600; }

@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=82';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=83';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -7,11 +7,11 @@ import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
-  bestBetOfCard, bestExoticOfCard, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=82';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=82';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=82';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=82';
+  bestBetOfCard, bestExoticOfCard, countCombos, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
+} from './engine.js?v=83';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=83';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=83';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=83';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -470,7 +470,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=82', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=83', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1016,16 +1016,34 @@ function oldPlayHit(kindName, play, top, fin) {
   if (t === 'KEY') return fin[0] === top[0] && sub(fin.slice(1, 4), top.slice(1, 5));
   return sub(fin.slice(0, 4), top.slice(0, 4));
 }
+// v83 (Marshall, Dec 28): how the Record counts the exotics — the exacta is our top pick keyed over our 2nd and 3rd,
+// the trifecta our top pick keyed over our 2nd, 3rd and 4th — for every race, whatever shape the program itself
+// called at the time (that ticket stays in the snapshot untouched, and "Only bets I played" still grades it).
+// Built from the stored order, one entry per betting interest, at the track's base for that bet.
+function recordTicket(snap, kindName) {
+  const o = [], seen = new Set();
+  for (const p of snap.order) if (!seen.has(betNum(p))) { seen.add(betNum(p)); o.push(p); }
+  if (o.length < 3) return null;
+  const pl = (snap.plays || {})[kindName] || {}, base = pl.combos ? pl.cost / pl.combos : 1;
+  const legs = kindName === 'exacta' ? [[o[0]], o.slice(1, 3)] : [[o[0]], o.slice(1, 4), o.slice(1, 4)];
+  const combos = countCombos(legs);
+  return { type: 'KEY', legs, combos, cost: combos * base };
+}
 function gradeRace(snap, fin, played = null, pay = null) {
   const o = snap.order;
   // v61: a win bet on one half of a coupled entry (1 / 1A) cashes when either wins, so the bet counts as a win;
   // `exact` records whether the horse we actually named came first, so the Record can tell the two apart.
   const exact = fin[0] === o[0], win = betNum(fin[0]) === betNum(o[0]);
   const row = { conf: snap.conf, under: snap.under, win, exact, entry_win: win && !exact, itm: fin.slice(0, 3).some((p) => betNum(p) === betNum(o[0])) };
+  row.called = {};   // the ticket the program called that night, for "Only bets I played"
+  const tix = {};
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
     const pl = snap.plays[k];
-    row[k] = pl.type === 'PASS' || pl.type === 'N/A' ? null : pl.legs ? legsHit(pl.legs, fin) : oldPlayHit(k, pl, o, fin);
-    row[k + '_cost'] = row[k] == null ? 0 : pl.cost;
+    const hit = pl.type === 'PASS' || pl.type === 'N/A' ? null : pl.legs ? legsHit(pl.legs, fin) : oldPlayHit(k, pl, o, fin);
+    row.called[k] = { hit, cost: hit == null ? 0 : pl.cost, ret: null };
+    tix[k] = k === 'superfecta' ? pl : recordTicket(snap, k);
+    row[k] = k === 'superfecta' ? hit : tix[k] ? legsHit(tix[k].legs, fin) : null;
+    row[k + '_cost'] = row[k] == null ? 0 : tix[k].cost;
   }
   row.pl = { exacta: !!(played && played.exacta), trifecta: !!(played && played.trifecta), superfecta: !!(played && played.superfecta) };
   // v35 (Marshall, Nov 29): longshot straight tickets removed site-wide — row.lsT/ls/ls_cost dropped along
@@ -1045,11 +1063,11 @@ function gradeRace(snap, fin, played = null, pay = null) {
     row.paid = true;
     const wp = winPrice(pay, o[0]);
     row.win_ret = betNum(fin[0]) === betNum(o[0]) ? (winPrice(pay, fin[0]) ?? wp) : 0;   // v61: coupled entry pays as one interest
+    // null when the results page listed no payout for that bet, hit or miss — a pool that wasn't offered can't lose
+    const back = (k, t, hit) => (hit == null ? null : ticketReturn(pay.ex, k, t.legs, t.combos ? t.cost / t.combos : null));
     for (const k of ['exacta', 'trifecta', 'superfecta']) {
-      const pl = snap.plays[k];
-      if (row[k] == null) { row[k + '_ret'] = null; continue; }
-      const base = pl.combos ? pl.cost / pl.combos : null;
-      row[k + '_ret'] = row[k] ? ticketReturn(pay.ex, k, pl.legs, base) : 0;
+      row[k + '_ret'] = back(k, tix[k], row[k]);
+      row.called[k].ret = back(k, snap.plays[k], row.called[k].hit);
     }
     row.good_ret = v.good.reduce((a, p) => a + (p === fin[0] ? (winPrice(pay, p) || 0) : 0), 0);
     row.good_cost = v.good.length * 2;
@@ -1582,15 +1600,15 @@ function meetingsFor(r, pgms) {
 // only, using the same direction per metric the grid uses (dir 1 = higher is better, -1 = lower).
 const CMP_METRICS = [
   { k: 'Data Rtg', dir: 1, q: (v) => Math.round(v), v: (h) => h.dataPower, f: (h) => (h.dataGrade ? `<b class="frg-grade grade-${h.dataGrade}">${h.dataGrade}</b> ${h.dataPower ?? '—'}` : (h.dataPower ?? '—')) },
-  { k: 'Trend', dir: 0, v: () => null, f: (h) => (h.m.trend_label ? `<span class="trend-dot trend-${{ Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' }[h.m.trend_label]}"></span> ${esc(h.m.trend_label)}` : '—') },
-  { k: 'Last 5 Fin', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_fin5, f: (h) => finSeq(h) },
-  { k: 'Time L3', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark3, f: (h) => timeStack(h.m.marks3, fmtTime) },
   { k: 'Adj Avg Mile', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark5, f: (h) => fmtTime(h.m.avg_mark5) || '—' },
+  { k: 'Time L3', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark3, f: (h) => timeStack(h.m.marks3, fmtTime) },
+  { k: 'Post', dir: 0, v: () => null, f: (h) => timeStack(h.m.posts3, String) },
   { k: 'Opening ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_open3, f: (h) => timeStack(h.m.opens3, q1) },
   { k: 'Pos ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos14, f: (h) => timeStack(h.m.pos14_3, posFmt) },
   { k: 'Middle Race', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mid3, f: (h) => timeStack(h.m.mids3, q1) },
   { k: 'Pos ¾', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos34, f: (h) => timeStack(h.m.pos34_3, posFmt) },
   { k: 'Closing ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_close3, f: (h) => timeStack(h.m.closes3, q1) },
+  { k: 'Last 5 Fin', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_fin5, f: (h) => finSeq(h) },
   { k: 'Year Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_win) : '—') },
   { k: 'Year Top 3 %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_top3) : '—') },
   { k: 'Life Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.life_starts >= 5 ? h.m.life_win : null), f: (h) => (h.m.life_starts >= 5 ? pct0(h.m.life_win) : '—') },
@@ -1601,6 +1619,7 @@ const CMP_METRICS = [
   { k: 'Days Off', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.days_real, f: (h) => (h.m.days_real != null ? `${h.m.days_real}d` : '—') },
   { k: 'Post Rtg', dir: 1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.post_adj, f: (h) => (h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—') },
   { k: 'Beaten L5', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.beaten5, f: (h) => (h.m.beaten5 != null ? h.m.beaten5.toFixed(1) : '—') },
+  { k: 'Trend', dir: 0, v: () => null, f: (h) => (h.m.trend_label ? `<span class="trend-dot trend-${{ Improving: 'green', Steady: 'yellow', Declining: 'red', Cliff: 'orange' }[h.m.trend_label]}"></span> ${esc(h.m.trend_label)}` : '—') },
   { k: 'Our rank', dir: -1, q: (v) => Math.round(v), v: (h) => h.rank, f: (h) => `${h.rank}${ORD_SUF(h.rank)}` },
   { k: 'Our win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.win_cal ?? h.win_prob), f: (h) => `${wpct(h)}%` },
 ];
@@ -1676,8 +1695,8 @@ function finSeq(h) {
 const q1 = (v) => (v == null ? '—' : (+v).toFixed(1));
 const posFmt = (v) => (v == null ? '–' : v === 1 ? `<b class="fin-win">1</b>` : String(v));
 function timeStack(vals, fmt) {
-  if (!vals || !vals.length) return '—';
-  return `<span class="tstack">${vals.map((v, i) => `<span class="tv${i === 0 ? ' last' : ''}">${fmt(v)}</span>`).join('')}</span>`;
+  if (!vals || !vals.some((v) => v != null)) return '—';
+  return `<span class="tstack">${vals.map((v, i) => `<span class="tv${i === 0 ? ' last' : ''}">${v == null ? '–' : fmt(v)}</span>`).join('')}</span>`;
 }
 function fullRaceGridHtml(r) {
   const hs = r.ranked;
@@ -1721,15 +1740,15 @@ function fullRaceGridHtml(r) {
     return `<tr${ticked ? ' class="cmp-on"' : ''}><td class="cmp-cell"><input type="checkbox" class="cmpbox" data-cmp="${h.pgm}" data-cmprace="${r.number}"${ticked ? ' checked' : ''} aria-label="Compare #${PL(h.pgm)}"></td>` +
       `<td>${PL(h.pgm)}</td><td><b>${esc(tc(h.name))}</b>${tag ? ` <span class="frg-tag">${tag}</span>` : ''}${conn ? `<div class="frg-conn">${conn}</div>` : ''}</td>` +
       `<td>${h.dataGrade ? `<span class="grade-${h.dataGrade} frg-pg"><b class="frg-grade">${h.dataGrade}</b>${c(bands.power, i, h.dataPower)}</span>` : c(bands.power, i, h.dataPower)}</td>` +
-      `<td>${trendCell(h)}</td>` +
-      `<td class="finseq">${c(bands.fin5, i, finSeq(h))}</td>` +
-      `<td class="tcell">${c(bands.mark3, i, timeStack(h.m.marks3, fmtTime))}</td>` +
       `<td>${c(bands.mark5, i, fmtTime(h.m.avg_mark5) || '—')}</td>` +
+      `<td class="tcell">${c(bands.mark3, i, timeStack(h.m.marks3, fmtTime))}</td>` +
+      `<td class="tcell">${timeStack(h.m.posts3, String)}</td>` +
       `<td class="tcell">${c(bands.open5, i, timeStack(h.m.opens3, q1))}</td>` +
       `<td class="tcell">${c(bands.pos14, i, timeStack(h.m.pos14_3, posFmt))}</td>` +
       `<td class="tcell">${c(bands.mid5, i, timeStack(h.m.mids3, q1))}</td>` +
       `<td class="tcell">${c(bands.pos34, i, timeStack(h.m.pos34_3, posFmt))}</td>` +
       `<td class="tcell">${c(bands.close5, i, timeStack(h.m.closes3, q1))}</td>` +
+      `<td class="finseq">${c(bands.fin5, i, finSeq(h))}</td>` +
       `<td>${wt(h.m.yr_starts >= 3 ? h.m.yr_win : null, h.m.yr_top3, bands.yrW.get(i) || '', bands.yrT3.get(i) || '')}</td>` +
       `<td>${h.m.life_starts >= 5 ? c(bands.lifeW, i, pct0(h.m.life_win)) : '—'}</td>` +
       `<td>${c(bands.yrMark, i, fmtTime(h.m.yr_mark))}/${c(bands.lifeMark, i, fmtTime(h.m.life_mark))}</td>` +
@@ -1738,13 +1757,14 @@ function fullRaceGridHtml(r) {
       `<td>${c(bands.days, i, h.m.days_real != null ? `${h.m.days_real}d` : '—')}</td>` +
       `<td>${c(bands.post, i, h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.beaten5, i, h.m.beaten5 != null ? h.m.beaten5.toFixed(1) : '—')}</td>` +
+      `<td>${trendCell(h)}</td>` +
       `<td>${h.rank}</td></tr>`;
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span></div>`;
   return `<div class="sec-label">Full Race Grid</div>${compareHtml(r)}${legend}<div class="grid-wrap"><table class="frg pin3">
-    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Trend</th><th>Last 5 Fin<span class="s">new → old</span></th><th>Time L3<span class="s">new → old</span></th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Rank</th></tr></thead>
+    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Time L3<span class="s">new → old</span></th><th>Post<span class="s">last 3</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Last 5 Fin<span class="s">new → old</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Trend</th><th>Rank</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
+    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Post</b> is the post he left from in each of those starts (not shaded, since the best post depends on the track). Read across one line and it is one race: post, opening ¼, position at the ¼, middle, position at the ¾, closing ¼; a dash means the program didn't print that number. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
@@ -1939,9 +1959,9 @@ function resultStripHtml(r) {
     let back = '';
     if (snap) {
       const g = gradeRace(snap, fin, null, pay);
-      const bets = [['Top pick $2 win', 2, g.win_ret], ...['exacta', 'trifecta', 'superfecta'].filter((k) => g[k] != null).map((k) => [lbl[k], g[k + '_cost'], g[k + '_ret']])];
+      const bets = [['Top pick $2 win', 2, g.win_ret], ...['exacta', 'trifecta', 'superfecta'].filter((k) => g[k] != null && g[k + '_ret'] != null).map((k) => [lbl[k], g[k + '_cost'], g[k + '_ret']])];
       const staked = bets.reduce((a, b) => a + b[1], 0), ret = bets.reduce((a, b) => a + (b[2] || 0), 0);
-      back = `<div class="rs-back">Our suggested bets: ${dollars(staked)} in, <b class="${ret >= staked ? 'ok' : 'no'}">${dollars(ret)} back</b>${bets.filter((b) => b[2]).map((b) => ` · ${esc(b[0])} paid ${dollars(b[2])}`).join('')}</div>`;
+      back = `<div class="rs-back">Our pick, plus the 1 / 2,3 exacta and 1 / 2,3,4 trifecta: ${dollars(staked)} in, <b class="${ret >= staked ? 'ok' : 'no'}">${dollars(ret)} back</b>${bets.filter((b) => b[2]).map((b) => ` · ${esc(b[0])} paid ${dollars(b[2])}`).join('')}</div>`;
     }
     pays = `<div class="rs-pay">${parts.join(' · ')}</div>${back}`;
   }
@@ -2187,7 +2207,7 @@ function payoutRows() {
     if (g) {
       if (snap.top.p > KEY_AT) bets.push({ label: 'Win', cost: 2, ret: g.win_ret || 0, hit: !!g.win });
       for (const k of ['exacta', 'trifecta', 'superfecta']) {
-        if (g[k] == null) continue;
+        if (g[k] == null || g[k + '_ret'] == null) continue;
         bets.push({ label: k[0].toUpperCase() + k.slice(1), cost: g[k + '_cost'], ret: g[k + '_ret'] || 0, hit: !!g[k] });
       }
     }
@@ -2234,7 +2254,7 @@ function renderPayouts() {
   return `<div class="cardhead"><div><h1>Payouts</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · What each race paid and what our calls returned.</div></div></div>
   ${run.length ? `<div class="panel po-tot"><h3>${run.length} race${run.length === 1 ? '' : 's'} with payouts</h3>
     <p class="note">Staked <b>${dollars(cost)}</b> · returned <b>${dollars(ret)}</b> · <b class="${tot >= 0 ? 'ok' : 'no'}">${tot >= 0 ? '+' : '−'}${dollars(Math.abs(tot))}</b>${cost ? ` <span class="muted">(${tot >= 0 ? '+' : '−'}${Math.abs(tot / cost * 100).toFixed(0)}%)</span>` : ''}
-    — every bet the program called on the races below, whether or not you played it.</p></div>` : ''}
+    — counted the same way as the Record: our top pick over 2/3 in the exacta and over 2/3/4 in the trifecta, plus the $2 win bet when he cleared ${Math.round(KEY_AT * 100)}% and a superfecta when one was called.</p></div>` : ''}
   <div class="panel"><h3>Race by race</h3>
     <div class="htable-wrap"><table class="rec payouts"><thead><tr><th>Race</th><th>Finish</th><th>Paid</th><th>Our pick</th><th>Our calls</th><th>P/L</th></tr></thead><tbody>${body}</tbody></table></div>
     ${run.length ? '' : '<p class="note">No payouts on this card yet. Copy the results page from OffTrackBetting and paste it into <a href="#/results">Enter results</a>.</p>'}</div>`;
@@ -2316,8 +2336,10 @@ function summarize(rows, onlyPlayed = false) {
   };
   const plays = {};
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
-    const g = rows.filter((x) => x[k] != null && (!onlyPlayed || (x.pl && x.pl[k])));
-    plays[k] = tot(g, (x) => x[k], (x) => x[k + '_cost'], (x) => x[k + '_ret']);
+    // v83: a ticket he marked as played is graded as the ticket the program showed him, not the Record's key
+    plays[k] = onlyPlayed
+      ? tot(rows.filter((x) => x.pl && x.pl[k] && x.called[k].hit != null), (x) => x.called[k].hit, (x) => x.called[k].cost, (x) => x.called[k].ret)
+      : tot(rows.filter((x) => x[k] != null), (x) => x[k], (x) => x[k + '_cost'], (x) => x[k + '_ret']);
   }
   const winbet = tot(rows, (x) => x.win, () => 2, (x) => x.win_ret);
   const goodbet = tot(rows.filter((x) => x.good), (x) => x.good_w > 0, (x) => x.good * 2, (x) => (x.paid ? x.good_ret : null));
@@ -2340,7 +2362,8 @@ function summarize(rows, onlyPlayed = false) {
 const BANDS = ['Under 2-1', '2-1 to 7-2', '4-1 to 7-1', '8-1 and up'];
 function recordTables(sum, rows) {
   const conf = Object.entries(sum.by).sort((a, b) => b[0] - a[0]).map(([c, v]) => `<tr><td><span class="stars">${stars(+c)}</span> ${c}/5</td><td>${v.w}/${v.n}</td><td>${Math.round((100 * v.w) / v.n)}%</td><td>${v.itm}/${v.n}</td></tr>`).join('');
-  const label = { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta' };
+  const label = sum.onlyPlayed ? { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta' }
+    : { exacta: 'Exacta <span class="muted">1 / 2,3</span>', trifecta: 'Trifecta <span class="muted">1 / 2,3,4</span>', superfecta: 'Superfecta <span class="muted">when called</span>' };
   const anyPaid = [...Object.values(sum.plays), sum.winbet].some((v) => v.pn);
   const money = (v) => (v.pn ? `${dollars(v.ret)}` : '—');
   const profit = (v) => { if (!v.pn) return '—'; const p = v.ret - v.pcost; return `<span class="${p >= 0 ? 'ok' : 'no'}">${p >= 0 ? '+' : '−'}${dollars(Math.abs(p))}</span> <span class="muted">${v.pcost ? Math.round((100 * p) / v.pcost) + '%' : ''}</span>`; };
@@ -2357,7 +2380,7 @@ function recordTables(sum, rows) {
     <div class="panel"><h3>Winners by confidence</h3><table class="rec"><thead><tr><th>Confidence</th><th>Won</th><th>Win %</th><th>In the money</th></tr></thead><tbody>${conf || '<tr><td colspan="4" class="muted">No graded races yet</td></tr>'}</tbody></table>
       <table class="rec" style="margin-top:8px">${th}<tbody>${prow('Top pick, $2 to win', sum.winbet)}</tbody></table></div>
     <div class="panel"><h3>Main plays${sum.onlyPlayed ? ' — played' : ''}</h3><table class="rec">${th}<tbody>${plays}</tbody></table>
-      <p class="note">Wagered is at the program's base amount.</p>${paidNote}</div>
+      <p class="note">${sum.onlyPlayed ? 'Graded as the tickets the program showed you.' : 'Every race counts the same two tickets: <b>exacta</b> = our top pick keyed over our 2nd and 3rd, <b>trifecta</b> = our top pick keyed over our 2nd, 3rd and 4th. A superfecta counts only when the program called one.'} Wagered is at the track's base amount.</p>${paidNote}</div>
     <div class="panel"><h3>Value horses</h3><table class="rec"><thead><tr><th>Flag</th><th>Horses</th><th>Won</th><th>ML says</th><th>In the money</th></tr></thead><tbody>${vr('Good value', sum.val.good, 'gv')}${vr('Short price', sum.val.bad, 'bv')}</tbody></table>
       <p class="note"><b>ML says</b> = how many wins the morning line expects from those horses. Good value is working when <b>Won</b> beats it. Short-price horses are the other way round — the market has them shorter than our line does — but across the record they have still won about one in six, more often than any other group we flag, so treat the tag as a reason not to lean on them rather than a reason to bet against them.</p></div>
     <div class="panel"><h3>By morning-line price</h3><table class="rec"><thead><tr><th>ML price</th><th>Top picks won</th><th>We expected</th><th>Good-value horses won</th><th>…in the money</th></tr></thead><tbody>${sum.bands.map((b, i) => `<tr><td style="white-space:nowrap">${BANDS[i]}</td><td>${b.n ? `${b.w}/${b.n} (${Math.round((100 * b.w) / b.n)}%)` : '—'}</td><td>${b.n ? b.exp.toFixed(1) : '—'}</td><td>${b.gn ? `${b.gw}/${b.gn}` : '—'}</td><td>${b.gn ? `${b.gitm}/${b.gn}` : '—'}</td></tr>`).join('')}</tbody></table>

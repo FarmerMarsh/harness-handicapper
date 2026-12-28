@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=82';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=83';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -16,11 +16,16 @@ let CUR_TEMP = TEMP;   // learning can widen or tighten the lines (temp × 0.7�
 // cross-checked on held-out nights (top pick 29.7% → ~32.4% on unseen nights; 34% in-sample) and bootstrapped
 // for stability — see the project doc weights-review-dec19.md. Biggest moves: post 7 → 18 (stable 17–22 across
 // resamples), form 14 → 4 and beaten 10 → 3 (double-counting speed), trainer/driver/fresh/trend up.
+// v83 (Marshall, Dec 28, 840 graded races): five small moves — form 4 → 2, beaten 3 → 1, fresh 5 → 2,
+// sizefit 1 → 0.5, post 18 → 20. Each helped on its own in 95%+ of card-level resamples and in both halves of
+// the record; together −0.0060 NLL a race. A forward test (moves chosen on data to Dec 22, scored on the 116 races
+// after it) also improved. Refitting the whole table still does not beat it on unseen cards. Full write-up in the
+// project doc weights-review-dec28.md.
 export const DEFAULT_WEIGHTS = {
   speed: 30,      // one speed number (v11): avg speed rating 55% + avg adjusted mile 25% + best rating 20%, clean last 4
   close: 8,       // avg adjusted last quarter (v55: 12 → 8)
   early: 4,       // v17: how often he leaves (1st–3rd at the ¼), fitted to tonight's post and the leavers inside him, + ¼ position/time (v55: 8 → 4)
-  form: 4,        // avg finish last 3 starts (v17: 16 → 12; v27: 12 → 14; v55: 14 → 4 — adds almost nothing once speed is in)
+  form: 2,        // (v83: 4 → 2) avg finish last 3 starts (v17: 16 → 12; v27: 12 → 14; v55: 14 → 4 — adds almost nothing once speed is in)
   class: 8,       // class ratings faced + circuit tier + same-track purse move
   year: 7,        // current-year win / top-3 % (v55: 8 → 7)
   driver: 9,      // driver UDR (v55: 7 → 9)
@@ -29,7 +34,7 @@ export const DEFAULT_WEIGHTS = {
   // (0.136/0.129/0.112) despite being weighted far below them. The horses the model underrated as "bad value"
   // scored higher-than-field specifically on trainer/driver/post — the comparatively underweighted factors.
   trainer: 10,    // trainer win % (v55: 6 → 10)
-  post: 18,       // the track's real post-position win index (front page / program post rating) (v55: 7 → 18)
+  post: 20,       // (v83: 18 → 20) the track's real post-position win index (front page / program post rating) (v55: 7 → 18)
   late: 0,        // v31 (Marshall): dropped from scoring — not a reliable way to judge closers; closing 1/4 time
                   // (the 'close' weight above) is. The ¾→Fin stat, its Gains/Fades late pro/con lines, and tonight's
                   // pace-lean tilt logic are untouched — purely informational trip context now, no score weight.
@@ -37,16 +42,16 @@ export const DEFAULT_WEIGHTS = {
   hot: 5,         // driver & trainer last 30 days vs the year
   conn: 3,        // v31 (Marshall): 5 → 3, less weight on driver/trainer team record, record at this track, new-barn move
   offtrack: 6,    // off-track record + sire off-track (only when the track is set to Off)
-  beaten: 3,      // (v17: 5 → 10; v55: 10 → 3) avg beaten lengths, last 4 real starts (winners count 0)
+  beaten: 1,      // (v83: 3 → 1; v17: 5 → 10; v55: 10 → 3) avg beaten lengths, last 4 real starts (winners count 0)
   odds: 6,        // (v17: 4 → 7; v55: 7 → 6) last-start odds — how the bettors rated him last time
-  fresh: 5,       // (v17: 3 → 6; v55: 6 → 9; v76: 9 → 5) days since last start (7–21 days is the sweet spot).
+  fresh: 2,       // (v83: 5 → 2; v17: 3 → 6; v55: 6 → 9; v76: 9 → 5) days since last start (7–21 days is the sweet spot).
                   // v76 (Dec 23, 724 graded races): the only weight change the data supports. Refitting every
                   // weight by conditional logit made things WORSE held out by race night at every regularisation
                   // strength, so the rest of the table is left alone; fresh was the single factor whose own move
                   // held up — better in 100% of 1,500 night-level bootstrap resamples, 95% range −0.0037 to
                   // −0.0008 NLL per race. It shifts the top pick in 3 races out of 724, so it is a small
                   // correction to an over-weighted factor, not a change of direction.
-  sizefit: 1,     // speed figures on today's track size vs his other sizes (v55: 4 → 1)
+  sizefit: 0.5,   // speed figures on today's track size vs his other sizes (v55: 4 → 1; v83: 1 → 0.5 — kept above 0 so its Settings dial still works)
 };
 
 // ---- Track size / gait / track bias / season: the "Normal" that changes with the race (v11) ----
@@ -374,7 +379,12 @@ export function horseMetrics(h, race, today, year) {
   // averages were built from, over the same last-3 timed window, so the sequence and the figure that shades it
   // always agree. Broken and DNF lines are dropped here exactly as they are from the averages: a break times a
   // partial, garbage mile, so a horse's three timed starts are not always his three most recent races.
-  m.marks3 = mk3;
+  // v83: every last-3 stack now holds one entry per start, null where the line didn't give that number. They used
+  // to drop the missing ones, so a start without a time slid the older starts up a row and the quarter printed
+  // beside a call position from a different race.
+  const stack3 = (key, k) => timed3.map((p) => (p[key] ? (k == null ? adj(p, key) : adj(p, key, k)) : null));
+  m.marks3 = stack3('horse_time');
+  m.posts3 = timed3.map((p) => (Number.isFinite(p.post) ? p.post : null));   // v83 (Marshall): the post he left from
   // v82 (Marshall, Dec 23): where he actually was at the first and third calls, over the same last-3 timed
   // window as the quarters they sit beside, newest first. A 28.1 closing quarter means one thing from 2nd at
   // the 3/4 and quite another from 8th. Broken and DNF lines are excluded here too — a horse pulled up after a
@@ -386,11 +396,11 @@ export function horseMetrics(h, race, today, year) {
   m.avg_pos14 = p14.length ? mean(p14) : null;
   m.avg_pos34 = p34.length ? mean(p34) : null;
   const oq3 = timed3.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
-  m.opens3 = oq3; m.avg_open3 = oq3.length ? mean(oq3) : null;
+  m.opens3 = stack3('open_q', 0.25); m.avg_open3 = oq3.length ? mean(oq3) : null;
   const cq3 = timed3.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));
-  m.closes3 = cq3; m.avg_close3 = cq3.length ? mean(cq3) : null;
+  m.closes3 = stack3('last_q', 0.25); m.avg_close3 = cq3.length ? mean(cq3) : null;
   const mq3 = timed3.filter((p) => p.midhalf_q).map((p) => adj(p, 'midhalf_q', 0.25));
-  m.mids3 = mq3; m.avg_mid3 = mq3.length ? mean(mq3) : null;
+  m.mids3 = stack3('midhalf_q', 0.25); m.avg_mid3 = mq3.length ? mean(mq3) : null;
   // v35: purse step up/down vs. the horse's own recent starts (from Marshall's original project notes)
   const recentPurses = real.slice(0, 3).filter((p) => p.purse).map((p) => p.purse);
   m.purse_recent = recentPurses.length ? mean(recentPurses) : null;
