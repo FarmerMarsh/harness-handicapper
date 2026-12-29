@@ -1130,3 +1130,16 @@ span.chip { cursor: default; display: inline-block; }
   .yr-t tr.yr-pc td > div { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; }
   .yr-t tr:has(+ .yr-pc) td { border-bottom: 0; }
 }
+/* v95: Pick of the Day, units, locked bets, horses in a ticket */
+.pod { background: var(--green); color: #fff; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; }
+.podb, .ytb-k, .ytlegs { border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; text-decoration: underline; cursor: pointer; padding: 3px 0; }
+.podb:hover, .ytb-k:hover, .ytlegs:hover { color: var(--ink); }
+.ytb-w { color: var(--ink); background: var(--panel2); border-radius: 6px; padding: 1px 8px; }
+.ytlegs { display: block; }
+.ytpods h3 { margin: 0 0 4px; }
+.ytpods { margin-top: 12px; }
+.podl { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 5px 0; }
+.podl > b { min-width: 190px; }
+.ytbank { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-top: 10px; font-size: 14px; }
+.ytbank input { width: 84px; margin-left: 3px; border: 1px solid var(--rule); border-radius: 7px; padding: 4px 7px; background: var(--card); color: var(--ink); font: inherit; }
+.ytb-x[hidden] { display: none; }

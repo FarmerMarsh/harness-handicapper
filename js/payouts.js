@@ -23,7 +23,7 @@ export function betKey(name) {
   if (t.includes('exacta')) return 'exacta';
   if (t.includes('quinella')) return 'quinella';
   if (t.endsWith('double') || t === 'dd') return 'dd';   // daily / early / late double
-  if (t.includes('high5') || t.includes('pentafecta')) return 'high5';
+  if (/hi(gh)?(5|five)|pentafecta/.test(t)) return 'high5';   // v95: also "Super Hi-5"
   const m = t.match(/pick(\d)/);
   return m ? `pick${m[1]}` : t;
 }
@@ -132,7 +132,7 @@ export function legsCover(legs, winLegs) {
 // What a ticket returned: payout × (our base / quoted base), summed over every listed payout it covers (dead heats
 // can list two). key = 'exacta' | 'trifecta' | 'superfecta' | 'dd' | 'pick3' …; null when no payout of that kind was listed.
 export function ticketReturn(rows, key, legs, base) {
-  const list = (rows || []).filter((r) => r.key === key);
+  const list = (rows || []).filter((r) => r.key === key || (key === 'high5' && betKey(r.name) === key));
   if (!list.length || !legs || !(base > 0)) return null;
   return list.reduce((a, r) => a + (legsCover(legs, r.legs) ? (r.pay * base) / r.base : 0), 0);
 }

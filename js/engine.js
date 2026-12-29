@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=94';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=95';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -780,7 +780,14 @@ export function wagerBase(race, name) {
   const w = race.wagers || '';
   if (!w.includes(name)) return null;
   const m = w.match(new RegExp(BASE_RE + '\\s*-?\\s*' + name));
-  return (m && baseValue(m[1])) || 1.0;
+  return (m && baseValue(m[1])) || (race.mins || {})[name.toLowerCase()] || 1.0;   // v95: the track's known minimum when none is printed
+}
+// v95: Super High Five goes by several names. null when the race doesn't list it
+export function high5Base(race) {
+  const m = (race.wagers || '').match(new RegExp('(?:' + BASE_RE + '\\s*-?\\s*)?(?:(?:SUPER|JACKPOT)\\s+)?(?:\\bHI(?:GH)?[-\\s]?(?:5|FIVE)\\b|PENTAFECTA)'));
+  if (!m) return null;
+  const b = baseValue(m[1]), k = (race.mins || {}).high5;
+  return { base: b || k || 1, printed: !!(b || k) };
 }
 
 // Marshall (Nov 16): key the top pick when he's over 25% to win, otherwise box the best picks.
@@ -1121,9 +1128,9 @@ export function bigPools(card) {
 }
 
 // Multi-race wagers listed in the program header, e.g. "50 CENT PICK 4 (1-2-3-4)".
-// v94 (Marshall, Dec 29): minimums for tracks whose program prints none. Used for YouTube bets and the Pick 3/4/5 tab;
-// the exacta, trifecta and superfecta suggested on race pages still use the $1 they always have at these tracks.
-export const TRACK_MINS = [[/^Western Fair/i, { exacta: 1, trifecta: 0.2, superfecta: 0.2, dd: 1, pick3: 1, pick5: 0.2 }]];
+// v94 (Marshall, Dec 29): minimums for tracks whose program prints none. v95: also used for the bets suggested on race
+// pages (his call). Pick 4 is his best guess; no Western card on hand printed it. Races already graded keep their cost.
+export const TRACK_MINS = [[/^Western Fair/i, { exacta: 1, trifecta: 0.2, superfecta: 0.2, high5: 0.2, dd: 1, pick3: 1, pick4: 0.2, pick5: 0.2 }]];
 export const trackMins = (track) => (TRACK_MINS.find(([re]) => re.test(track || '')) || [, {}])[1];
 export function multiRaceBets(card) {
   const mins = trackMins(card.track);
