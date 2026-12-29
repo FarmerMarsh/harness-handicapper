@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=88';
+import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=89';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,11 +8,11 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=88';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=88';
-import { pagesToPdf } from './pdf.js?v=88';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=88';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=88';
+} from './engine.js?v=89';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=89';
+import { pagesToPdf } from './pdf.js?v=89';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=89';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=89';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -442,7 +442,30 @@ function lockPicks(only = null, force = false) {
     if (past && !cur) L[n].snap.late = true;   // first scored after post: honest to grade, but nobody saw it beforehand
     changed = true;
   }
-  if (changed) LS.set(stateKey(S.key), S.st);
+  if (lockTix(only, force) || changed) LS.set(stateKey(S.key), S.st);
+}
+// v89 (Marshall, Dec 28): multi-race tickets are fixed the same way, when the first leg goes off. They used to be
+// rebuilt from the current numbers every time, so a ticket could change after its first race had run and be graded as
+// a hit on horses nobody was shown. Until then the saved ticket follows the numbers. News before the first leg runs
+// (scratch, driver change, track going off, or your own change to the ticket) still updates it.
+const tixRan = (b) => b.races.some((n) => hasResult(n));
+const tixStarted = (b) => tixRan(b) || pastPost(raceOf(b.races[0]));
+function lockTix(only = null, force = false, id = null) {
+  const T = S.st.tix = S.st.tix || {};
+  let changed = false;
+  for (const b of S.bets) {
+    if (id != null && b.id !== id) continue;
+    const cur = T[b.id], started = tixStarted(b);
+    if (cur && started && !(force && !tixRan(b) && (only == null || b.races.includes(only)))) continue;
+    const t = freshPlan(b).t;
+    const sig = `${APP_VER}|${t.base}|${t.verdict}|${t.hit.toFixed(5)}|${ticketLine(t)}`;
+    if (cur && cur.sig === sig) continue;
+    T[b.id] = { sig, at: Date.now(), ver: APP_VER, name: b.name, races: b.races, base: t.base, budget: t.budget, combos: t.combos, cost: t.cost,
+      hit: t.hit, chance: t.chance, verdict: t.verdict, why: t.why, edited: t.edited, legs: t.legs.map((l) => ({ n: l.n, sel: l.sel, cover: l.cover, cov: l.cov, custom: l.custom })) };
+    if (started && (!cur || cur.late)) T[b.id].late = true;   // first built after the start: shown, but left out of the running score
+    changed = true;
+  }
+  return changed;
 }
 // hand the locked pick over to the Record when a result goes in; a race already graded keeps the pick it has
 function gradePick(n) {
@@ -548,7 +571,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=88', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=89', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1290,7 +1313,7 @@ function renderCard() {
   <div class="cardhead">
     <div><h1>${esc(c.track)}</h1><div class="sub">${esc(c.date)} · ${c.races.length} races${nScr ? ` · ${nScr} scratched` : ''} · ${weightsBadge()}</div></div>
     <div class="row">
-      ${S.bets.length && !PICKS_ONLY ? '<a class="btn small" href="#/picks">Pick 3/4/5 tickets</a>' : ''}<a class="btn small primary" href="#/results">Enter results</a></div>
+      ${S.bets.length ? '<a class="btn small" href="#/picks">Doubles &amp; Pick 3/4/5</a>' : ''}<a class="btn small primary" href="#/results">Enter results</a></div>
   </div>
   <div class="condbar"><span class="note">Track today:</span><div class="seg" role="group" aria-label="Track condition">
     <button data-cond="fast" class="${(S.st.cond || 'fast') === 'fast' ? 'on' : ''}">Fast</button><button data-cond="off" class="${S.st.cond === 'off' ? 'on' : ''}">Off (good / sloppy / muddy)</button></div>
@@ -1934,6 +1957,11 @@ function openHorse(n, pgm) {
   if (!d.open) d.showModal();
   d.scrollTop = 0;
 }
+// keep opened tickets open when the page redraws (toggle doesn't bubble, so listen on the way down)
+document.addEventListener('toggle', (e) => {
+  const id = e.target.dataset && e.target.dataset.tix; if (!id) return;
+  S._tixOpen = S._tixOpen || new Set(); if (e.target.open) S._tixOpen.add(id); else S._tixOpen.delete(id);
+}, true);
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-horse]');
   if (b) { e.preventDefault(); openHorse(+b.dataset.hrace, +b.dataset.horse); return; }
@@ -2260,14 +2288,37 @@ function ticketFor(b, budget = budgetNow()) {
   }
   const base = ps.base ?? b.base;
   const t = buildMultiTicket(races, base, budget, fixed);
-  const legs = t.legs.map((l) => ({ ...l, r: raceOf(l.n), custom: !!fixed[l.n] }));
+  // shown on the same win % as the rest of the site; the ticket itself is still built on the raw chances
+  const legs = t.legs.map((l) => { const r = raceOf(l.n); return { ...l, r, custom: !!fixed[l.n], cov: (r.betRanked || r.ranked).reduce((a, h) => a + (l.sel.includes(h.pgm) ? h.win_cal ?? h.win_prob : 0), 0) }; });
+  const chance = legs.reduce((a, l) => a * l.cov, 1);
   const fins = legs.map((l) => (S.st.results[l.n] || [])[0]);
   const graded = fins.every(Boolean) ? legs.every((l, i) => l.sel.some((x) => betNum(x) === betNum(+fins[i]))) : null;
   const edited = Object.keys(fixed).length > 0;
-  return { ...t, b, legs, base, budget, graded, edited, over: t.cost > HARD_CAP + 1e-9, played: !!ps.played };
+  return { ...t, b, legs, chance, base, budget, graded, edited, over: t.cost > HARD_CAP + 1e-9, played: !!ps.played };
+}
+// the ticket saved when the first leg went off, in the same shape ticketFor() returns
+function savedTicket(b) {
+  const x = (S.st.tix || {})[b.id];
+  if (!x || !tixStarted(b)) return null;
+  const legs = x.legs.map((l) => ({ ...l, r: raceOf(l.n) }));
+  const t = { ...x, b, legs, over: x.cost > HARD_CAP + 1e-9, played: !!(S.st.picks[b.id] || {}).played, saved: true };
+  t.graded = tixGrade(S.st, x);
+  return t;
+}
+const legWon = (st, l) => { const f = (st.results[l.n] || []).find(Boolean); return f ? l.sel.some((x) => betNum(x) === betNum(+f)) : null; };
+const tixBack = (st, x) => { const pay = (st.payouts || {})[x.races[x.races.length - 1]]; return pay ? ticketReturn(pay.ex, betKey(x.name), x.legs.map((l) => l.sel), x.base) : null; };
+// true = hit, false = missed, null = races still to run. A payout that covers the ticket settles a dead heat.
+function tixGrade(st, x) {
+  const legs = x.legs.map((l) => legWon(st, l));
+  if (legs.some((v) => v == null)) return null;
+  return legs.every(Boolean) || tixBack(st, x) > 0;
 }
 // The suggestion for the card: the $5 ticket, or the $10 version when only the bigger one is worth playing.
 function pickPlan(b) {
+  const saved = savedTicket(b);
+  return saved ? { t: saved, alt: null } : freshPlan(b);
+}
+function freshPlan(b) {
   const t5 = ticketFor(b, 5);
   if (t5.edited) return { t: ticketFor(b, budgetNow()), alt: null };
   if (budgetNow() === 10) return { t: ticketFor(b, 10), alt: null };
@@ -2281,36 +2332,76 @@ function ticketLine(t) {
 function verdictPill(t) {
   return t.verdict === 'PLAY' ? '<span class="pill value">PLAY</span>' : '<span class="pill pass">PASS</span>';
 }
+// v89 (Marshall, Dec 28): the tab is back so there's a ticket ready when he wants to take a shot. Every double and
+// Pick 3–6 on the program in one list, in race order, one line each; open a line to see or change its legs.
+const tixName = (b) => `${b.name} R${b.races[0]}–${b.races[b.races.length - 1]}`;
+function tixStatus(t) {
+  if (!t.saved) { const pt = t.legs[0].r.post_time; return `<span class="muted">${pt ? `R${t.legs[0].n} post ${esc(pt)}` : 'Not started'}</span>`; }
+  const won = t.legs.map((l) => legWon(S.st, l)), back = tixBack(S.st, t);
+  if (t.graded) return `<span class="ok">Hit</span>${back != null ? ` · ${dollars(back)} back` : ''}`;
+  if (t.graded === false) return '<span class="no">Missed</span>';
+  const lost = t.legs.find((l, i) => won[i] === false);
+  if (lost) return `<span class="no">Missed in R${lost.n}</span>`;
+  const n = won.filter(Boolean).length;
+  return n ? `<b class="gv">Alive</b> · ${n} of ${t.legs.length}` : '<span class="muted">Under way</span>';
+}
 function renderPicks() {
-  if (!S.bets.length) return `<div class="cardhead"><div><h1>Pick 3/4/5 tickets</h1><div class="sub">This program doesn't list any multi-race wagers.</div></div></div>`;
-  const bud = budgetNow();
-  return `<div class="cardhead"><div><h1>Multi-race tickets</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · Built to stay at or under your budget. Only marked <b>PLAY</b> when there's a good-value horse to build around and a real chance to hit. Tap a horse to lock in your own leg.</div></div>
+  if (!S.bets.length) return `<div class="cardhead"><div><h1>Doubles &amp; Pick 3/4/5</h1><div class="sub">This program doesn't list any multi-race bets.</div></div></div>`;
+  const bud = budgetNow(), all = S.bets.map((b) => ({ b, ...pickPlan(b) }));
+  const next = all.filter((x) => !x.t.saved), run = all.filter((x) => x.t.saved);
+  const list = (h, xs) => (xs.length ? `<section class="panel tixlist"><h2>${h} <span class="muted">(${xs.length})</span></h2>
+    <div class="tixrow tixhd" aria-hidden="true"><span>Bet</span><span>Our ticket</span><span>Cost</span><span>Hit chance</span><span>Call</span><span>Status</span></div>${xs.map(ticketHtml).join('')}</section>` : '');
+  return `<div class="cardhead"><div><h1>Doubles &amp; Pick 3/4/5</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · Every multi-race bet on the program. Tap one to see or change its legs.</div></div>
     <div class="seg" role="group" aria-label="Budget"><button data-pbudget="5" class="${bud === 5 ? 'on' : ''}">$5 target</button><button data-pbudget="10" class="${bud === 10 ? 'on' : ''}">Up to $10</button></div></div>
-  ${(() => {
-    // v59 (Marshall, Dec 19): PLAY tickets for sequences still to run show in full; passes and tickets whose
-    // first leg has already run are folded into collapsed groups underneath.
-    const all = S.bets.map((b) => ({ b, ...pickPlan(b) }));
-    const settled = (x) => finOf(x.b.races[0]).length > 0 || x.t.graded != null;
-    const live = all.filter((x) => !settled(x)), done = all.filter(settled);
-    const plays = live.filter((x) => x.t.verdict === 'PLAY' || x.t.edited), passes = live.filter((x) => !(x.t.verdict === 'PLAY' || x.t.edited));
-    const group = (lbl, xs, open = false) => (xs.length ? `<details class="tgroup" ${open ? 'open' : ''}><summary>${lbl} <span class="muted">(${xs.length})</span></summary>${xs.map(ticketHtml).join('')}</details>` : '');
-    return `${plays.length ? plays.map(ticketHtml).join('') : '<div class="panel"><p class="note">No pick plays for the races still to run — every ticket below is a pass.</p></div>'}
-      ${group('Passed — no good-value horse to build around or too spread out', passes)}${group('Already started or run', done)}`;
-  })()}
-  <p class="note">Chips are in projected order with model win % and morning line. Green-outlined = good value. Covers = the model's combined win chance for the horses in that leg. Legs you lock stay as you set them; the rest fill in within the budget.</p>`;
+  ${list('Still to start', next)}${list('Started or finished', run)}
+  ${tixScoreHtml()}
+  <p class="note">A ticket is saved when its first race goes off and doesn't change after that. <b>Hit chance</b> is our own win chances multiplied across the legs. The program marks a ticket <b>PLAY</b> when there's a good-value horse to build around and a fair chance to hit.</p>`;
 }
 function ticketHtml({ b, t, alt }) {
-    return `<div class="panel ticket ${t.verdict === 'PLAY' ? 'play' : ''}">
-      <div class="t-head"><h3>${verdictPill(t)} ${esc(b.name)} · Races ${b.races[0]}–${b.races[b.races.length - 1]}</h3>
-        <div class="t-sum"><b>${ticketLine(t)}</b><br>${t.combos} combo${t.combos > 1 ? 's' : ''} × <select data-pbase="${b.id}" aria-label="Base bet">${[0.1, 0.2, 0.5, 1, 2].map((x) => `<option value="${x}" ${x === t.base ? 'selected' : ''}>${baseLabel(x)}</option>`).join('')}</select> = <b class="${t.over ? 'no' : ''}">${dollars(t.cost)}</b> · model hit ~${pctP(t.hit, t.hit < 0.1 ? 1 : 0)}
-        ${t.graded == null ? '' : t.graded ? ' · <span class="ok">HIT</span>' : ' · <span class="no">missed</span>'}</div></div>
-      <div class="why-line">${t.verdict === 'PLAY' ? 'Play' : 'Pass'}: ${esc(t.why)}.${t.over ? ' <b class="no">Over your $10 limit — drop a horse.</b>' : ''}</div>
-      <div class="row tpay"><label class="plchk"><input type="checkbox" data-tplayed="${b.id}" ${t.played ? 'checked' : ''}> played</label></div>
-      ${alt ? `<div class="alt">At $10 it's a play: <b>${ticketLine(alt)}</b> — ${alt.combos} combos = ${dollars(alt.cost)}, model hit ~${pctP(alt.hit, 1)} (${esc(alt.why)}).</div>` : ''}
-      ${t.legs.map((l) => `<div class="leg"><div class="leg-h"><a href="#/race/${l.n}"><b>R${l.n}</b></a> <span class="stars">${stars(l.r.confidence)}</span> <span class="muted">${l.sel.length === 1 ? 'single' : l.sel.length + ' horses'} · covers ${Math.round(l.cover * 100)}%${l.custom ? ' · locked by you' : ''}</span></div>
-        <div class="chips">${(l.r.betRanked || l.r.ranked).map((h) => `<button class="chip ${l.sel.includes(h.pgm) ? 'on' : ''} ${h.value === 'good' ? 'gvc' : ''}" data-pick="${b.id}|${l.n}|${h.pgm}" aria-pressed="${l.sel.includes(h.pgm)}">#${PL(h.pgm)} <small>${wpct(h)}% · ${esc(h.ml)}</small></button>`).join('')}</div></div>`).join('')}
-      ${t.edited ? `<div class="row" style="margin-top:8px"><button class="btn small" data-preset-ticket="${b.id}">Back to suggested</button></div>` : ''}
-    </div>`;
+  const shut = t.saved && tixRan(b), open = S._tixOpen && S._tixOpen.has(b.id), last = b.races[b.races.length - 1];
+  const chips = (l) => {
+    const rk = l.r.betRanked || l.r.ranked, miss = l.sel.filter((p) => !rk.some((h) => h.pgm === p)), win = shut ? (S.st.results[l.n] || []).find(Boolean) : null;
+    const chip = (p, small, gv) => { const on = l.sel.includes(p), c = `chip ${on ? 'on' : ''} ${gv ? 'gvc' : ''} ${win && betNum(+win) === betNum(p) ? 'won' : ''}`;
+      return shut ? `<span class="${c}">#${PL(p)} <small>${small}</small></span>` : `<button class="${c}" data-pick="${b.id}|${l.n}|${p}" aria-pressed="${on}">#${PL(p)} <small>${small}</small></button>`; };
+    return rk.map((h) => chip(h.pgm, `${wpct(h)}% · ${esc(h.ml)}`, h.value === 'good')).join('') + miss.map((p) => `<span class="chip on scr">#${PL(p)} <small>scratched</small></span>`).join('');
+  };
+  return `<details class="tix ${t.verdict === 'PLAY' ? 'play' : ''}" data-tix="${b.id}" ${open ? 'open' : ''}>
+    <summary class="tixrow"><span class="tx-n"><b>${esc(tixName(b))}</b></span><span class="tx-t"><b>${ticketLine(t)}</b>${t.edited ? ' <span class="muted">yours</span>' : ''}</span>
+      <span class="tx-c ${t.over ? 'no' : ''}">${dollars(t.cost)}</span><span class="tx-h">${pctP(t.chance, t.chance < 0.1 ? 1 : 0)}</span><span class="tx-v">${verdictPill(t)}</span><span class="tx-s">${tixStatus(t)}</span></summary>
+    <div class="tixbody">
+      <div class="why-line">${t.verdict === 'PLAY' ? 'Play' : 'Pass'}: ${esc(t.why.replace(/ \([\d.]+% hit chance\)/, ''))}.${t.over ? ' <b class="no">Over your $10 limit. Drop a horse.</b>' : ''}</div>
+      <div class="row tpay"><span>${t.combos} combo${t.combos > 1 ? 's' : ''} × ${shut ? baseLabel(t.base) : `<select data-pbase="${b.id}" aria-label="Base bet">${[...new Set([0.1, 0.2, 0.5, 1, 2, t.base])].sort((x, y) => x - y).map((x) => `<option value="${x}" ${x === t.base ? 'selected' : ''}>${baseLabel(x)}</option>`).join('')}</select>`} = <b>${dollars(t.cost)}</b></span>
+        <label class="plchk"><input type="checkbox" data-tplayed="${b.id}" ${t.played ? 'checked' : ''}> I played this</label>
+        ${t.edited && !shut ? `<button class="btn small" data-preset-ticket="${b.id}">Back to suggested</button>` : ''}
+        ${hasResult(last) ? `<span>It paid ${pickPaidHtml(t)}</span>` : ''}</div>
+      ${alt ? `<div class="alt">At $10 it's a play: <b>${ticketLine(alt)}</b> · ${alt.combos} combos = ${dollars(alt.cost)}, hit chance ${pctP(alt.chance, 1)} (${esc(alt.why)}).</div>` : ''}
+      ${t.legs.map((l) => `<div class="leg"><div class="leg-h"><a href="#/race/${l.n}"><b>R${l.n}</b></a> <span class="stars">${stars(l.r.confidence)}</span> <span class="muted">${l.sel.length === 1 ? 'single' : l.sel.length + ' horses'} · covers ${Math.round(l.cov * 100)}%${l.custom ? ' · your pick' : ''}</span></div>
+        <div class="chips">${chips(l)}</div></div>`).join('')}
+    </div></details>`;
+}
+// how the saved tickets have done, every card in this browser. Tickets first built after the start don't count.
+function tixRows() {
+  const out = [];
+  for (const [, st] of allStates()) for (const [id, x] of Object.entries(st.tix || {})) {
+    if (x.late) continue;
+    const g = tixGrade({ results: {}, ...st }, x);
+    if (g != null) out.push({ name: /Double/.test(x.name) ? 'Doubles' : x.name, hit: g, cost: x.cost, chance: x.chance, back: tixBack(st, x), verdict: x.verdict, played: !!((st.picks || {})[id] || {}).played });
+  }
+  return out;
+}
+function tixScoreHtml() {
+  const xs = tixRows();
+  if (!xs.length) return `<section class="panel tixscore"><h2>How these tickets have done</h2><p class="note">Fills in as sequences finish and you enter results. Import payouts to see the money.</p></section>`;
+  const row = (l, ys, c = '') => {
+    if (!ys.length) return '';
+    const p = ys.filter((y) => y.back != null), cost = p.reduce((a, y) => a + y.cost, 0), back = p.reduce((a, y) => a + y.back, 0);
+    return `<tr class="${c}"><td>${l}</td><td>${ys.length}</td><td>${ys.filter((y) => y.hit).length} <span class="muted">(${pctP(ys.filter((y) => y.hit).length / ys.length)})</span></td><td>${pctP(ys.reduce((a, y) => a + y.chance, 0) / ys.length)}</td>
+      <td>${p.length ? dollars(cost) : '—'}</td><td>${p.length ? dollars(back) : '—'}</td><td>${p.length ? `<b class="${back >= cost ? 'ok' : 'no'}">${back >= cost ? '+' : '−'}${dollars(Math.abs(back - cost))}</b>` : '—'}</td></tr>`;
+  };
+  const names = [...new Set(xs.map((x) => x.name))].sort();
+  return `<section class="panel tixscore"><h2>How these tickets have done</h2><table class="rec"><thead><tr><th>Bet</th><th>Finished</th><th>Hit</th><th>Expected</th><th>Cost</th><th>Back</th><th>Net</th></tr></thead><tbody>
+    ${names.map((n) => row(esc(n), xs.filter((x) => x.name === n))).join('')}${row('All', xs, 'tot')}${row('Marked PLAY', xs.filter((x) => x.verdict === 'PLAY'))}${row('Marked PASS', xs.filter((x) => x.verdict !== 'PLAY'))}${row('Ones I played', xs.filter((x) => x.played))}</tbody></table>
+    <p class="note">Every card in this browser. Money counts only tickets with imported payouts.</p></section>`;
 }
 
 // ---------------- results paste-in ----------------
@@ -3211,7 +3302,7 @@ function render() {
   nav.hidden = !S.key;
   for (const a of nav.querySelectorAll('a')) a.classList.remove('on');
   const picksLink = nav.querySelector('[data-nav="picks"]');
-  if (picksLink) picksLink.hidden = !S.bets.length || PICKS_ONLY;
+  if (picksLink) picksLink.hidden = !S.bets.length;
   const route = hash.replace(/^#\/?/, '');
   const show = (html, navKey) => {
     upload.hidden = true; view.hidden = false;
@@ -3229,7 +3320,7 @@ function render() {
     upload.hidden = false; view.hidden = !S.shared; view.innerHTML = sharedBanner();
     renderRecent(); return;
   }
-  if (route === 'picks') { if (!PICKS_ONLY) return show(renderPicks(), 'picks'); location.hash = '#/'; return; }
+  if (route === 'picks') return show(renderPicks(), 'picks');
   if (route === 'trends') return show(renderTrends(), 'trends');
   if (route === 'results') return show(renderResults(), 'record');
   if (route === 'payouts') return show(renderPayouts(), 'payouts');
@@ -3342,11 +3433,11 @@ document.addEventListener('click', (e) => {
     const st = S.st.picks[id] = S.st.picks[id] || {};
     st.legs = st.legs || {};
     st.legs[ns] = sel;
-    saveState(); render();
+    lockTix(null, true, id); saveState(); render();
   } else if (t.dataset.presetTicket) {
     const st = S.st.picks[t.dataset.presetTicket];
     if (st) delete st.legs;
-    saveState(); render();
+    lockTix(null, true, t.dataset.presetTicket); saveState(); render();
   } else if (t.dataset.open) {
     switchTo(t.dataset.open, '#/');
   } else if (act === 'new') {
@@ -3496,18 +3587,18 @@ document.addEventListener('change', async (e) => {
   }
   if (t.dataset.pbase) {
     const st = S.st.picks[t.dataset.pbase] = S.st.picks[t.dataset.pbase] || {};
-    st.base = +t.value; saveState(); render();
+    st.base = +t.value; lockTix(null, true, t.dataset.pbase); saveState(); render();
   }
   if (t.dataset.tplayed) {
     const id = t.dataset.tplayed, st = S.st.picks[id] = S.st.picks[id] || {};
-    st.played = t.checked; saveState(); return;
+    st.played = t.checked; saveState(); if ((location.hash || '') === '#/picks') render(); return;
   }
   if (t.dataset.act === 'import' && t.files[0]) {
     try {
       const data = JSON.parse(await t.files[0].text());
       for (const [k, v] of Object.entries(data.cards || {})) {
         const cur = LS.get(stateKey(k), null);
-        LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played } } : v.state);
+        LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix } } : v.state);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }

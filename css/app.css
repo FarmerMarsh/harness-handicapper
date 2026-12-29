@@ -1003,3 +1003,32 @@ table.frg.pin3 th:nth-child(3), table.frg.pin3 td:nth-child(3) { left: 72px; }
 :root[data-theme="dark"] .pooltag { background: #1c6b40; }
 .banner .pooltag { margin: 4px 6px 2px 0; } .payouts .pv.bigpay b { color: var(--green); }
 .picksum .ps-pool { font-size: 9pt; border-left: 6px solid #1e7a46; background: #eef7f1; border-radius: 6px; padding: 6px 14px; margin: 0 0 8px; } .print-root .pooltag { font-size: 6.8pt; background: #1e7a46; }
+
+/* v89: doubles & Pick 3/4/5 tab */
+.tixlist, .tixscore { margin-top: 12px; }
+.tixrow { display: grid; grid-template-columns: 1.3fr 2.2fr .6fr .8fr .6fr 1.4fr; gap: 4px 12px; align-items: center; padding: 9px 8px 9px 22px; font-size: 14px; }
+.tixhd { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; padding-top: 2px; padding-bottom: 4px; }
+.tix { border-top: 1px solid var(--rule); }
+.tix > summary { cursor: pointer; list-style: none; position: relative; }
+.tix > summary::-webkit-details-marker { display: none; }
+.tix > summary::before { content: '\25B8'; position: absolute; left: 6px; color: var(--muted); }
+.tix[open] > summary::before { content: '\25BE'; }
+.tix > summary:hover { background: var(--panel2); }
+.tix.play { box-shadow: inset 3px 0 0 var(--green); }
+.tixbody { padding: 2px 8px 12px 22px; }
+.tixbody .tpay { margin: 6px 0 10px; font-size: 13.5px; }
+.tixbody select { border: 1px solid var(--rule); border-radius: 7px; padding: 2px 4px; background: var(--card); color: var(--ink); }
+span.chip { cursor: default; display: inline-block; }
+.chip.won { outline: 2px solid var(--green); outline-offset: 1px; }
+.chip.scr small { text-decoration: line-through; }
+.tx-c, .tx-h { font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .tixrow { grid-template-columns: 1.4fr 1.7fr .7fr .8fr .7fr 1.2fr; gap: 4px 8px; font-size: 13.5px; } }
+@media (max-width: 600px) {
+  .tixhd { display: none; }
+  .tixrow { grid-template-columns: 1fr auto auto; }
+  .tx-t { grid-column: 1 / -1; grid-row: 2; }
+  .tx-s { grid-column: 1 / -1; }
+}
+[data-theme="dark"] .tix .chip.on { background: #2f6fd6; border-color: #6ea0f0; }
+[data-theme="dark"] .tix .chip.on small { color: #e4edfb; }
+@media (max-width: 900px) { .brand span:last-child { display: none; } }

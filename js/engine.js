@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=88';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=89';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -1136,6 +1136,9 @@ export function multiRaceBets(card) {
       const id = `${name}-${races.join('-')}`;
       if (!out.some((x) => x.id === id)) out.push({ id, name, races, base });
     }
+    // v89: Woodbine prints its doubles in words, sometimes with another bet in between: "DAILY DOUBLE & SWINGER (Races 9 and 10)"
+    const w = r.wagers || '', dd = /(?<!2ND HALF )DAILY DOUBLE(?!\s*\()/.test(w) || /DAILY DOUBLE\s*\(Races/i.test(w), rs = dd && w.match(/\(Races\s+(\d+)\s+and\s+(\d+)\)/i);
+    if (rs) { const races = [+rs[1], +rs[2]], id = `Daily Double-${races.join('-')}`; if (!out.some((x) => x.id === id)) out.push({ id, name: 'Daily Double', races, base: 1 }); }
   }
   return out.sort((a, b) => a.races[0] - b.races[0] || a.races.length - b.races.length);
 }
