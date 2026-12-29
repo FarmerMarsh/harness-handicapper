@@ -1,19 +1,19 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=93';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=94';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
-  multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
+  multiRaceBets, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=93';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=93';
-import { pagesToPdf } from './pdf.js?v=93';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=93';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=93';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=93';
+} from './engine.js?v=94';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=94';
+import { pagesToPdf } from './pdf.js?v=94';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=94';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=94';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=94';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -452,7 +452,7 @@ function openCard(key, card, quiet = false) {
 function rescoreAll() {
   S.card = JSON.parse(S.base);
   // v59 (Marshall, Dec 19): one odds format everywhere — dash (5-2), same as Our Line. ml_dec is already parsed.
-  for (const r of S.card.races) for (const h of r.horses) if (h.ml) h.ml = h.ml.replace('/', '-');
+  for (const r of S.card.races) { r.mins = trackMins(S.card.track); for (const h of r.horses) if (h.ml) h.ml = h.ml.replace('/', '-'); }
   S.today = cardDate(S.card);
   S.year = new Date(S.today).getUTCFullYear();
   S.driverTable = cardDriverTable(S.card);
@@ -638,7 +638,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=93', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=94', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)

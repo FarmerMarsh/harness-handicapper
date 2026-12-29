@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=93';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=93';
-import { wagerBase, countCombos } from './engine.js?v=93';
+import { pgmLabel, betNum } from './parse.js?v=94';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=94';
+import { wagerBase, countCombos } from './engine.js?v=94';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -39,6 +39,7 @@ export function trackBase(race, kind) {
   if (!/EXACTA|TRIFECTA|TRIPLE|SUPERFECTA/.test(w)) return { base: 1, printed: false };
   for (const n of PRINTED[kind]) {
     const base = wagerBase(race, n);
+    if (base != null && (race.mins || {})[kind]) return { base: race.mins[kind], printed: true };   // v94: known for the track
     if (base != null) return { base, printed: new RegExp(`(?:CENT|\\$[\\d.]+)\\s*-?\\s*${n}`).test(w) };
   }
   return null;

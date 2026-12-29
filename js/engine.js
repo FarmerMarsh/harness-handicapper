@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=93';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=94';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -1121,9 +1121,14 @@ export function bigPools(card) {
 }
 
 // Multi-race wagers listed in the program header, e.g. "50 CENT PICK 4 (1-2-3-4)".
+// v94 (Marshall, Dec 29): minimums for tracks whose program prints none. Used for YouTube bets and the Pick 3/4/5 tab;
+// the exacta, trifecta and superfecta suggested on race pages still use the $1 they always have at these tracks.
+export const TRACK_MINS = [[/^Western Fair/i, { exacta: 1, trifecta: 0.2, superfecta: 0.2, dd: 1, pick3: 1, pick5: 0.2 }]];
+export const trackMins = (track) => (TRACK_MINS.find(([re]) => re.test(track || '')) || [, {}])[1];
 export function multiRaceBets(card) {
+  const mins = trackMins(card.track);
   const out = [];
-  const re = new RegExp('(?:' + BASE_RE + '\\s+)?(?:\\$[\\d,]+\\s+(?:GUARANTEED|GUAR|GTD)\\.?\\s+)?((?:1ST HALF\\s+)?(?:DAILY|LATE|EARLY)\\s+DOUBLE|PICK\\s*[3-6])\\s*(?:\\([^)]*GUARANTEE[^)]*\\)\\s*)?\\(([\\d\\s-]+)\\)', 'g');
+  const re = new RegExp('(?:' + BASE_RE + '\\s+)?(?:\\$[\\d,]+\\s+(?:GUARANTEED|GUAR|GTD)\\.?\\s+)?((?:1ST HALF\\s+)?(?:DAILY|LATE|EARLY)\\s+DOUBLE|PICK\\s*[3-6])\\s*(?:\\([^)]*GUARANTEE[^)]*\\)\\s*)?(?:-?\\s*\\$[\\d,]+\\s+GUARANTEED?\\s*)?\\(([\\d\\s-]+)\\)', 'g');   // v94: Western prints "PICK 5 - $7500 GUARANTEED(1-2-3-4-5)"
   for (const r of card.races) {
     let m;
     while ((m = re.exec(r.wagers || ''))) {
@@ -1132,13 +1137,16 @@ export function multiRaceBets(card) {
       let name = m[2].replace(/1ST HALF\s+/, '').replace(/\s+/g, ' ').trim();
       name = name.replace(/^PICK\s*(\d)$/, 'Pick $1').replace(/(\w+) DOUBLE/, (x, a) => a[0] + a.slice(1).toLowerCase() + ' Double');
       // when the program doesn't print a base: $1 for doubles and Pick 3, 50¢ for Pick 4/5/6
-      const base = baseValue(m[1]) ?? (/Pick [456]/.test(name) ? 0.5 : 1);
+      const base = baseValue(m[1]) ?? mins[/Double/.test(name) ? 'dd' : `pick${name.slice(-1)}`] ?? (/Pick [456]/.test(name) ? 0.5 : 1);
       const id = `${name}-${races.join('-')}`;
       if (!out.some((x) => x.id === id)) out.push({ id, name, races, base });
     }
     // v89: Woodbine prints its doubles in words, sometimes with another bet in between: "DAILY DOUBLE & SWINGER (Races 9 and 10)"
     const w = r.wagers || '', dd = /(?<!2ND HALF )DAILY DOUBLE(?!\s*\()/.test(w) || /DAILY DOUBLE\s*\(Races/i.test(w), rs = dd && w.match(/\(Races\s+(\d+)\s+and\s+(\d+)\)/i);
     if (rs) { const races = [+rs[1], +rs[2]], id = `Daily Double-${races.join('-')}`; if (!out.some((x) => x.id === id)) out.push({ id, name: 'Daily Double', races, base: 1 }); }
+    // v94: Western's last double, "LATE DOUBLE (Races 12 and 13)"
+    const ld = w.match(/LATE DOUBLE\s*\(Races\s+(\d+)\s+and\s+(\d+)\)/i);
+    if (ld) { const races = [+ld[1], +ld[2]], id = `Late Double-${races.join('-')}`; if (!out.some((x) => x.id === id)) out.push({ id, name: 'Late Double', races, base: mins.dd ?? 1 }); }
   }
   return out.sort((a, b) => a.races[0] - b.races[0] || a.races.length - b.races.length);
 }
