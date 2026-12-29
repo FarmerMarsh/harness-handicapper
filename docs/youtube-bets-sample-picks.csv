@@ -1,6 +1,7 @@
 bet_id,date,track,race,post_time,pick_of_the_day,bet,horses,bet_size,cost,units,unit_value,status,finish,returned,net,returned_units,net_units,note,changed_since_picks,details
 20270101-SAMPLE-R1-BEST-1,2027-01-01,Sample Raceway,1,6:00,yes,Best bet,#3 Test Track Tina,2,6,1,6,Pending,,,,,,Drops in class,,
 20270101-SAMPLE-R2-TRIBOX-1,2027-01-01,Sample Raceway,2,6:20,no,Trifecta box,"#1 Sample Star, #2 Paper Moon Pat, #4 Demo Dan",1,6,1,6,Pending,,,,,,,,
+20270101-SAMPLE-R2-PLACE-1,2027-01-01,Sample Raceway,2,6:20,no,Place,#4 Demo Dan,2,2,0.3333,6,Pending,,,,,,,,
 20270101-SAMPLE-R3-TRIBOX-1,2027-01-01,Sample Raceway,3,6:40,no,Trifecta box,"#2 Paper Moon Pat, #5 Example Earl, #6 Mock Trotter",0.5,3,0.5,6,Pending,,,,,,,,
 20270101-SAMPLE-R3-WIN-1,2027-01-01,Sample Raceway,3,6:40,no,Win,#7 Placeholder Pete,2,2,0.3333,6,Pending,,,,,,,,
 20270101-SAMPLE-R4-EXKEY-1,2027-01-01,Sample Raceway,4,7:00,no,Exacta key,"#4 Demo Dan over #1 Sample Star, #2 Paper Moon Pat",1,2,0.3333,6,Pending,,,,,,,,

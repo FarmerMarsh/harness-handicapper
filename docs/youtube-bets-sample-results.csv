@@ -6,3 +6,4 @@ bet_id,date,track,race,post_time,pick_of_the_day,bet,horses,bet_size,cost,units,
 20270101-SAMPLE-R4-EXKEY-1,2027-01-01,Sample Raceway,4,7:00,no,Exacta key,"#4 Demo Dan over #1 Sample Star, #2 Paper Moon Pat",2,4,0.6667,6,Cashed,"#4, #2, #1, #3",36.8,32.8,6.1333,5.4667,,bet size changed from $1.00 to $2.00 after the picks export,
 20270101-SAMPLE-R4-SHOW-1,2027-01-01,Sample Raceway,4,7:00,no,Show,#1 Sample Star,2,2,0.3333,6,Cashed,"#4, #2, #1, #3",2.8,0.8,0.4667,0.1333,,added after the picks export,
 20270101-SAMPLE-R1-PICK3-1,2027-01-01,Sample Raceway,1 to 3,6:00,no,Pick 3,"R1 #3 Test Track Tina / R2 #1 Sample Star, #4 Demo Dan / R3 #2 Paper Moon Pat",1,2,0.3333,6,Lost,"#3, #6, #5",0,-2,0,-0.3333,,,missed in race 2
+20270101-SAMPLE-R2-PLACE-1,2027-01-01,Sample Raceway,2,,no,Place,#4 Demo Dan,2,0,0,6,Removed,,0,0,0,0,,removed after the picks export,

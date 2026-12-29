@@ -1,0 +1,5 @@
+race_id,date,track,race,post_time,top_pick,win_chance,status,finish,win_returned,place_returned,show_returned,cost,units,unit_value,returned,net,returned_units,net_units,details
+20270101-SAMPLE-R1-EVERY,2027-01-01,Sample Raceway,1,6:00,#3 Test Track Tina,34%,Cashed,"#3, #1, #2, #5",7.2,3.8,2.6,6,1,6,13.6,7.6,2.2667,1.2667,
+20270101-SAMPLE-R2-EVERY,2027-01-01,Sample Raceway,2,6:20,#1 Sample Star,34%,Cashed,"#6, #1, #2, #4",0,4.2,2.8,6,1,6,7,1,1.1667,0.1667,
+20270101-SAMPLE-R3-EVERY,2027-01-01,Sample Raceway,3,6:40,#7 Placeholder Pete,34%,Refunded,"#5, #2, #6, #1",,,,0,0,6,0,0,0,0,
+20270101-SAMPLE-R4-EVERY,2027-01-01,Sample Raceway,4,7:00,#5 Example Earl,34%,Lost,"#4, #2, #1, #3",0,0,0,6,1,6,0,-6,0,-1,

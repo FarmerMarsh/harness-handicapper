@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=98';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=99';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=98';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=98';
-import { pagesToPdf } from './pdf.js?v=98';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=98';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=98';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=98';
+} from './engine.js?v=99';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=99';
+import { pagesToPdf } from './pdf.js?v=99';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=99';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=99';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=99';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -641,7 +641,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=98', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=99', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1564,7 +1564,7 @@ function ytTrackHtml() {
 function renderYt() {
   const on = dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {})));
   const ts = on.map((k) => (k === S.key ? ytTrackHtml() : withCard(k, () => { lockPicks(); return ytTrackHtml(); }))).filter(Boolean), bets = ts.flatMap((t) => t.bets), s = sumBets(bets), cost = bets.reduce((a, b) => a + betCost(b.m), 0);
-  const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'} · ${dollars(cost)} to play · ${uText(Math.round(bets.reduce((a, b) => a + betCost(b.m) / b.unit, 0) * 100) / 100)}` : ''}</div></div>${bets.length ? '<div class="row"><button class="btn small primary" data-act="yt-open">YouTube export</button></div>' : ''}</div>${S._ytMsg ? `<p class="note ytmsg" role="status">${esc(S._ytMsg)}</p>` : ''}`;
+  const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'} · ${dollars(cost)} to play · ${uText(Math.round(bets.reduce((a, b) => a + betCost(b.m) / b.unit, 0) * 100) / 100)}` : ''}</div></div>${bets.length || dayCards().some(([k]) => ytOff(k === S.key ? S.st : LS.peek(stateKey(k), {}))) ? '<div class="row"><button class="btn small primary" data-act="yt-open">YouTube export</button></div>' : ''}</div>${S._ytMsg ? `<p class="note ytmsg" role="status">${esc(S._ytMsg)}</p>` : ''}`;
   const move = `<div class="ytmove"><span class="muted">Marking bets on two computers?</span>${bets.length ? '<button class="btn small" data-act="yt-save">Save marked bets</button>' : ''}<label class="btn small">Load marked bets<input type="file" accept=".json,application/json" data-act="yt-load" hidden></label></div>`;
   if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${move}`;
   const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)} · ${uText(s.ub)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
@@ -1614,14 +1614,16 @@ function ytEvenings() {
   for (const k of Object.keys(LS.peek(CARDS_KEY, {}))) add(k, LS.get(stateKey(k), {}));
   return [...by].sort((a, b) => cardDate({ date: b[0] }) - cardDate({ date: a[0] }));
 }
+// v99: bets taken off after an export. Their track has to stay in the next file, or the record never hears they were removed
+const ytOff = (st) => (st.ytGone || []).filter((m) => m.c).length;
 function openYt(date, keep) {
   const d = $('#ytDlg'), ev = ytEvenings(); if (!d) return;
   if (!ev.length) { alert('Load a program or enter some results first.'); return; }
   const cur = ev.find(([x]) => x === date) || ev.find(([x]) => S.card && x === S.card.date) || ev[0], ts = cur[1];
-  const picked = (t) => (keep ? keep.has(t.key) : ts.length <= 3 || ytCount(t.st) > 0);   // 3 or fewer: all of them (his rule)
+  const picked = (t) => (keep ? keep.has(t.key) : ts.length <= 3 || ytCount(t.st) > 0 || ytOff(t.st) > 0);   // 3 or fewer: all of them (his rule)
   const line = (t) => {
     const body = getCard(t.key), ran = Object.entries(t.st.results || {}).filter(([, f]) => (f || []).some(Boolean)), paid = ran.filter(([n]) => (t.st.payouts || {})[n]).length, b = ytCount(t.st);
-    return `${b} bet${b === 1 ? '' : 's'} marked · ${ran.length}${body ? ` of ${body.races.length}` : ''} results · ${!ran.length ? 'no payouts yet' : paid === ran.length ? 'all payouts in' : `<b class="no">${ran.length - paid} without payouts</b>`}`;
+    return `${b} bet${b === 1 ? '' : 's'} marked${ytOff(t.st) ? `, ${ytOff(t.st)} removed` : ''} · ${ran.length}${body ? ` of ${body.races.length}` : ''} results · ${!ran.length ? 'no payouts yet' : paid === ran.length ? 'all payouts in' : `<b class="no">${ran.length - paid} without payouts</b>`}`;
   };
   d.innerHTML = `<div class="yt-dh"><h2>YouTube export</h2><button class="btn small" data-act="yt-close">Close</button></div>
     <label class="yt-date">Evening <select data-ytdate>${ev.map(([x]) => `<option ${x === cur[0] ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
