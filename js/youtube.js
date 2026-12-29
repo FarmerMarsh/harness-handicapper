@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=99';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=99';
-import { wagerBase, high5Base, countCombos } from './engine.js?v=99';
+import { pgmLabel, betNum } from './parse.js?v=100';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=100';
+import { wagerBase, high5Base, countCombos } from './engine.js?v=100';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -79,17 +79,25 @@ const codeOf = (m, n) => `R${n}-${m.races ? (/Double/.test(m.name) ? 'DOUBLE' : 
 export const allBets = (st) => [...Object.keys(st.yt || {}).map(Number).sort((a, b) => a - b).flatMap((n) => ytList(st, n).map((m) => [n, m])), ...(st.ytm || []).map((m) => [m.races[0], m])];
 export function stampBets(st) {
   const seq = st.ytSeq = { ...(st.ytSeq || {}) }, used = new Set();
-  for (const g of st.ytGone || []) if (g.c) used.add(g.c);
+  for (const g of st.ytGone || []) if (g.c) { used.add(g.c); if (g.fid) used.add(g.fid); }
   for (const [n] of allBets(st).filter(([, m]) => !m.races)) if (!Array.isArray(st.yt[n])) st.yt[n] = ytList(st, n);   // v91 and v92 marks
   for (const [n, m] of allBets(st)) {
-    if (m.c && !used.has(m.c)) { used.add(m.c); continue; }
+    if (m.c && !used.has(m.fid || m.c)) { used.add(m.c); if (m.fid) used.add(m.fid); continue; }   // an ID already sent out never changes
     const k = codeOf(m, n); do { seq[k] = (seq[k] || 0) + 1; } while (used.has(`${k}-${seq[k]}`));
-    m.c = `${k}-${seq[k]}`; used.add(m.c);
+    m.c = `${k}-${seq[k]}`; delete m.fid; used.add(m.c);
   }
 }
 export const trackId = (t) => String(t || '').replace(/^The\s+/i, '').replace(/\s+(Raceway|Downs|Park|Racetrack|Racing|& Casino|Casino)\b.*$/i, '').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'TRACK';
 const dayId = (d) => { const x = new Date(d); return isNaN(x) ? 'NODATE' : `${x.getFullYear()}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}`; };
-export const betId = (t, m) => (m.c ? `${dayId(t.date)}-${trackId(t.track)}-${m.c}` : '');
+export const idBase = (track, date) => `${dayId(date)}-${trackId(track)}`;
+const baseOf = (t) => (t.st && t.st.ytBase) || idBase(t.track, t.date);
+export const betId = (t, m) => m.fid || (m.c ? `${baseOf(t)}-${m.c}` : '');
+// v100: the whole ID is saved at the first export. Correcting a card's date later changes its date, never its IDs
+export function mintIds(st, base, fresh = true) {
+  if (!st.ytBase) st.ytBase = base;
+  if (fresh) stampBets(st);
+  for (const m of [...allBets(st).map(([, x]) => x), ...(st.ytGone || [])]) if (m.c && !m.fid) m.fid = `${st.ytBase}-${m.c}`;
+}
 // one Pick of the Day per track: the best bet he chose, or the first one he marked
 export function podOf(st) { const xs = allBets(st).filter(([, m]) => m.kind === 'best').map(([, m]) => m); return xs.find((m) => m.id === st.ytPod) || xs.sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null; }
 // what changed since the picks export
@@ -206,7 +214,7 @@ export function gradeTrack(t) {
     bets.push({ n: m.races[0], m, fin: [], post: race ? race.post_time || '' : '', ...x, notes: [...x.notes, ...(m.late ? ['marked after its first race'] : [])] });
   }
   for (const b of bets) { b.unit = unit; b.pod = !!pod && pod.id === b.m.id; b.id = betId(t, b.m); b.changed = changeOf(st, b.m); }
-  for (const r of picks) { r.unit = unit; r.id = `${dayId(t.date)}-${trackId(t.track)}-R${r.n}-EVERY`; for (const l of r.legs) l.unit = unit; }
+  for (const r of picks) { r.unit = unit; r.id = `${baseOf(t)}-R${r.n}-EVERY`; for (const l of r.legs) l.unit = unit; }
   const gone = (st.ytGone || []).filter((m) => m.c).map((m) => ({ m, n: m.races ? m.races[0] : m.n, id: betId(t, m), unit }));
   return { ...t, unit, gone, bets, picks, ran: Object.values(st.results || {}).some((f) => (f || []).some(Boolean)) };
 }
@@ -313,28 +321,29 @@ export function picksFile(date, tracks) {
 // ---------------- moving marked bets to another computer ----------------
 // v98 (Marshall, Dec 29): bets marked on his work computer go home in a small file. Only the marks travel; results, notes
 // and weights stay where they are.
-export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
+export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit', 'ytBase'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
 const isBet = (m) => !!m && m.id != null && +m.base > 0 && (m.races ? Array.isArray(m.races) && Array.isArray(m.legs) && m.legs.every((l) => l && Array.isArray(l.sel)) : Array.isArray(m.o) && m.o.length > 0 && !!CODE[m.kind]);
 // Adds the file's bets to the ones already here. The same bet is never doubled: the newer size and note win unless it is
 // locked here. A bet taken off here after an export stays off.
 export function mergeMarks(st, inc) {
-  let added = 0, had = 0; const off = new Set((st.ytGone || []).map((g) => g.c).filter(Boolean)), when = (m) => m.ed || m.at || 0;
+  let added = 0, had = 0; const off = new Set((st.ytGone || []).map((g) => g.fid || g.c).filter(Boolean)), when = (m) => m.ed || m.at || 0;
   const put = (list, m) => {
     if (!isBet(m)) return list;
     const x = list.find((y) => y.id === m.id || sameBet(y, m));
-    if (!x) { if (m.c && off.has(m.c)) return list; added++; return [...list, m]; }
+    if (!x) { if (m.c && off.has(m.fid || m.c)) return list; added++; return [...list, m]; }
     had++; const y = { ...x };
     if (when(m) > when(x)) { if (!x.lock) y.base = m.base; if (m.note != null) y.note = m.note; y.ed = when(m); } else if (!y.note && m.note) y.note = m.note;
-    if (m.c && (!y.c || (m.lock && !y.lock))) y.c = m.c;
+    if (m.c && (!y.c || (m.lock && !y.lock))) { y.c = m.c; if (m.fid) y.fid = m.fid; else delete y.fid; }
     if (m.lock && !y.lock) y.lock = m.lock; if (m.out && !y.out) y.out = m.out;
     return list.map((z) => (z === x ? y : z));
   };
   st.yt = st.yt || {};
   for (const n of Object.keys(inc.yt || {})) if (+n > 0) { const l = ytList(inc, n).reduce(put, ytList(st, n)); if (l.length) st.yt[n] = l; }
   if ((inc.ytm || []).length) st.ytm = inc.ytm.reduce(put, st.ytm || []);
-  if ((inc.ytGone || []).length) { const have = new Set([...allBets(st).map(([, m]) => m.c), ...off]); st.ytGone = [...(st.ytGone || []), ...inc.ytGone.filter((g) => isBet(g) && g.c && !have.has(g.c))]; }
+  if ((inc.ytGone || []).length) { const have = new Set([...allBets(st).map(([, m]) => m.fid || m.c), ...off]); st.ytGone = [...(st.ytGone || []), ...inc.ytGone.filter((g) => isBet(g) && g.c && !have.has(g.fid || g.c))]; }
   if (inc.ytSeq) { st.ytSeq = { ...(st.ytSeq || {}) }; for (const [k, v] of Object.entries(inc.ytSeq)) st.ytSeq[k] = Math.max(st.ytSeq[k] || 0, +v || 0); }
   if (!st.ytPod && inc.ytPod) st.ytPod = inc.ytPod;
+  if (!st.ytBase && inc.ytBase) st.ytBase = inc.ytBase;
   if (inc.ytLockAt) st.ytLockAt = Math.max(st.ytLockAt || 0, inc.ytLockAt);
   if (!st.ytUnit && inc.ytUnit) st.ytUnit = inc.ytUnit;
   return { added, had };
@@ -364,7 +373,7 @@ export function picksCsv(date, tracks) {
   for (const t of tracks) for (const r of t.picks) {
     const ok = r.legs.some(counted), zero = r.legs.every((x) => x.status === 'refund'), cost = ok ? r.cost : zero ? 0 : r.state === 'noresult' ? 6 : null;
     rows.push([r.id, iso(date), t.track, r.n, r.post || '', `#${pgmLabel(r.o[0])}${r.names.get(r.o[0]) ? ' ' + r.names.get(r.o[0]) : ''}`, r.info[0].win, ok ? (r.back > 0 ? 'Cashed' : 'Lost') : zero ? 'Refunded' : r.state === 'noresult' ? 'Pending' : 'Not counted', nums(r.fin),
-      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; ')]);
+      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], ok && r.legs.some((x) => x.status === 'noprice') ? `no ${r.legs.filter((x) => x.status === 'noprice').map((x) => x.pool).join(' or ')} price listed, so that $2 is left out` : '', r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; ')]);
   }
   return csv(rows);
 }

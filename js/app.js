@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=99';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=100';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=99';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=99';
-import { pagesToPdf } from './pdf.js?v=99';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=99';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=99';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=99';
+} from './engine.js?v=100';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=100';
+import { pagesToPdf } from './pdf.js?v=100';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=100';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=100';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=100';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -329,6 +329,7 @@ function moveCard(oldKey, date, from) {
     for (const [n, l] of Object.entries(st.locks || {})) if (body && !ran(n)) delete st.locks[n]; else if (l.snap) { if (l.snap.meta) l.snap.meta.date = iso; if (l.at < cut) delete l.snap.late; }
     for (const [id, x] of Object.entries(st.tix || {})) if (body && !x.races.some(ran)) delete st.tix[id]; else if (x.at < cut) delete x.late;
     if (st.warnOk) st.warnOk = st.warnOk.filter((k) => !k.startsWith('date:'));
+    if (st.ytBase || st.ytLockAt || Object.values(st.yt || {}).some((l) => Array.isArray(l) && l.some((m) => m.c)) || (st.ytm || []).some((m) => m.c)) mintIds(st, st.ytBase || idBase(track, oldDate), false);   // v100: bets already exported keep the ID they went out with
     const cur = LS.get(stateKey(key), null);
     LS.set(stateKey(key), cur ? mergeState(st, cur) : st); LS.del(stateKey(oldKey));
     movePool(old, track, ymd(cardDate({ date: oldDate })), ymd(iso));
@@ -641,7 +642,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=99', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=100', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1401,14 +1402,23 @@ function ytDrop(st, n, m) { if (m.c) st.ytGone = [...(st.ytGone || []), { ...m, 
 function ytBack(st, m) {
   const g = (st.ytGone || []).find((x) => sameBet(x, m)); if (!g) return m;
   st.ytGone = st.ytGone.filter((x) => x !== g);
-  return { ...m, c: g.c, ...(g.lock ? { lock: g.lock } : {}), ...(g.out ? { out: g.out } : {}), note: m.note || g.note };
+  return { ...m, c: g.c, ...(g.fid ? { fid: g.fid } : {}), ...(g.lock ? { lock: g.lock } : {}), ...(g.out ? { out: g.out } : {}), note: m.note || g.note };
 }
 const ytUnit = () => unitFor(S.prefs.ytBank), stUnit = (st) => st.ytUnit || ytUnit();
 // Run on the open card when the marked bets are exported. Bets get their IDs, and a picks export (nothing run yet) locks
 // each bet whose race hasn't gone off, so anything changed after that shows in both files.
+// v100: what this card's IDs start with, saved at its first export. A letter is added in the rare case that another card
+// already used it, such as last week's card after a wrong date was corrected
+function ytMint(key, st) {
+  if (!st.ytBase) {
+    const [track, date] = key.split('|'), b = idBase(track, date), taken = new Set(allStates().filter(([k]) => k !== key).map(([, s]) => s.ytBase).filter(Boolean));
+    st.ytBase = b; for (let i = 66; taken.has(st.ytBase) && i < 91; i++) st.ytBase = b + String.fromCharCode(i);
+  }
+  return st.ytBase;
+}
 function ytSeal() {
   const st = S.st, now = Date.now(), pre = !Object.values(st.results || {}).some((f) => (f || []).some(Boolean)); let any = false;
-  stampBets(st);
+  mintIds(st, ytMint(S.key, st));
   const pod = podOf(st); if (pod) st.ytPod = pod.id;
   const lock = (n) => (m) => { const r = raceOf(n(m)); if (!pre || !r) return m; if (pastPost(r, now)) return m.lock || m.out ? m : { ...m, out: now }; any = true; return { ...m, lock: { at: now, base: m.base } }; };
   for (const n of Object.keys(st.yt || {})) st.yt[n] = ytList(st, n).map(lock(() => +n));
@@ -1643,8 +1653,8 @@ async function ytExport() {
   S.prefs.ytFiles = on; LS.set(PREF_KEY, S.prefs);
   const seal = on.bets || on.betsCsv;
   // tracks that aren't open may not have today's picks saved yet
-  for (const t of ts) if (getCard(t.key)) { if (t.key === S.key) { if (seal) ytSeal(); t.details = ytDetails(); } else { t.details = withCard(t.key, () => { lockPicks(); if (seal) ytSeal(); return ytDetails(); }); t.st = LS.get(stateKey(t.key), t.st); } }
-  else if (seal) { ytEdit(t.key, (st) => { stampBets(st); st.ytUnit = stUnit(st); }); t.st = t.key === S.key ? S.st : LS.get(stateKey(t.key), t.st); }   // the program itself is gone, only its results are left
+  for (const t of ts) if (getCard(t.key)) { if (t.key === S.key) { ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); t.details = ytDetails(); } else { t.details = withCard(t.key, () => { lockPicks(); ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); return ytDetails(); }); t.st = LS.get(stateKey(t.key), t.st); } }
+  else if (seal) { ytEdit(t.key, (st) => { mintIds(st, ytMint(t.key, st)); st.ytUnit = stUnit(st); }); t.st = t.key === S.key ? S.st : LS.get(stateKey(t.key), t.st); }   // the program itself is gone, only its results are left
   const g = ts.map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: getCard(t.key), tidy: tc })), day = ymd(cardDate({ date })), end = stageOf(g) === 'picks' ? 'picks' : 'results';
   const files = YT_FILES.filter(([k]) => on[k]).map(([k, , , f, make]) => [k, `${f}-${day}-${end}.${/Csv/.test(k) ? 'csv' : 'md'}`, make]);
   const paths = [];

@@ -2,4 +2,4 @@ race_id,date,track,race,post_time,top_pick,win_chance,status,finish,win_returned
 20270101-SAMPLE-R1-EVERY,2027-01-01,Sample Raceway,1,6:00,#3 Test Track Tina,34%,Pending,,,,,6,1,6,,,,,
 20270101-SAMPLE-R2-EVERY,2027-01-01,Sample Raceway,2,6:20,#1 Sample Star,34%,Pending,,,,,6,1,6,,,,,
 20270101-SAMPLE-R3-EVERY,2027-01-01,Sample Raceway,3,6:40,#7 Placeholder Pete,34%,Pending,,,,,6,1,6,,,,,
-20270101-SAMPLE-R4-EVERY,2027-01-01,Sample Raceway,4,7:00,#5 Example Earl,34%,Pending,,,,,6,1,6,,,,,
+20270101-SAMPLE-R4-EVERY,2027-01-01,Sample Raceway,4,7:00,#2 Paper Moon Pat,34%,Pending,,,,,6,1,6,,,,,

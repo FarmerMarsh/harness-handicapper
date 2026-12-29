@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 99. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 100. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## The daily routine
 
@@ -27,7 +27,7 @@ Made-up examples. Bets: [picks](youtube-bets-sample-picks.csv) and [results](you
 
 - ID not in the sheet: add a row.
 - ID already in the sheet: overwrite that row's columns A to U.
-- Never replace a finished row (Cashed, Lost, Refunded) with a Pending one. That means an old picks file was opened by mistake.
+- Never replace a finished row (Cashed, Lost, Refunded) with a Pending or Not counted one. That means an old picks file was opened by mistake, or the payouts were cleared on the site.
 - Never delete rows. A bet he took off arrives with the status Removed.
 - If an ID in the sheet is missing from a results file, leave the row alone and tell Marshall. See the next section.
 - Columns from V on belong to Marshall (video links, for example). Do not touch them.
@@ -48,6 +48,37 @@ A row can only be missing if:
 So a missing ID never means a bet was removed. Do not clear, delete or mark the row. List the missing IDs for Marshall and ask him to export again with every track ticked. If he confirms a bet should come off, mark it Removed with cost, returned and net at 0.
 
 A race that is cancelled has no result, so its bets stay Pending in the file. Ask Marshall. If he says it was cancelled, mark those rows Refunded with cost, returned and net at 0, and keep them that way if a later file still says Pending.
+
+## Can an ID change?
+
+No. An ID is made once, at the bet's first export, and kept from then on. This covers `bet_id` and `race_id`.
+
+- If Marshall corrects a card's date afterwards, the `date` column changes and the ID does not. The ID can then show the old date. That is expected. Treat the ID as a label and read the date, track and race from their own columns.
+- A bet cannot be moved to another race. If he marked the wrong one, he removes it and marks a new bet: the old ID comes through as Removed and the new bet gets a new ID.
+- A track name cannot be edited on the site. If a program was read under the wrong track and loaded again, the site treats it as a different card. The old bets are not carried over and will be missing from the new files. Follow the missing ID rule above.
+
+## Blank or zero?
+
+A blank field is truly empty: nothing between the commas. It is never the text `0`.
+
+| Status | cost, units | returned, net, returned_units, net_units |
+|---|---|---|
+| Pending | the planned amount | blank |
+| Cashed, Lost | the amount graded | numbers |
+| Refunded, Removed | 0 | 0 |
+| Not counted | blank | blank |
+
+**Partly graded.** Win, place and show are graded one at a time. If one has no price listed, it is left out completely: `cost` drops by $2, `returned` is the sum of the graded parts, and `net` is returned minus that lower cost. So a best bet with no show price has a cost of 4, not 6. `details` says which part was left out, and in the every-race file that part's column is blank. A later export can fill it in, and cost goes back to 6. The every-race results sample has one of these, in race 4.
+
+**Partly refunded.** When a horse underneath in a key, or one in a box, scratches, the combinations using him come out of `cost`. The rest of the bet is graded as usual.
+
+## When a pick was called
+
+If the sheet records when a pick was added, stamp it only when the row is first created from a `-picks` file. Leave it blank for a row first seen in a `-results` file, because that bet was not in the record before the race. Import the picks file before the first race, or the stamp will not show the pick came first.
+
+## Text that looks like a date or a number
+
+If values are written as if typed in, a spreadsheet will change some text. A note that is just `9-2` becomes a date. Keep `race`, `post_time`, `horses`, `finish`, `note`, `changed_since_picks` and `details` as plain text.
 
 ## Columns in the bets file
 
