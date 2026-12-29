@@ -1143,3 +1143,6 @@ span.chip { cursor: default; display: inline-block; }
 .ytbank { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-top: 10px; font-size: 14px; }
 .ytbank input { width: 84px; margin-left: 3px; border: 1px solid var(--rule); border-radius: 7px; padding: 4px 7px; background: var(--card); color: var(--ink); font: inherit; }
 .ytb-x[hidden] { display: none; }
+/* v98: marked bets to and from another computer */
+.ytmove { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; font-size: 14px; }
+.ytmsg { background: var(--panel2); color: var(--ink); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }

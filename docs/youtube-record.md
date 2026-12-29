@@ -17,7 +17,7 @@ Files land in the browser's download folder:
 | `youtube-every-race-2026-12-29-picks.csv` | $2 across on the program's top pick in every race, one row per race. |
 | `youtube-every-race-2026-12-29-picks.md` | The same, to read. |
 
-A file downloaded twice gets a name like `... (1).csv`. Use the newest one. `harness-record-*.json` is a different export for improving the program. Leave it alone.
+A file downloaded twice gets a name like `... (1).csv`. Use the newest one. `harness-record-*.json` (for improving the program) and `marked-bets-*.json` (for moving bets between his computers) are not part of the record. Leave them alone.
 
 Made-up examples: [picks](youtube-bets-sample-picks.csv) and [results](youtube-bets-sample-results.csv).
 

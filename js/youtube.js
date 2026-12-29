@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=97';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=97';
-import { wagerBase, high5Base, countCombos } from './engine.js?v=97';
+import { pgmLabel, betNum } from './parse.js?v=98';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=98';
+import { wagerBase, high5Base, countCombos } from './engine.js?v=98';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -308,6 +308,36 @@ export function picksFile(date, tracks) {
     L.push('', `### ${t.track} totals`, '', ...by(t.picks), '');
   }
   return L.join('\n');
+}
+
+// ---------------- moving marked bets to another computer ----------------
+// v98 (Marshall, Dec 29): bets marked on his work computer go home in a small file. Only the marks travel; results, notes
+// and weights stay where they are.
+export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
+const isBet = (m) => !!m && m.id != null && +m.base > 0 && (m.races ? Array.isArray(m.races) && Array.isArray(m.legs) && m.legs.every((l) => l && Array.isArray(l.sel)) : Array.isArray(m.o) && m.o.length > 0 && !!CODE[m.kind]);
+// Adds the file's bets to the ones already here. The same bet is never doubled: the newer size and note win unless it is
+// locked here. A bet taken off here after an export stays off.
+export function mergeMarks(st, inc) {
+  let added = 0, had = 0; const off = new Set((st.ytGone || []).map((g) => g.c).filter(Boolean)), when = (m) => m.ed || m.at || 0;
+  const put = (list, m) => {
+    if (!isBet(m)) return list;
+    const x = list.find((y) => y.id === m.id || sameBet(y, m));
+    if (!x) { if (m.c && off.has(m.c)) return list; added++; return [...list, m]; }
+    had++; const y = { ...x };
+    if (when(m) > when(x)) { if (!x.lock) y.base = m.base; if (m.note != null) y.note = m.note; y.ed = when(m); } else if (!y.note && m.note) y.note = m.note;
+    if (m.c && (!y.c || (m.lock && !y.lock))) y.c = m.c;
+    if (m.lock && !y.lock) y.lock = m.lock; if (m.out && !y.out) y.out = m.out;
+    return list.map((z) => (z === x ? y : z));
+  };
+  st.yt = st.yt || {};
+  for (const n of Object.keys(inc.yt || {})) if (+n > 0) { const l = ytList(inc, n).reduce(put, ytList(st, n)); if (l.length) st.yt[n] = l; }
+  if ((inc.ytm || []).length) st.ytm = inc.ytm.reduce(put, st.ytm || []);
+  if ((inc.ytGone || []).length) { const have = new Set([...allBets(st).map(([, m]) => m.c), ...off]); st.ytGone = [...(st.ytGone || []), ...inc.ytGone.filter((g) => isBet(g) && g.c && !have.has(g.c))]; }
+  if (inc.ytSeq) { st.ytSeq = { ...(st.ytSeq || {}) }; for (const [k, v] of Object.entries(inc.ytSeq)) st.ytSeq[k] = Math.max(st.ytSeq[k] || 0, +v || 0); }
+  if (!st.ytPod && inc.ytPod) st.ytPod = inc.ytPod;
+  if (inc.ytLockAt) st.ytLockAt = Math.max(st.ytLockAt || 0, inc.ytLockAt);
+  if (!st.ytUnit && inc.ytUnit) st.ytUnit = inc.ytUnit;
+  return { added, had };
 }
 
 // ---------------- spreadsheet versions ----------------
