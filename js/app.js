@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=90';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=91';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,11 +8,12 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=90';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=90';
-import { pagesToPdf } from './pdf.js?v=90';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=90';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=90';
+} from './engine.js?v=91';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=91';
+import { pagesToPdf } from './pdf.js?v=91';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=91';
+import { YT_KINDS, makeMark, markCost, markText, trackBase, interests, gradeTrack, betsFile, picksFile, stageOf } from './youtube.js?v=91';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=91';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -306,7 +307,7 @@ function saveCard(card, fname) {
 const cardCut = (ms) => { const d = new Date(ms); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 28).getTime(); };   // 4 AM the next morning
 function mergeState(a, b) {
   const out = { ...a, ...b };
-  for (const k of ['results', 'snaps', 'payouts', 'played', 'tix', 'locks', 'scratches', 'notes', 'picks', 'drivers', 'live', 'liveOpen']) if (a[k] || b[k]) out[k] = { ...a[k], ...b[k] };
+  for (const k of ['results', 'snaps', 'payouts', 'played', 'tix', 'locks', 'scratches', 'notes', 'picks', 'drivers', 'live', 'liveOpen', 'yt']) if (a[k] || b[k]) out[k] = { ...a[k], ...b[k] };
   return out;
 }
 function moveCard(oldKey, date, from) {
@@ -635,7 +636,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=90', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=91', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1368,6 +1369,72 @@ function topPurseRaces(card) {
   for (const r of rs) if (r.purse >= cut) out.set(r.number, r.purse >= top ? 1 : 2);   // 1 = richest (ties share it)
   return out;
 }
+// ---------------- YouTube bets ----------------
+// v91 (Marshall, Dec 29): a tick box on every race tile. Ticking a bet saves the horses as they are right then; a later
+// change in our picks doesn't move it (his call). The Record page's YouTube export reads these.
+const ytOrder = (r) => (hasResult(r.number) && S.st.snaps[r.number] ? S.st.snaps[r.number].order : r.ranked.map((h) => h.pgm));
+const ytName = (r) => (p) => { const h = r.horses.find((x) => x.pgm === p); return h ? tc(h.name) : ''; };
+function ytCtl(r) {
+  const n = r.number, M = (S.st.yt || {})[n] || {}, on = YT_KINDS.filter(([k]) => M[k]);
+  const rows = YT_KINDS.map(([k, l]) => {
+    const m = M[k], now = makeMark(r, k, ytOrder(r), ytName(r)), x = m || now;
+    if (!x) return `<div class="yt-row off"><span class="yt-box"></span><span><b>${l}</b><small>${trackBase(r, k) || k === 'best' ? 'Too few horses' : 'Not offered in this race'}</small></span></div>`;
+    const moved = m && now && now.o.join() !== m.o.join();
+    return `<div class="yt-row"><label><input type="checkbox" data-yt="${n}|${k}" ${m ? 'checked' : ''}><span><b>${l}</b><small>${esc(markText(k, x))}${k === 'best' ? ' across the board' : ''} · ${dollars(markCost(k, x))}</small>${moved ? `<small class="yt-moved">Our picks are now ${esc(markText(k, now))}. Untick and tick again to switch.</small>` : ''}</span></label>
+      ${k !== 'best' && m ? `<select data-ytbase="${n}|${k}" aria-label="${l} bet size">${[...new Set([0.1, 0.2, 0.5, 1, 2, m.base])].sort((a, b) => a - b).map((v) => `<option value="${v}" ${v === m.base ? 'selected' : ''}>${baseLabel(v)}</option>`).join('')}</select>` : ''}</div>${k !== 'best' && m && !m.printed && !m.sized ? '<div class="yt-hint">The program doesn\'t print this minimum. Set the size if it isn\'t $1.</div>' : ''}`;
+  }).join('');
+  return `<details class="yt ${on.length ? 'on' : ''}" data-ytmenu="${n}" ${S._ytOpen === n ? 'open' : ''}><summary><span class="yt-box">${on.length ? '✓' : ''}</span> <span>${on.length ? on.map(([, l]) => l).join(' + ') : 'YouTube bet'}</span> <span class="yt-ar">▾</span></summary><div class="yt-menu">${rows}</div></details>`;
+}
+function ytRedraw(n) {
+  const el = $(`[data-ytmenu="${n}"]`), r = raceOf(n); if (!el || !r) return;
+  const t = document.createElement('div'); t.innerHTML = ytCtl(r); el.replaceWith(t.firstElementChild);
+}
+function ytMark(n, kind, on) {
+  const Y = S.st.yt = S.st.yt || {}, r = raceOf(n), M = { ...Y[n] };
+  if (on) { const m = makeMark(r, kind, ytOrder(r), ytName(r)); if (!m) return; if (hasResult(n)) m.late = true; M[kind] = m; } else delete M[kind];
+  if (Object.keys(M).length) Y[n] = M; else delete Y[n];
+  S._ytOpen = n; saveState(); ytRedraw(n);
+}
+// every evening on this device: { date label: [{ key, track, st }] }, newest first
+function ytEvenings() {
+  const by = new Map(), add = (k, st) => { const i = k.indexOf('|'), track = k.slice(0, i), date = k.slice(i + 1); if (!cardDate({ date }) || isNaN(new Date(date))) return; if (!by.has(date)) by.set(date, []); if (!by.get(date).some((x) => x.key === k)) by.get(date).push({ key: k, track, date, st }); };
+  if (S.key) add(S.key, S.st);
+  for (const [k, st] of allStates()) if (k !== S.key && (getCard(k) || Object.values(st.results || {}).some((f) => (f || []).some(Boolean)))) add(k, st);
+  for (const k of Object.keys(LS.peek(CARDS_KEY, {}))) add(k, LS.get(stateKey(k), {}));
+  return [...by].sort((a, b) => cardDate({ date: b[0] }) - cardDate({ date: a[0] }));
+}
+const ytCount = (st) => Object.values(st.yt || {}).reduce((a, m) => a + Object.keys(m).length, 0);
+function openYt(date, keep) {
+  const d = $('#ytDlg'), ev = ytEvenings(); if (!d) return;
+  if (!ev.length) { alert('Load a program or enter some results first.'); return; }
+  const cur = ev.find(([x]) => x === date) || ev.find(([x]) => S.card && x === S.card.date) || ev[0], ts = cur[1];
+  const picked = (t) => (keep ? keep.has(t.key) : ts.length <= 3 || ytCount(t.st) > 0);   // 3 or fewer: all of them (his rule)
+  const line = (t) => {
+    const body = getCard(t.key), ran = Object.entries(t.st.results || {}).filter(([, f]) => (f || []).some(Boolean)), paid = ran.filter(([n]) => (t.st.payouts || {})[n]).length, b = ytCount(t.st);
+    return `${b} bet${b === 1 ? '' : 's'} marked · ${ran.length}${body ? ` of ${body.races.length}` : ''} results · ${!ran.length ? 'no payouts yet' : paid === ran.length ? 'all payouts in' : `<b class="no">${ran.length - paid} without payouts</b>`}`;
+  };
+  d.innerHTML = `<div class="yt-dh"><h2>YouTube export</h2><button class="btn small" data-act="yt-close">Close</button></div>
+    <label class="yt-date">Evening <select data-ytdate>${ev.map(([x]) => `<option ${x === cur[0] ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <fieldset><legend>Tracks to include</legend>${ts.map((t) => `<label class="yt-tr"><input type="checkbox" data-yttrack="${esc(t.key)}" ${picked(t) ? 'checked' : ''}><span><b>${esc(t.track)}</b><small>${line(t)}</small></span></label>`).join('')}</fieldset>
+    <div class="row"><button class="btn primary" data-act="yt-both">Download both files</button><button class="btn small" data-act="yt-bets">Just the marked bets</button><button class="btn small" data-act="yt-picks">Just every race</button></div>
+    <p class="note" id="ytMsg">Export before the races for a list of picks. Export again once results and payouts are in for the money. Races without payouts are listed but not counted.</p>`;
+  if (!d.open) d.showModal();
+}
+async function ytExport(which) {
+  const date = $('[data-ytdate]').value, want = new Set([...document.querySelectorAll('[data-yttrack]:checked')].map((x) => x.dataset.yttrack)), msg = $('#ytMsg');
+  const ts = (ytEvenings().find(([x]) => x === date) || [0, []])[1].filter((t) => want.has(t.key));
+  if (!ts.length) { msg.innerHTML = '<b class="no">Tick at least one track.</b>'; return; }
+  // tracks that aren't open may not have today's picks saved yet
+  for (const t of ts) if (t.key !== S.key && getCard(t.key)) { withCard(t.key, () => lockPicks()); t.st = LS.get(stateKey(t.key), t.st); }
+  const g = ts.map((t) => gradeTrack({ ...t, card: getCard(t.key), tidy: tc })), day = ymd(cardDate({ date })), end = stageOf(g) === 'picks' ? 'picks' : 'results';
+  const files = [['bets', `youtube-bets-${day}-${end}.md`, betsFile], ['picks', `youtube-every-race-${day}-${end}.md`, picksFile]].filter(([k]) => which === 'both' || which === k);
+  const paths = [];
+  for (const [i, [, name, make]] of files.entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 400));   // back-to-back downloads can be dropped
+    paths.push(await saveBlob(new Blob([make(date, g)], { type: 'text/markdown' }), name, 'export'));
+  }
+  msg.textContent = DESK ? `Saved: ${paths.join(', ')}` : `Downloaded ${files.map(([, n]) => n).join(' and ')}.${files.length > 1 ? ' If only one arrived, allow multiple downloads for this site and try again.' : ''}`;
+}
 function renderCard() {
   const c = S.card;
   const best = [...c.races].filter((r) => r.ranked.length > 1).sort((a, b) =>
@@ -1394,7 +1461,7 @@ function renderCard() {
       if (!rk.length) return '';
       const fin = finOf(r.number);
       const pr = S._purseTop.get(r.number);
-      return `<a class="racecard ${r.confidence >= 5 ? 'top' : ''}${fin.length ? ' run' : ''}${pr ? ' bigpurse' : ''}" href="#/race/${r.number}">${pr ? `<span class="purse-tag">${pr === 1 ? 'Top purse' : 'Big purse'}</span>` : ''}
+      return `<div class="rcwrap"><a class="racecard ${r.confidence >= 5 ? 'top' : ''}${fin.length ? ' run' : ''}${pr ? ' bigpurse' : ''}" href="#/race/${r.number}">${pr ? `<span class="purse-tag">${pr === 1 ? 'Top purse' : 'Big purse'}</span>` : ''}
         <div class="rc-head"><div class="rc-num">${r.number}</div>
           <div class="rc-meta">${r.post_time ? `<b>${esc(r.post_time)}</b> · ` : ''}${esc(tc(r.gait))} · ${money(r.purse)}<br>${rk.length} starters</div>
           <div class="rc-conf"><span class="stars">${stars(r.confidence)}</span> <b>${r.confidence}/5</b><br><span class="stars u">${stars(r.undercard)}</span> <span class="muted">undercard</span></div>
@@ -1402,7 +1469,7 @@ function renderCard() {
         <div class="rc-pick"><b>#${PL(rk[0].pgm)} ${esc(tc(rk[0].name))}</b> <span class="muted">(${esc(rk[0].ml)}) · ${wpct(rk[0])}%</span>${r.adj && r.adj.changed ? ` <span class="adjmark" title="${esc(r.adj.top ? `Defaults had #${PL(r.adj.before[0])} on top` : `Defaults had #${r.adj.before.map(PL).join('-#')}`)}">⟳ adjusted</span>` : ''}</div>
         <div class="rc-under">Then ${rk.slice(1, 5).map((h) => `#${PL(h.pgm)} ${esc(tc(h.name))}`).join(', ')}</div>${fin.length ? `<div class="rc-result"><b>Result ${fin.map(PL).join('-')}</b>${(() => { const sn = S.st.snaps[r.number]; if (!sn) return ''; const at = fin.indexOf(sn.order[0]); return at === 0 ? ' <span class="settle hit">✓ our pick won</span>' : ` <span class="settle miss">our #${PL(sn.order[0])} ${at > 0 ? ORD[at] : 'off the board'}</span>`; })()}</div>` : ''}
         <div class="rc-plays">${racePools(r.wagers).filter(isBigPool).map((x) => `<span class="pooltag">${esc(x.bet)} ${bigMoney(x.carry || x.pool)}${x.carry ? ' carryover' : ''}</span>`).join('')}${offFavHtml(r)}${racePlaysHtml(r)}</div>
-      </a>`;
+      </a>${ytCtl(r)}</div>`;
     }).join('')}
   </div>`;
 }
@@ -2021,6 +2088,11 @@ function openHorse(n, pgm) {
   if (!d.open) d.showModal();
   d.scrollTop = 0;
 }
+// one YouTube menu open at a time
+document.addEventListener('toggle', (e) => {
+  const n = e.target.dataset && e.target.dataset.ytmenu; if (!n) return;
+  if (e.target.open) { S._ytOpen = +n; for (const m of document.querySelectorAll('[data-ytmenu][open]')) if (m !== e.target) m.open = false; } else if (S._ytOpen === +n) S._ytOpen = null;
+}, true);
 // keep opened tickets open when the page redraws (toggle doesn't bubble, so listen on the way down)
 document.addEventListener('toggle', (e) => {
   const id = e.target.dataset && e.target.dataset.tix; if (!id) return;
@@ -2900,7 +2972,7 @@ function renderRecord() {
   const rows = tab === 'card' ? cur : all;
   return `
   <div class="cardhead"><div><h1>Record</h1><div class="sub">Graded from the official orders you enter. Kept in this browser${S.prefs.bkAt ? ` · last downloaded ${new Date(S.prefs.bkAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}.</div></div>
-    <div class="row">${S.key ? '<a class="btn small primary" href="#/results">Enter results</a>' : ''}<button class="btn small" data-act="export">Export record</button><label class="btn small">Import<input type="file" accept=".json,application/json" data-act="import" hidden></label></div></div>
+    <div class="row">${S.key ? '<a class="btn small primary" href="#/results">Enter results</a>' : ''}<details class="exportmenu"><summary class="btn small">Export ▾</summary><div class="menu" role="menu"><button type="button" role="menuitem" data-act="export">Full export<small>Everything, for backup and weight reviews</small></button><button type="button" role="menuitem" data-act="yt-open">YouTube export<small>Marked bets and every-race tracking</small></button></div></details><label class="btn small">Import<input type="file" accept=".json,application/json" data-act="import" hidden></label></div></div>
   <div class="toolbar"><div class="seg" role="group" aria-label="Which results">${S.key ? `<button data-rectab="card" class="${tab === 'card' ? 'on' : ''}">This card · ${cur.length}</button>` : ''}<button data-rectab="all" class="${tab === 'all' ? 'on' : ''}">All cards · ${all.length}</button></div>
     <div class="seg" role="group" aria-label="Which bets"><button data-recplayed="0" class="${op ? '' : 'on'}">Every suggested bet</button><button data-recplayed="1" class="${op ? 'on' : ''}">Only bets I played</button></div></div>
   ${op ? '<p class="note">Showing only tickets you ticked <b>played</b> on the race pages (or with “Mark these as played” on the bet slip).</p>' : ''}
@@ -3406,7 +3478,10 @@ document.addEventListener('toggle', (e) => {
   if (e.target.matches && e.target.matches('details.changes')) { S.prefs.changesOpen = e.target.open; LS.set(PREF_KEY, S.prefs); }
 }, true);
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('#exportMenu')) closeExport();   // v59: click anywhere else closes the Export menu
+  const xm = e.target.closest('.exportmenu');   // v59: click anywhere else closes the Export menu
+  for (const m of document.querySelectorAll('details.exportmenu[open]')) if (m !== xm || e.target.closest('.menu')) m.open = false;
+  if (!e.target.closest('[data-ytmenu]') && S._ytOpen != null) { const m = $(`[data-ytmenu="${S._ytOpen}"]`); if (m) m.open = false; S._ytOpen = null; }
+  if (e.target === $('#ytDlg')) { $('#ytDlg').close(); return; }
   const t = e.target.closest('[data-scr],[data-sort],[data-view],[data-act],[data-open],[data-preset],[data-pick],[data-pbudget],[data-preset-ticket],[data-cond],[data-cbudget],[data-setplays],[data-switch],[data-blend],[data-rectab],[data-recplayed],[data-themeset]');
   if (!t) return;
   const act = t.dataset.act;
@@ -3567,6 +3642,9 @@ document.addEventListener('click', (e) => {
     if (S.card) rescoreAll();
     scheduleLearning(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
+  } else if (act === 'yt-open') { openYt();
+  } else if (act === 'yt-close') { $('#ytDlg').close();
+  } else if (act === 'yt-both' || act === 'yt-bets' || act === 'yt-picks') { ytExport(act.slice(3));
   } else if (act === 'chgdate') {
     S._chgDate = true; render(); const el = $('[data-chgdate]'); if (el) el.focus();
   } else if (act === 'savedate') {
@@ -3606,6 +3684,9 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'file' || t.dataset.act === 'addfiles') return loadFiles(t.files);
+  if (t.dataset.yt) { const [n, k] = t.dataset.yt.split('|'); ytMark(+n, k, t.checked); return; }
+  if (t.dataset.ytbase) { const [n, k] = t.dataset.ytbase.split('|'), m = S.st.yt[n][k]; m.base = +t.value; m.sized = true; saveState(); ytRedraw(+n); return; }
+  if (t.dataset.ytdate != null) { openYt(t.value); return; }
   if (t.dataset.other !== undefined && t.value) return switchTo(t.value, '#/');
   if (t.dataset.plays) {
     const books = LS.get(TRACKS_KEY, {}); books[t.dataset.plays] = { ...(books[t.dataset.plays] || { cards: {} }), plays: t.value }; LS.set(TRACKS_KEY, books);
@@ -3671,7 +3752,7 @@ document.addEventListener('change', async (e) => {
       const data = JSON.parse(await t.files[0].text());
       for (const [k, v] of Object.entries(data.cards || {})) {
         const cur = LS.get(stateKey(k), null);
-        LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix } } : v.state);
+        LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix }, yt: { ...v.state.yt, ...cur.yt } } : v.state);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
       repairDates();

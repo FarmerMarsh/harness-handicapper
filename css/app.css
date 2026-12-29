@@ -1036,3 +1036,32 @@ span.chip { cursor: default; display: inline-block; }
 /* v90: programs that don't print their own date */
 .chgdate { border: 0; background: none; color: var(--muted); font-size: 12.5px; text-decoration: underline; cursor: pointer; padding: 2px; margin-left: -4px; }
 .daybar input[type=date] { border: 1px solid var(--rule); border-radius: 7px; padding: 3px 6px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
+
+/* v91: YouTube bets on the race tiles, and the export box */
+.rcwrap { position: relative; display: flex; flex-direction: column; }
+.rcwrap > .racecard { flex: 1; padding-bottom: 46px; }
+.yt { position: absolute; left: 18px; bottom: 10px; font-size: 13px; max-width: calc(100% - 32px); }
+.yt > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px 3px 6px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--muted); }
+.yt > summary::-webkit-details-marker { display: none; }
+.yt > summary:hover { background: var(--panel2); }
+.yt.on > summary { color: var(--ink); font-weight: 600; border-color: var(--green); }
+.yt-box { width: 15px; height: 15px; border: 1.5px solid var(--muted); border-radius: 4px; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; flex: none; }
+.yt.on > summary .yt-box { background: var(--green); border-color: var(--green); color: #fff; }
+.yt-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 40; width: 286px; padding: 6px; background: var(--card); color: var(--ink); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.22); }
+.yt-row { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; }
+.yt-row label { display: flex; gap: 9px; flex: 1; cursor: pointer; align-items: flex-start; }
+.yt-row input, .yt-tr input { width: 17px; height: 17px; margin: 1px 0 0; flex: none; }
+.yt-row:not(.off):hover { background: var(--panel2); }
+.yt-row.off { opacity: .55; align-items: flex-start; }
+.yt-row small, .yt-tr small, .exportmenu .menu small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.yt-row small.yt-moved { color: var(--ink); }
+.yt-row select, .ytdlg select { border: 1px solid var(--rule); border-radius: 7px; padding: 3px 5px; background: var(--card); color: var(--ink); font: inherit; }
+.yt-hint { padding: 0 6px 6px 32px; font-size: 12px; color: var(--muted); }
+.ytdlg { width: min(520px, 94vw); }
+.yt-dh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.yt-dh h2 { margin: 0; }
+.ytdlg fieldset { border: 1px solid var(--rule); border-radius: 10px; margin: 12px 0; padding: 6px 12px 10px; }
+.yt-tr { display: flex; gap: 10px; padding: 7px 0; cursor: pointer; }
+.row > .exportmenu { display: flex; }
+@media print { .yt { display: none !important; } }
+.row > .exportmenu > summary { margin: 0; }
