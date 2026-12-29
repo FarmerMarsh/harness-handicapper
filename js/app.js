@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=95';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=96';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=95';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=95';
-import { pagesToPdf } from './pdf.js?v=95';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=95';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=95';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=95';
+} from './engine.js?v=96';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=96';
+import { pagesToPdf } from './pdf.js?v=96';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=96';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=96';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=96';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -641,7 +641,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=95', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=96', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1450,7 +1450,7 @@ function ytBetHtml(b, r, tab = false) {
   const held = ytHeld(b.m), nBest = b.m.kind === 'best' ? allBetsOf('best') : 0;
   const m = b.m, id = esc(m.id), scr = b.status === 'noresult' && b.notes.some((x) => /scratched/.test(x));
   const res = b.status === 'noresult' ? (m.races && b.hit ? `<b class="gv">Alive</b> · ${b.hit} of ${m.legs.length}` : '')
-    : counted(b) ? `${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} · ${b.back > 0 ? `${dollars(b.back)} back, ` : ''}net <b class="${b.back >= b.cost ? 'ok' : 'no'}">${b.back >= b.cost ? '+' : '−'}${dollars(Math.abs(b.back - b.cost))}</b>`
+    : counted(b) ? `${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} · ${b.back > 0 ? `${dollars(b.back)} back, ` : ''}net <b class="${b.back >= b.cost ? 'ok' : 'no'}">${b.back >= b.cost ? '+' : '−'}${dollars(Math.abs(b.back - b.cost))}</b> <span class="muted">(${b.back > 0 ? `${uText(units(b.back, b.unit))} back, ` : ''}net ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))})</span>`
       : `<span class="muted">Not counted: ${YT_WHY[b.status]}</span>`;
   return `<div class="ytb" data-ytb="${id}"><div class="ytb-l"><b class="ytb-t">${m.races ? `${esc(m.name)} R${betWhere(m)}` : esc(betName(m))}</b>${b.pod ? '<span class="pod">Pick of the Day</span>' : nBest > 1 ? `<button class="podb" data-ytpod="${id}">Make Pick of the Day</button>` : ''}<span class="ytb-h">${esc(betText(m, !m.races))}${m.kind === 'best' ? ' <span class="muted">$2 win, place and show</span>' : ''}</span>
       <span class="ytb-c">${m.shape === 'one' ? '' : held ? `<span class="muted">${baseLabel(m.base)}</span>` : `<select data-ytsize="${id}" data-ytn="${m.races ? 'm' : b.n}" aria-label="Bet size">${ytSizes(m.base)}</select>`}<b>${dollars(betCost(m))}</b><span class="muted ytu">${uText(units(betCost(m), b.unit))}</span>${held ? `<button class="ytb-k" data-ytfree="${id}" title="This bet is in your picks export. Unlock it to change or remove it.">Locked · Unlock</button>` : ''}<button class="ytb-x" ${held ? 'hidden' : ''} data-ytdel="${id}" data-ytn="${m.races ? 'm' : b.n}" aria-label="Remove this bet" title="Remove this bet">✕</button></span></div>
@@ -1563,9 +1563,9 @@ function renderYt() {
   const ts = on.map((k) => (k === S.key ? ytTrackHtml() : withCard(k, () => { lockPicks(); return ytTrackHtml(); }))).filter(Boolean), bets = ts.flatMap((t) => t.bets), s = sumBets(bets), cost = bets.reduce((a, b) => a + betCost(b.m), 0);
   const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'} · ${dollars(cost)} to play · ${uText(Math.round(bets.reduce((a, b) => a + betCost(b.m) / b.unit, 0) * 100) / 100)}` : ''}</div></div>${bets.length ? '<div class="row"><button class="btn small primary" data-act="yt-open">YouTube export</button></div>' : ''}</div>`;
   if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>`;
-  const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
+  const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)} · ${uText(s.ub)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
   // v95 (Marshall, Dec 29): videos open with one Pick of the Day per track
-  const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : '−'}${dollars(Math.abs(b.back - b.cost))}` : b.status === 'refund' ? ' · Refunded' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
+  const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))}` : b.status === 'refund' ? ' · Refunded' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
   const pods = `<section class="panel ytpods"><h3>Pick of the Day</h3>${ts.map(podLine).join('')}</section>`;
   const old = ts.some((t) => t.unit !== ytUnit());
   const bank = `<div class="ytbank"><label>Bankroll $<input type="number" min="50" step="50" value="${S.prefs.ytBank || 600}" data-ytbank></label><span>1 unit = 1% = <b>${dollars(ytUnit())}</b>${old ? ' <span class="muted">Bets already exported keep the unit they had.</span>' : ''}</span></div>`;

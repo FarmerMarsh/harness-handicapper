@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=95';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=95';
-import { wagerBase, high5Base, countCombos } from './engine.js?v=95';
+import { pgmLabel, betNum } from './parse.js?v=96';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=96';
+import { wagerBase, high5Base, countCombos } from './engine.js?v=96';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -70,6 +70,7 @@ export function sameBet(a, b) {
 // v95 (Marshall, Dec 29): 1 unit is 1% of the bankroll. $600 makes it $6, the same as $2 across the board.
 export const unitFor = (bank) => cents((+bank > 0 ? +bank : 600) / 100);
 export const units = (x, unit) => Math.round((x / unit) * 100) / 100;
+const u4 = (x, unit) => Math.round((x / unit) * 1e4) / 1e4;   // files for the sheet: enough decimals that a long column still adds up
 export const uText = (x) => `${x < 0 ? '−' : ''}${Math.abs(x)}u`;
 // Every exported bet gets a permanent number within its race and type, so the record can match the picks file with the
 // results file. st.ytSeq remembers the last one used; a removed bet's number is never handed out again.
@@ -212,8 +213,8 @@ export function gradeTrack(t) {
 
 // ---------------- the files ----------------
 export const counted = (x) => x.status === 'paid' || x.status === 'lost';
-export function sum(xs) { const c = xs.filter(counted), cost = cents(c.reduce((a, x) => a + x.cost, 0)), back = cents(c.reduce((a, x) => a + x.back, 0)); return { n: c.length, hit: c.filter((x) => x.back > 0).length, cost, back, net: cents(back - cost), u: Math.round(c.reduce((a, x) => a + (x.back - x.cost) / (x.unit || unitFor()), 0) * 100) / 100 }; }
-const sumRow = (l, s) => `| ${l} | ${s.n} | ${s.hit} | ${usd(s.cost)} | ${usd(s.back)} | ${usd(s.net)} | ${uText(s.u)} |`;
+export function sum(xs) { const c = xs.filter(counted), cost = cents(c.reduce((a, x) => a + x.cost, 0)), back = cents(c.reduce((a, x) => a + x.back, 0)); return { n: c.length, hit: c.filter((x) => x.back > 0).length, cost, back, net: cents(back - cost), u: Math.round(c.reduce((a, x) => a + (x.back - x.cost) / (x.unit || unitFor()), 0) * 100) / 100, ub: Math.round(c.reduce((a, x) => a + x.back / (x.unit || unitFor()), 0) * 100) / 100 }; }
+const sumRow = (l, s) => `| ${l} | ${s.n} | ${s.hit} | ${usd(s.cost)} | ${usd(s.back)} | ${usd(s.net)} | ${uText(s.ub)} | ${uText(s.u)} |`;
 export const WHY = { noresult: 'no result entered', nopay: 'no payouts imported', refund: 'scratched, refunded', noprice: 'no price on the results page' };
 // where the evening stands: 'picks' (nothing run yet), 'part' or 'results'
 export function stageOf(ts) {
@@ -244,11 +245,11 @@ export function betsFile(date, tracks) {
     ...(tracks.some((t) => t.gone.length) ? ['Bets listed as removed were in an earlier picks file and taken off since. Mark those rows removed and do not count them.'] : [])]);
   const by = (xs) => {
     const kinds = [...new Map([...xs].sort((a, b) => order(a.m) - order(b.m)).map((x) => [kindLabel(x.m), 1])).keys()];
-    return ['| Bet | Bets | Cashed | Cost | Returned | Net | Net units |', '|---|---|---|---|---|---|---|', ...kinds.map((l) => [l, xs.filter((x) => kindLabel(x.m) === l)]).filter(([, y]) => y.some(counted)).map(([l, y]) => sumRow(l, sum(y))), sumRow('**Total**', sum(xs))];
+    return ['| Bet | Bets | Cashed | Cost | Returned | Net | Units returned | Net units |', '|---|---|---|---|---|---|---|---|', ...kinds.map((l) => [l, xs.filter((x) => kindLabel(x.m) === l)]).filter(([, y]) => y.some(counted)).map(([l, y]) => sumRow(l, sum(y))), sumRow('**Total**', sum(xs))];
   };
   // Marshall opens every video with these
-  L.push('## Pick of the Day, by track', '', '| Track | Race | Post | Horse | Bet | Cost | Units | Result | Net | Bet ID |', '|---|---|---|---|---|---|---|---|---|---|');
-  for (const t of tracks) { const b = t.bets.find((x) => x.pod); L.push(b ? `| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | $2 win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${b.id} |` : `| ${t.track} | — | — | No best bet marked | — | — | — | — | — | — |`); }
+  L.push('## Pick of the Day, by track', '', '| Track | Race | Post | Horse | Bet | Cost | Units | Result | Net | Net units | Bet ID |', '|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const t of tracks) { const b = t.bets.find((x) => x.pod); L.push(b ? `| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | $2 win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${counted(b) ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${b.id} |` : `| ${t.track} | — | — | No best bet marked | — | — | — | — | — | — | — |`); }
   L.push('');
   if (stage !== 'picks') L.push('## All tracks', '', ...by(all), '');
   for (const t of tracks) {
@@ -267,11 +268,11 @@ export function betsFile(date, tracks) {
       }
       continue;
     }
-    L.push('| Bet ID | Race | Bet | Horses | Bet size | Finish | Result | Cost | Returned | Net | Net units | Marshall\'s note | Details |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| Bet ID | Race | Bet | Horses | Bet size | Finish | Result | Cost | Returned | Net | Units returned | Net units | Marshall\'s note | Details |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const b of t.bets) {
       const ok = counted(b), why = WHY[b.state] || WHY[b.status];
       const fin = b.m.races ? b.m.races.map((n) => { const f = ((t.st.results || {})[n] || []).find(Boolean); return f ? pgmLabel(+f) : '?'; }).join(' / ') : b.fin.map((p) => pgmLabel(p)).join('-');
-      L.push(`| ${b.id} | ${betWhere(b.m, b.n)} | ${label(b)} | ${cell(betText(b.m, true))} | ${usd(b.m.base)} | ${fin || '—'} | ${statusOf(b)} | ${ok ? usd(b.cost) : '—'} | ${ok ? usd(b.back) : '—'} | ${ok ? usd(cents(b.back - b.cost)) : '—'} | ${ok ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${cell(b.m.note)} | ${[ok ? '' : why, ...b.notes, b.changed].filter(Boolean).join('; ')} |`);
+      L.push(`| ${b.id} | ${betWhere(b.m, b.n)} | ${label(b)} | ${cell(betText(b.m, true))} | ${usd(b.m.base)} | ${fin || '—'} | ${statusOf(b)} | ${ok ? usd(b.cost) : '—'} | ${ok ? usd(b.back) : '—'} | ${ok ? usd(cents(b.back - b.cost)) : '—'} | ${ok ? uText(units(b.back, b.unit)) : '—'} | ${ok ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${cell(b.m.note)} | ${[ok ? '' : why, ...b.notes, b.changed].filter(Boolean).join('; ')} |`);
     }
     L.push('', `### ${t.track} totals`, '', ...by(t.bets), '');
   }
@@ -286,7 +287,7 @@ export function picksFile(date, tracks) {
   const raceOk = (r) => r.legs.some(counted), who = (r, p) => esc(`#${pgmLabel(p)}${r.names.get(p) ? ' ' + r.names.get(p) : ''}`);
   const by = (rs) => {
     const c = rs.filter(raceOk), up = c.filter((r) => r.back > r.cost).length;
-    return ['| Bet on the top pick | Bets | Cashed | Cost | Returned | Net | Net units |', '|---|---|---|---|---|---|---|', ...['win', 'place', 'show'].map((p, i) => sumRow(`$2 to ${p}`, sum(rs.map((r) => r.legs[i])))),
+    return ['| Bet on the top pick | Bets | Cashed | Cost | Returned | Net | Units returned | Net units |', '|---|---|---|---|---|---|---|---|', ...['win', 'place', 'show'].map((p, i) => sumRow(`$2 to ${p}`, sum(rs.map((r) => r.legs[i])))),
       sumRow('**Total, counted by race**', sum(c.map((r) => ({ status: 'paid', cost: r.cost, back: r.back, unit: r.unit })))), '', `Races that made a profit: ${up} of ${c.length}`];
   };
   if (stage !== 'picks') L.push('## All tracks', '', ...by(tracks.flatMap((t) => t.picks)), '');
@@ -298,11 +299,11 @@ export function picksFile(date, tracks) {
       for (const r of t.picks) L.push(`| ${r.id} | ${r.n} | ${r.post || '—'} | ${who(r, r.o[0])} | ${r.info[0].ml || '—'} | ${r.info[0].win || '—'} | ${who(r, r.o[1])} | ${who(r, r.o[2])} |`);
       L.push('', `Total to play at ${t.track}: ${usd(6 * t.picks.length)}`, ''); continue;
     }
-    L.push('| Race ID | Race | Finish | Top pick | He finished | Win | Place | Show | Cost | Returned | Net | Net units | Notes |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| Race ID | Race | Finish | Top pick | He finished | Win | Place | Show | Cost | Returned | Net | Units returned | Net units | Notes |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const r of t.picks) {
       const ok = raceOk(r), refund = r.legs.every((x) => x.status === 'refund');
       const note = [WHY[r.state] ? `not counted: ${WHY[r.state]}` : refund ? WHY.refund : '', r.late ? 'program was first opened after this race went off' : ''].filter(Boolean).join('; ');
-      L.push(`| ${r.id} | ${r.n} | ${r.fin.map((p) => pgmLabel(p)).join('-') || '—'} | ${who(r, r.o[0])} | ${r.fin.length && !refund ? finText(r.o[0], r.fin) : '—'} | ${r.legs.map((x) => (r.state === 'ok' ? money(x) : '—')).join(' | ')} | ${ok ? usd(r.cost) : '—'} | ${ok ? usd(r.back) : '—'} | ${ok ? usd(cents(r.back - r.cost)) : '—'} | ${ok ? uText(units(r.back - r.cost, r.unit)) : '—'} | ${note} |`);
+      L.push(`| ${r.id} | ${r.n} | ${r.fin.map((p) => pgmLabel(p)).join('-') || '—'} | ${who(r, r.o[0])} | ${r.fin.length && !refund ? finText(r.o[0], r.fin) : '—'} | ${r.legs.map((x) => (r.state === 'ok' ? money(x) : '—')).join(' | ')} | ${ok ? usd(r.cost) : '—'} | ${ok ? usd(r.back) : '—'} | ${ok ? usd(cents(r.back - r.cost)) : '—'} | ${ok ? uText(units(r.back, r.unit)) : '—'} | ${ok ? uText(units(r.back - r.cost, r.unit)) : '—'} | ${note} |`);
     }
     L.push('', `### ${t.track} totals`, '', ...by(t.picks), '');
   }
@@ -315,25 +316,25 @@ export function picksFile(date, tracks) {
 const csvCell = (x) => { let v = x == null ? '' : String(x).replace(/\s+/g, ' ').trim(); if (typeof x === 'string' && /^[=+\-@]/.test(v)) v = `'${v}`; return /[",]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 const csv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 const iso = (d) => dayId(d).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'), nums = (o) => o.map((p) => `#${pgmLabel(p)}`).join(', ');
-export const BET_COLS = ['bet_id', 'date', 'track', 'race', 'post_time', 'pick_of_the_day', 'bet', 'horses', 'bet_size', 'cost', 'units', 'unit_value', 'status', 'finish', 'returned', 'net', 'net_units', 'note', 'changed_since_picks', 'details'];
+export const BET_COLS = ['bet_id', 'date', 'track', 'race', 'post_time', 'pick_of_the_day', 'bet', 'horses', 'bet_size', 'cost', 'units', 'unit_value', 'status', 'finish', 'returned', 'net', 'returned_units', 'net_units', 'note', 'changed_since_picks', 'details'];
 export function betsCsv(date, tracks) {
   const rows = [BET_COLS], where = (m, n) => (m.races ? `${m.races[0]} to ${m.races[m.races.length - 1]}` : n);
   for (const t of tracks) {
     for (const b of [...t.bets].sort((x, y) => y.pod - x.pod)) {
       const ok = counted(b), zero = b.status === 'refund', cost = ok ? b.cost : zero ? 0 : b.status === 'noresult' ? betCost(b.m) : null, why = b.status === 'noresult' || ok || zero ? '' : WHY[b.status];
       const fin = b.m.races ? b.m.races.map((n) => ((t.st.results || {})[n] || []).find(Boolean)).filter(Boolean).map(Number) : b.fin;
-      rows.push([b.id, iso(date), t.track, where(b.m, b.n), b.post || '', b.pod ? 'yes' : 'no', betName(b.m), betText(b.m, true), b.m.base, cost, cost == null ? null : units(cost, b.unit), b.unit, statusOf(b), nums(fin), ok ? b.back : zero ? 0 : null, ok ? cents(b.back - b.cost) : zero ? 0 : null, ok ? units(b.back - b.cost, b.unit) : zero ? 0 : null, b.m.note || '', b.changed, [why, ...b.notes].filter(Boolean).join('; ')]);
+      rows.push([b.id, iso(date), t.track, where(b.m, b.n), b.post || '', b.pod ? 'yes' : 'no', betName(b.m), betText(b.m, true), b.m.base, cost, cost == null ? null : u4(cost, b.unit), b.unit, statusOf(b), nums(fin), ok ? b.back : zero ? 0 : null, ok ? cents(b.back - b.cost) : zero ? 0 : null, ok ? u4(b.back, b.unit) : zero ? 0 : null, ok ? u4(b.back - b.cost, b.unit) : zero ? 0 : null, b.m.note || '', b.changed, [why, ...b.notes].filter(Boolean).join('; ')]);
     }
-    for (const g of t.gone) rows.push([g.id, iso(date), t.track, where(g.m, g.n), '', 'no', betName(g.m), betText(g.m, true), g.m.base, 0, 0, g.unit, 'Removed', '', 0, 0, 0, g.m.note || '', 'removed after the picks export', '']);
+    for (const g of t.gone) rows.push([g.id, iso(date), t.track, where(g.m, g.n), '', 'no', betName(g.m), betText(g.m, true), g.m.base, 0, 0, g.unit, 'Removed', '', 0, 0, 0, 0, g.m.note || '', 'removed after the picks export', '']);
   }
   return csv(rows);
 }
 export function picksCsv(date, tracks) {
-  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'returned', 'net', 'net_units', 'details']];
+  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'unit_value', 'returned', 'net', 'returned_units', 'net_units', 'details']];
   for (const t of tracks) for (const r of t.picks) {
     const ok = r.legs.some(counted), zero = r.legs.every((x) => x.status === 'refund'), cost = ok ? r.cost : zero ? 0 : r.state === 'noresult' ? 6 : null;
     rows.push([r.id, iso(date), t.track, r.n, r.post || '', `#${pgmLabel(r.o[0])}${r.names.get(r.o[0]) ? ' ' + r.names.get(r.o[0]) : ''}`, r.info[0].win, ok ? (r.back > 0 ? 'Cashed' : 'Lost') : zero ? 'Refunded' : r.state === 'noresult' ? 'Pending' : 'Not counted', nums(r.fin),
-      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : units(cost, r.unit), ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? units(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; ')]);
+      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; ')]);
   }
   return csv(rows);
 }
