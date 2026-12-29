@@ -265,12 +265,12 @@ export function isWoodbine(ws) {
   return t.has('ASK') && t.has('PROGRAM') && t.has('NUMBER') && ws.some((w) => w.text.includes('CCndVar'));
 }
 
-export async function parseProgram(pdfDoc) {
+export async function parseProgram(pdfDoc, name = '') {
   await cachePages(pdfDoc);
   // look past cover, ads and how-to-bet pages for the first race page
   for (let pn = 1; pn <= Math.min(12, pdfDoc.numPages); pn++) {
     const { words } = await wordsOf(pdfDoc, pn);
-    if (isWoodbine(words)) return parseWoodbine(pdfDoc);
+    if (isWoodbine(words)) return parseWoodbine(pdfDoc, name);
     if (isUSTA(words)) return parseUSTA(pdfDoc);
   }
   const card = { track: null, date: null, races: [], format: 'trackmaster' };
@@ -827,16 +827,42 @@ function wbMarkFrom(row, x0, x1, ws, T) {
   return { mark: tsec(tm.text.replace('Q', ''), fifth ? fifth.text : null), mark_q: tm.text.startsWith('Q'), mark_track: (after.map((x) => x.text).join('') || '') + wbGlyph(size), mark_size: size };
 }
 
-async function parseWoodbine(pdfDoc) {
+// v90 (Marshall, Dec 29): Western Fair programs never print their own race date. The only full date in them is on the
+// results page for the card a week earlier, which used to be taken as the card's date. Now a results-page date is
+// never used as the card's; the date comes from the file name ("Western1229.pdf") when it has one that falls after
+// those results, otherwise a week after them, because the results page is for the same weekday the week before.
+const DAY_MS = 864e5, WDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const LONG_MONS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function dateLabel(ms) { const d = new Date(ms); return `${WDAYS[d.getUTCDay()]}, ${LONG_MONS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`; }
+export function inferDate(prev, name = '', now = Date.now()) {
+  const t = new Date(now), today = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  const lo = prev != null ? prev + DAY_MS : today - 7 * DAY_MS, hi = prev != null ? prev + 35 * DAY_MS : today + 14 * DAY_MS;
+  const y0 = new Date(lo).getUTCFullYear(), base = String(name).replace(/\.pdf$/i, ''), tries = [];
+  for (const m of base.matchAll(/(?<!\d)(20\d\d)[-_. ]?(\d\d)[-_. ]?(\d\d)(?!\d)/g)) tries.push([+m[1], +m[2], +m[3]]);
+  for (const m of base.matchAll(/(?<!\d)(\d{1,2})[-_.](\d{1,2})(?:[-_.](?:20)?(\d\d))?(?!\d)/g)) for (const y of m[3] ? [2000 + +m[3]] : [y0, y0 + 1]) tries.push([y, +m[1], +m[2]]);
+  for (const m of base.matchAll(/(?<!\d)(\d\d)(\d\d)((?:20)?\d\d)?(?!\d)/g)) for (const y of m[3] ? [2000 + (+m[3] % 100)] : [y0, y0 + 1]) tries.push([y, +m[1], +m[2]]);
+  for (const [y, mo, dd] of tries) {
+    const ms = Date.UTC(y, mo - 1, dd), d = new Date(ms);
+    if (d.getUTCMonth() === mo - 1 && d.getUTCDate() === dd && ms >= lo && ms <= hi) return { ms, from: 'file' };
+  }
+  return prev != null ? { ms: prev + 7 * DAY_MS, from: 'week' } : { ms: today, from: 'today' };
+}
+
+async function parseWoodbine(pdfDoc, name = '') {
   const card = { track: null, date: null, races: [], format: 'woodbine' };
   const pages = [];
   for (let pn = 1; pn <= pdfDoc.numPages; pn++) pages.push(await wordsOf(pdfDoc, pn));
   // card date + first post
+  let prev = null;
   for (const { words } of pages) {
     const line = words.map((w) => w.text).join(' ');
-    const dm = line.match(/(MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY),?\s+([A-Z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/i);
-    if (dm) { card.date = `${titleCase(dm[1])}, ${titleCase(dm[2])} ${+dm[3]}, ${dm[4]}`; const pt = line.match(/POST TIME\s+(\d{1,2}:\d\d)/i); card.first_post = pt ? pt[1] : ''; break; }
+    for (const dm of line.matchAll(/(MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY),?\s+([A-Z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/ig)) {
+      if (/RESULTS\W*$/i.test(line.slice(0, dm.index))) { const mo = LONG_MONS.indexOf(titleCase(dm[2])); if (prev == null && mo >= 0) prev = Date.UTC(+dm[4], mo, +dm[3]); continue; }
+      card.date = `${titleCase(dm[1])}, ${titleCase(dm[2])} ${+dm[3]}, ${dm[4]}`; const pt = line.match(/POST TIME\s+(\d{1,2}:\d\d)/i); card.first_post = pt ? pt[1] : ''; break;
+    }
+    if (card.date) break;
   }
+  if (!card.date) { const d = inferDate(prev, name); card.date = dateLabel(d.ms); card.date_from = d.from; }
   const cd = card.date ? new Date(card.date) : new Date();
   const cardYear = cd.getFullYear(), cardMonth = cd.getMonth();
   let race = null;

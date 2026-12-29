@@ -1032,3 +1032,7 @@ span.chip { cursor: default; display: inline-block; }
 [data-theme="dark"] .tix .chip.on { background: #2f6fd6; border-color: #6ea0f0; }
 [data-theme="dark"] .tix .chip.on small { color: #e4edfb; }
 @media (max-width: 900px) { .brand span:last-child { display: none; } }
+
+/* v90: programs that don't print their own date */
+.chgdate { border: 0; background: none; color: var(--muted); font-size: 12.5px; text-decoration: underline; cursor: pointer; padding: 2px; margin-left: -4px; }
+.daybar input[type=date] { border: 1px solid var(--rule); border-radius: 7px; padding: 3px 6px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }

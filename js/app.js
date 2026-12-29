@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=89';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=90';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,11 +8,11 @@ import {
   multiRaceBets, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=89';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=89';
-import { pagesToPdf } from './pdf.js?v=89';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=89';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=89';
+} from './engine.js?v=90';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=90';
+import { pagesToPdf } from './pdf.js?v=90';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=90';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=90';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -285,7 +285,7 @@ function setStatus(msg, err = false) {
 // ---------------- loading ----------------
 async function parseOne(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjsLib.getDocument({ data: buf }), card = await parseProgram(await task.promise);
+  const task = pdfjsLib.getDocument({ data: buf }), card = await parseProgram(await task.promise, file.name);
   task.destroy();   // v88: hand the PDF's memory back once it has been read
   if (!card.races.length || !card.races.some((r) => r.horses.length)) return null;
   return card;
@@ -298,6 +298,68 @@ function saveCard(card, fname) {
   LS.set(CARD_PREFIX + key, card);
   LS.set(CARDS_KEY, cards);
   return key;
+}
+// ---------------- moving a card to its right date ----------------
+// v90 (Marshall, Dec 29): Western Fair cards were filed under the date of last week's results page. Moves everything
+// saved for a card (program, results, picks, tickets, payouts, track book) to the right date. Picks that were only
+// marked "late" because the wrong date made the card look finished are checked again against the right one.
+const cardCut = (ms) => { const d = new Date(ms); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 28).getTime(); };   // 4 AM the next morning
+function mergeState(a, b) {
+  const out = { ...a, ...b };
+  for (const k of ['results', 'snaps', 'payouts', 'played', 'tix', 'locks', 'scratches', 'notes', 'picks', 'drivers', 'live', 'liveOpen']) if (a[k] || b[k]) out[k] = { ...a[k], ...b[k] };
+  return out;
+}
+function moveCard(oldKey, date, from) {
+  const [track, oldDate] = oldKey.split('|'), key = `${track}|${date}`, iso = cardDate({ date }), cut = cardCut(iso);
+  if (key === oldKey) return key;
+  const body = getCard(oldKey), cards = LS.get(CARDS_KEY, {}), old = LS.get(stateKey(oldKey), null);
+  if (body) {
+    LS.set(CARD_PREFIX + key, { ...body, date, date_from: from }); LS.del(CARD_PREFIX + oldKey);
+    cards[key] = { ...cards[oldKey], date, iso }; delete cards[oldKey]; LS.set(CARDS_KEY, cards);
+  }
+  if (old) {
+    const st = JSON.parse(JSON.stringify(old)), ran = (n) => ((st.results || {})[n] || []).some(Boolean);
+    for (const s of Object.values(st.snaps || {})) { if (s && s.meta) s.meta.date = iso; if (s && s.late && s.at && s.at < cut) delete s.late; }
+    for (const [n, l] of Object.entries(st.locks || {})) if (body && !ran(n)) delete st.locks[n]; else if (l.snap) { if (l.snap.meta) l.snap.meta.date = iso; if (l.at < cut) delete l.snap.late; }
+    for (const [id, x] of Object.entries(st.tix || {})) if (body && !x.races.some(ran)) delete st.tix[id]; else if (x.at < cut) delete x.late;
+    if (st.warnOk) st.warnOk = st.warnOk.filter((k) => !k.startsWith('date:'));
+    const cur = LS.get(stateKey(key), null);
+    LS.set(stateKey(key), cur ? mergeState(st, cur) : st); LS.del(stateKey(oldKey));
+    movePool(old, track, ymd(cardDate({ date: oldDate })), ymd(iso));
+  }
+  const books = LS.get(TRACKS_KEY, {}), b = books[track];
+  if (b && b.cards && b.cards[oldDate] != null) { b.cards[date] = b.cards[oldDate]; delete b.cards[oldDate]; LS.set(TRACKS_KEY, books); }
+  if (LS.get('hh:open', null) === oldKey) LS.set('hh:open', key);
+  return key;
+}
+// the shared pool files races by track and date too: send them under the right date, and empty the wrong-date copy so
+// the same race isn't counted twice. Only a copy with our own finishing order is touched.
+async function movePool(st, track, was, now) {
+  const mine = Object.entries(st.results || {}).filter(([n, f]) => (f || [])[0] && ((st.snaps || {})[n] || {}).feat);
+  if (!mine.length || was === now) return;
+  const pool = await pullPool(true);
+  for (const [n, f] of mine) {
+    const row = pool.find((r) => r.race_date === was && r.race_no === +n && r.track_key === normKey(track) && (r.finish || []).join() === firstRun(f).join());
+    if (!row) continue;
+    if (await pushToPool({ ...row, race_date: now })) await pushToPool({ ...row, entries: [], finish: [] });
+  }
+}
+// cards saved before v90, and old record files brought back in
+function repairDates() {
+  // newest first, so a card never lands on another one that still has to move
+  const list = Object.entries(LS.get(CARDS_KEY, {})).sort((x, y) => cardDate(y[1]) - cardDate(x[1]));
+  for (const [k, c] of list) {
+    if (!/^Western Fair/i.test(c.track || '')) continue;
+    const body = getCard(k);
+    if (!body || body.format !== 'woodbine' || body.date_from) continue;
+    // a program can't be from before its own horses' last races
+    const last = Math.max(0, ...body.races.flatMap((r) => r.horses.flatMap((h) => (h.pp || h.lines || []).map((p) => Date.parse(`${(p.date || '').slice(2, 5)} ${(p.date || '').slice(0, 2)}, 20${(p.date || '').slice(5)} UTC`) || 0))));
+    const d = cardDate(body);
+    if (last && d <= last) moveCard(k, dateLabel(d + 7 * 864e5), 'week');
+  }
+  // the one graded before this was found: its finishing orders are the Dec 15 card's, printed in the Dec 29 program
+  const k = 'Western Fair Raceway|Tuesday, December 8, 2026', st = LS.get(stateKey(k), null);
+  if (st && !getCard(k) && ((st.results || {})[3] || []).slice(0, 3).join() === '4,1,6') moveCard(k, 'Tuesday, December 15, 2026', 'week');
 }
 // programs are only kept a few days — every new program carries each horse's recent lines. Results stay forever.
 function pruneCards() {
@@ -361,13 +423,15 @@ function dayCards() {
   if (!mine) return [[S.key, { track: S.card.track }]];
   return Object.entries(cards).filter(([, c]) => c.date === mine.date).sort((a, b) => (a[1].savedAt || 0) - (b[1].savedAt || 0));
 }
+// v90: only for programs that don't print their own date
+const DATE_FROM = { file: "This program doesn't print its race date, so this came from the file name.", week: "This program doesn't print its race date. This is a week after the results page inside it.", today: "This program doesn't print its race date, so this is the day you loaded it.", you: 'You set this date.' };
 function daybarHtml() {
   if (!S.key) return '';
   const cards = LS.peek(CARDS_KEY, {});
   const today = dayCards();
   const others = Object.entries(cards).filter(([k]) => !today.some(([t]) => t === k)).sort((a, b) => (Date.parse(b[1].iso || 0) || 0) - (Date.parse(a[1].iso || 0) || 0));
   const shortTrack = (t) => (t || '').replace(/\s+(Raceway|Downs|Park|Racetrack|Racing|& Casino|Casino)\b.*$/i, '');
-  return `<div class="daybar-in"><span class="note">${esc((cards[S.key] || {}).date || S.card.date || '')}</span>
+  return `<div class="daybar-in"><span class="note">${esc((cards[S.key] || {}).date || S.card.date || '')}</span>${S.card.date_from ? (S._chgDate ? `<input type="date" data-chgdate value="${ymd(cardDate(S.card))}" aria-label="Race date"><button class="btn small" data-act="savedate">Save</button>` : `<button class="chgdate" data-act="chgdate" title="${esc(DATE_FROM[S.card.date_from] || '')}">Change date</button>`) : ''}
     <div class="dtabs" role="tablist">${today.map(([k, c]) => `<button role="tab" aria-selected="${k === S.key}" class="${k === S.key ? 'on' : ''}" data-switch="${esc(k)}">${esc(shortTrack(c.track))}</button>`).join('')}</div>
     <label class="btn small add">+ Add program<input type="file" accept="application/pdf,.pdf" multiple data-act="addfiles" hidden></label>
     ${others.length ? `<select class="other" data-other aria-label="Other saved programs"><option value="">Other days…</option>${others.map(([k, c]) => `<option value="${esc(k)}">${esc(c.track)} · ${esc(c.date)}</option>`).join('')}</select>` : ''}</div>`;
@@ -571,7 +635,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=89', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=90', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -3503,6 +3567,15 @@ document.addEventListener('click', (e) => {
     if (S.card) rescoreAll();
     scheduleLearning(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
+  } else if (act === 'chgdate') {
+    S._chgDate = true; render(); const el = $('[data-chgdate]'); if (el) el.focus();
+  } else if (act === 'savedate') {
+    const el = $('[data-chgdate]'), ms = el ? Date.parse(el.value) : NaN;
+    if (!ms || Math.abs(ms - Date.now()) > 400 * 864e5) return;
+    const date = dateLabel(ms), to = `${S.key.split('|')[0]}|${date}`;
+    S._chgDate = false;
+    if (to !== S.key && (getCard(to) || LS.get(stateKey(to), null))) { alert(`You already have a ${S.card.track} card saved for ${date}.`); render(); return; }
+    switchTo(moveCard(S.key, date, 'you'), location.hash);
   } else if (act === 'warn-ok') {
     if (S.pasted) { quietMismatch(S.pasted); saveState(); render(); }
   } else if (act === 'cmp-clear') {
@@ -3601,6 +3674,7 @@ document.addEventListener('change', async (e) => {
         LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix } } : v.state);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
+      repairDates();
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
       render(); scheduleLearning(300);
     } catch { alert("That file isn't a Harness Handicapper record."); }
@@ -3662,6 +3736,7 @@ function applyMult(m) {
   S.prefs = { ...S.prefs, ...LS.get(PREF_KEY, {}) };
   applyTheme();
   readSharedFromUrl();
+  repairDates();
   pruneCards();
   S.learned = LS.get(LEARN_KEY, null);
   const cards = LS.get(CARDS_KEY, {});
