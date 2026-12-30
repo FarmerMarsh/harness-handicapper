@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=106';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=107';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=106';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=106';
-import { pagesToPdf } from './pdf.js?v=106';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=106';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=106';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=106';
+} from './engine.js?v=107';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=107';
+import { pagesToPdf } from './pdf.js?v=107';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=107';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=107';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=107';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -816,9 +816,11 @@ function trackTrendsInfo(name) {
   const { hits } = evalMult(rows, {});   // today's default weights vs. the field, same proxy the weight-suggestion tool uses
   return { n, early, close, posts, hits };
 }
-function trackTrendsHtml(name, pct) {
-  const tt = trackTrendsInfo(name);
-  if (tt.n < TRACK_TREND_MIN) return '';
+// v107 (Marshall, Dec 30): this lived on Trends, for the open track only. Trends is tonight now; every track's history is on
+// Tracks, worked out when its line is opened.
+function trackHistoryHtml(name) {
+  const tt = trackTrendsInfo(name), pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
+  if (tt.n < TRACK_TREND_MIN) return '<p class="note">Not enough graded races here yet.</p>';
   const postHtml = `<table class="rec"><thead><tr><th>Post</th><th>Starts</th><th>Wins</th><th>Win%</th><th>Model expected</th></tr></thead><tbody>
     ${tt.posts.map((p) => {
       const actualPct = p.starts ? (100 * p.wins) / p.starts : null;
@@ -828,19 +830,14 @@ function trackTrendsHtml(name, pct) {
       return `<tr${hot ? ' style="background:var(--row-hot)"' : cold ? ' style="background:var(--row-cold)"' : ''}><td>${p.post}</td><td>${p.starts}</td><td>${p.wins}</td><td>${actualPct != null ? Math.round(actualPct) + '%' : '—'}</td><td>${modelPct != null ? Math.round(modelPct) + '%' : '—'}</td></tr>`;
     }).join('')}
   </tbody></table>`;
-  return `<div class="panel" style="margin-top:12px"><h3>Across every pooled night at ${esc(name)}</h3>
-    <p class="note">${tt.n} graded races total — the shared pool plus this browser's own results, not just tonight. Needs 4+ starts at a post before calling it hot or cold.</p>
-    <div class="row note" style="gap:16px;flex-wrap:wrap">
-      <span><b>${tt.early}/${tt.n}</b> winners (${pct(tt.early, tt.n)}) top-3 early speed</span>
-      <span><b>${tt.close}/${tt.n}</b> winners (${pct(tt.close, tt.n)}) top-3 closers</span>
-      <span>today's default model has picked the winner <b>${tt.hits}/${tt.n}</b> (${pct(tt.hits, tt.n)})</span>
-    </div>${postHtml}</div>`;
+  return `<p class="note">${tt.n} graded races: the shared pool plus this browser's own results. Our top pick at today's weights won <b>${tt.hits}/${tt.n}</b> (${pct(tt.hits, tt.n)}).</p>${postHtml}
+    <p class="note">A post is shaded when it wins at least 12 points more or less often than the program expects, with 4 or more starts.</p>`;
 }
 function renderTrends() {
   const t = trendsInfo();
   const head = `<div class="cardhead"><div><h1>Trends</h1><div class="sub">${esc(S.card.track)} · ${esc(S.card.date)} · How tonight's graded races are actually running — fills in as you enter more results.</div></div></div>`;
   const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
-  const poolBlock = trackTrendsHtml(S.card.track, pct);
+  const poolBlock = `<p class="note" style="margin-top:12px">How ${esc(S.card.track)} plays over time is on <a href="#/tracks">Tracks</a>.</p>`;
   if (!t || t.n < 3) return `${head}<div class="panel"><p class="note">Enter a few official results (${t ? t.n : 0} graded so far — need at least 3) and tonight's pace, post and pick trends will show up here.</p></div>${poolBlock}`;
   const paceRow = `<div class="row note" style="gap:16px;flex-wrap:wrap">
     <span><b>${t.early}/${t.n}</b> winners (${pct(t.early, t.n)}) were top-3 on early speed</span>
@@ -3213,11 +3210,11 @@ function renderTracks() {
     const learn = b.n ? `${b.n} graded · winners with top-3 early speed ${Math.round(100 * b.early3)}% · top-3 closing ${Math.round(100 * b.close3)}%${b.suggest ? ` → <b>${PLAYS_TEXT[b.suggest]}</b>${b.plays !== b.suggest ? ` <button class="btn small" data-setplays="${esc(name)}|${b.suggest}">Use</button>` : ''}` : ` <span class="note">(suggestion at 30)</span>`}` : '<span class="muted">No results entered yet</span>';
     return `<tr><td><b>${esc(name)}</b><br><span class="note">${esc(code)} · ${Object.keys(b.cards || {}).length} program${Object.keys(b.cards || {}).length === 1 ? '' : 's'}</span></td>
       <td>${sl}</td><td>${sel}${info.note ? `<div class="note">${esc(info.note)}</div>` : ''}</td>
-      <td><div class="note">${src}</div><div class="pps">${posts}</div></td><td>${learn}</td></tr>`;
+      <td><div class="note">${src}</div><div class="pps">${posts}</div></td><td>${learn}</td></tr>${b.n >= TRACK_TREND_MIN ? `<tr class="trkh"><td colspan="5"><details data-trkh="${esc(name)}"><summary>Wins by post, all nights (${b.n} races)</summary><div></div></details></td></tr>` : ''}`;
   }).join('');
   return `<div class="cardhead"><div><h1>Track book</h1><div class="sub">What the site knows about each track — it builds as you load programs and enter results. Stored in this browser; Export record on the Record page carries it to another device.</div></div></div>
-  <div class="panel"><table class="rec tracks"><thead><tr><th>Track</th><th>Size</th><th>Plays like</th><th>Post index (% vs an average post)</th><th>From your results</th></tr></thead>
-  <tbody>${rows || '<tr><td colspan="5" class="muted">Load a program to start.</td></tr>'}</tbody></table>
+  <div class="panel"><div class="htable-wrap"><table class="rec tracks"><thead><tr><th>Track</th><th>Size</th><th>Plays like</th><th>Post index (% vs an average post)</th><th>From your results</th></tr></thead>
+  <tbody>${rows || '<tr><td colspan="5" class="muted">Load a program to start.</td></tr>'}</tbody></table></div>
   <p class="note">Post index: a program's own post table always wins. Otherwise the site uses the last table it saw for that track, then your results (blended in — 150 starts from a post counts half), then a typical table for the track size. "Plays like" starts from published handicapping research; once a track has 30+ graded races the site compares winners' early speed vs closing speed and suggests a setting.</p></div>`;
 }
 
@@ -3596,6 +3593,7 @@ function renderRecent() {
 // ---------------- events ----------------
 // v59: remember whether the card's Scratches & driver changes panel is open (toggle doesn't bubble — capture it)
 document.addEventListener('toggle', (e) => {
+  if (e.target.matches && e.target.matches('details[data-trkh]') && e.target.open) { const d = e.target.querySelector('div'); if (!d.innerHTML) d.innerHTML = trackHistoryHtml(e.target.dataset.trkh); }
   if (e.target.matches && e.target.matches('details.changes')) { S.prefs.changesOpen = e.target.open; LS.set(PREF_KEY, S.prefs); }
 }, true);
 document.addEventListener('click', (e) => {

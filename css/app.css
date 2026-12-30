@@ -1146,3 +1146,8 @@ span.chip { cursor: default; display: inline-block; }
 /* v98: marked bets to and from another computer */
 .ytmove { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; font-size: 14px; }
 .ytmsg { background: var(--panel2); color: var(--ink); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+
+.trkh > td { border-top: 0; padding-top: 0; }
+.trkh summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.trkh table { width: auto; margin: 6px 0; }
+.trkh table td, .trkh table th { padding-right: 22px; }
