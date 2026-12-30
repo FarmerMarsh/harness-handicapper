@@ -1,6 +1,7 @@
 # YouTube bets
 
 - Date: Saturday, January 2, 2027
+- Exported: January 2, 2027 at 10:15 AM EST
 - Tracks: Practice Raceway, Example Downs, Invented Park
 - Stage: PICKS, exported before the races. There are no results or money yet, so nothing here belongs in the win/loss record.
 - Best bet and Across the board are both win, place and show on one horse, and the bet size is the amount on each: $4 costs $12. A best bet is normally 2 units and Across the board 1 unit. Win, Place and Show are $2 each.

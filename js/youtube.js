@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=114';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=114';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=114';
+import { pgmLabel, betNum } from './parse.js?v=115';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=115';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=115';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -243,7 +243,13 @@ const STAGE = {
   results: 'Stage: RESULTS, with payouts.',
 };
 const LEAVE = (ts) => (stageOf(ts) === 'picks' ? 'A results file for this date will follow. It uses the same bet IDs.' : 'If a bet ID is already in the record, update that row. Only add a row for an ID that is not there yet.');
-const head = (title, date, ts, lines) => [`# ${title}`, '', `- Date: ${date}`, `- Tracks: ${ts.map((t) => t.track).join(', ')}`, `- ${STAGE[stageOf(ts)]}`, ...(VER ? [`- Exported with site Version ${VER}.`] : []), ...lines.map((l) => `- ${l}`), ''];
+// v115 (Marshall, Dec 30): the time of each export is in every file, and each bet says when it was first locked before its
+// race. Times are this computer's clock, written so a spreadsheet reads them as a date and time
+const two = (x) => String(x).padStart(2, '0');
+export const timeText = (ms) => { const d = new Date(ms); return !ms || isNaN(d) ? '' : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+export const calledAt = (m) => (m.lock ? m.lock.first || m.lock.at || 0 : 0);
+const timeLong = (ms) => new Date(ms).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+const head = (title, date, ts, lines, now) => [`# ${title}`, '', `- Date: ${date}`, `- Exported: ${timeLong(now)}`, `- Tracks: ${ts.map((t) => t.track).join(', ')}`, `- ${STAGE[stageOf(ts)]}`, ...(VER ? [`- Exported with site Version ${VER}.`] : []), ...lines.map((l) => `- ${l}`), ''];
 
 const order = (m) => (m.races ? 100 + m.races.length : YT_TYPES.findIndex(([k, x]) => k === m.kind && x === m.shape));
 const kindLabel = (m) => (m.races && /Double/.test(m.name) ? 'Doubles' : betName(m));
@@ -256,14 +262,14 @@ export const VER = (() => { try { return new URL(import.meta.url).searchParams.g
 // at its planned cost, and a refunded bet at nothing
 export function risked(bets) { const xs = bets.map((b) => [b, b.status === 'refund' ? 0 : counted(b) ? b.cost : betCost(b.m)]); return { n: bets.length, cost: cents(xs.reduce((a, [, c]) => a + c, 0)), u: Math.round(xs.reduce((a, [b, c]) => a + c / (b.unit || unitFor()), 0) * 100) / 100 }; }
 const cell = (x) => esc(String(x ?? '').replace(/\s+/g, ' ').trim());
-export function betsFile(date, tracks) {
+export function betsFile(date, tracks, now = Date.now()) {
   const all = tracks.flatMap((t) => t.bets), stage = stageOf(tracks), L = head('YouTube bets', date, tracks, [
     'Best bet and Across the board are both win, place and show on one horse, and the bet size is the amount on each: $4 costs $12. A best bet is normally 2 units and Across the board 1 unit. Win, Place and Show are $2 each.',
     'Key: the first horse must win, with the others underneath in any order. Box: the horses can finish in any order. Each is priced at the bet size shown.',
     ...(all.some((b) => b.m.races) ? ['Doubles and Pick 3 to 6: one winner is needed from the horses listed in every race.'] : []),
     ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']),
     ...unitLine(tracks), 'Each bet ID is permanent: date, track, race, bet type and number.', LEAVE(tracks),
-    ...(tracks.some((t) => t.gone.length) ? ['Bets listed as removed were in an earlier picks file and taken off since. Mark those rows removed and do not count them.'] : [])]);
+    ...(tracks.some((t) => t.gone.length) ? ['Bets listed as removed were in an earlier picks file and taken off since. Mark those rows removed and do not count them.'] : [])], now);
   const by = (xs) => {
     const kinds = [...new Map([...xs].sort((a, b) => order(a.m) - order(b.m)).map((x) => [kindLabel(x.m), 1])).keys()];
     return ['| Bet | Bets | Cashed | Cost | Returned | Net | Units returned | Net units |', '|---|---|---|---|---|---|---|---|', ...kinds.map((l) => [l, xs.filter((x) => kindLabel(x.m) === l)]).filter(([, y]) => y.some(counted)).map(([l, y]) => sumRow(l, sum(y))), sumRow('**Total**', sum(xs))];
@@ -300,12 +306,12 @@ export function betsFile(date, tracks) {
   }
   return L.join('\n');
 }
-export function picksFile(date, tracks) {
+export function picksFile(date, tracks, now = Date.now()) {
   const stage = stageOf(tracks), L = head('YouTube every-race tracking', date, tracks, [
     'Every race: $2 to win, $2 to place and $2 to show on the top pick. $6 a race.',
     stage === 'picks' ? "Picks are the program's order when this was exported. A scratch or driver change before post can still change them." : "The top pick is the program's, saved when the race went off.",
     'Keep this separate from the marked bets file. A best bet can be the same horse and the same $6, so do not add the two totals together.',
-    ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']), ...unitLine(tracks), LEAVE(tracks)]);
+    ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']), ...unitLine(tracks), LEAVE(tracks)], now);
   const raceOk = (r) => r.legs.some(counted), who = (r, p) => esc(`#${pgmLabel(p)}${r.names.get(p) ? ' ' + r.names.get(p) : ''}`);
   const by = (rs) => {
     const c = rs.filter(raceOk), up = c.filter((r) => r.back > r.cost).length;
@@ -370,25 +376,25 @@ export function mergeMarks(st, inc) {
 const csvCell = (x) => { let v = x == null ? '' : String(x).replace(/\s+/g, ' ').trim(); if (typeof x === 'string' && /^[=+\-@]/.test(v)) v = `'${v}`; return /[",]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 const csv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 const iso = (d) => dayId(d).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'), nums = (o) => o.map((p) => `#${pgmLabel(p)}`).join(', ');
-export const BET_COLS = ['bet_id', 'date', 'track', 'race', 'post_time', 'pick_of_the_day', 'bet', 'horses', 'bet_size', 'cost', 'units', 'unit_value', 'status', 'finish', 'returned', 'net', 'returned_units', 'net_units', 'note', 'changed_since_picks', 'details'];
-export function betsCsv(date, tracks) {
-  const rows = [BET_COLS], where = (m, n) => (m.races ? `${m.races[0]} to ${m.races[m.races.length - 1]}` : n);
+export const BET_COLS = ['bet_id', 'date', 'track', 'race', 'post_time', 'pick_of_the_day', 'bet', 'horses', 'bet_size', 'cost', 'units', 'unit_value', 'status', 'finish', 'returned', 'net', 'returned_units', 'net_units', 'note', 'changed_since_picks', 'details', 'called_at', 'exported_at'];
+export function betsCsv(date, tracks, now = Date.now()) {
+  const rows = [BET_COLS], at = timeText(now), where = (m, n) => (m.races ? `${m.races[0]} to ${m.races[m.races.length - 1]}` : n);
   for (const t of tracks) {
     for (const b of [...t.bets].sort((x, y) => y.pod - x.pod)) {
       const ok = counted(b), zero = b.status === 'refund', cost = ok ? b.cost : zero ? 0 : b.status === 'noresult' ? betCost(b.m) : null, why = b.status === 'noresult' || ok || zero ? '' : WHY[b.status];
       const fin = b.m.races ? b.m.races.map((n) => ((t.st.results || {})[n] || []).find(Boolean)).filter(Boolean).map(Number) : b.fin;
-      rows.push([b.id, iso(date), t.track, where(b.m, b.n), b.post || '', b.pod ? 'yes' : 'no', betName(b.m), betText(b.m, true), b.m.base, cost, cost == null ? null : u4(cost, b.unit), b.unit, statusOf(b), nums(fin), ok ? b.back : zero ? 0 : null, ok ? cents(b.back - b.cost) : zero ? 0 : null, ok ? u4(b.back, b.unit) : zero ? 0 : null, ok ? u4(b.back - b.cost, b.unit) : zero ? 0 : null, b.m.note || '', b.changed, [why, ...b.notes].filter(Boolean).join('; ')]);
+      rows.push([b.id, iso(date), t.track, where(b.m, b.n), b.post || '', b.pod ? 'yes' : 'no', betName(b.m), betText(b.m, true), b.m.base, cost, cost == null ? null : u4(cost, b.unit), b.unit, statusOf(b), nums(fin), ok ? b.back : zero ? 0 : null, ok ? cents(b.back - b.cost) : zero ? 0 : null, ok ? u4(b.back, b.unit) : zero ? 0 : null, ok ? u4(b.back - b.cost, b.unit) : zero ? 0 : null, b.m.note || '', b.changed, [why, ...b.notes].filter(Boolean).join('; '), timeText(calledAt(b.m)), at]);
     }
-    for (const g of t.gone) rows.push([g.id, iso(date), t.track, where(g.m, g.n), '', 'no', betName(g.m), betText(g.m, true), g.m.base, 0, 0, g.unit, 'Removed', '', 0, 0, 0, 0, g.m.note || '', 'removed after the picks export', '']);
+    for (const g of t.gone) rows.push([g.id, iso(date), t.track, where(g.m, g.n), '', 'no', betName(g.m), betText(g.m, true), g.m.base, 0, 0, g.unit, 'Removed', '', 0, 0, 0, 0, g.m.note || '', 'removed after the picks export', '', timeText(calledAt(g.m)), at]);
   }
   return csv(rows);
 }
-export function picksCsv(date, tracks) {
-  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'unit_value', 'returned', 'net', 'returned_units', 'net_units', 'details', 'top3_chance']];
+export function picksCsv(date, tracks, now = Date.now()) {
+  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'unit_value', 'returned', 'net', 'returned_units', 'net_units', 'details', 'top3_chance', 'exported_at']];
   for (const t of tracks) for (const r of t.picks) {
     const ok = r.legs.some(counted), zero = r.legs.every((x) => x.status === 'refund'), cost = ok ? r.cost : zero ? 0 : r.state === 'noresult' ? 6 : null;
     rows.push([r.id, iso(date), t.track, r.n, r.post || '', `#${pgmLabel(r.o[0])}${r.names.get(r.o[0]) ? ' ' + r.names.get(r.o[0]) : ''}`, r.info[0].win, ok ? (r.back > 0 ? 'Cashed' : 'Lost') : zero ? 'Refunded' : r.state === 'noresult' ? 'Pending' : 'Not counted', nums(r.fin),
-      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], ok && r.legs.some((x) => x.status === 'noprice') ? `no ${r.legs.filter((x) => x.status === 'noprice').map((x) => x.pool).join(' or ')} price listed, so that $2 is left out` : '', r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; '), r.info[0].top3]);
+      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], ok && r.legs.some((x) => x.status === 'noprice') ? `no ${r.legs.filter((x) => x.status === 'noprice').map((x) => x.pool).join(' or ')} price listed, so that $2 is left out` : '', r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; '), r.info[0].top3, timeText(now)]);
   }
   return csv(rows);
 }

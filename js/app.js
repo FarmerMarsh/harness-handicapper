@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=114';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=115';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,16 +8,16 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=114';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=114';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=114';
-import { obsConnect, obsScenes } from './obs.js?v=114';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=114';
-import { cardCalls } from './calls.js?v=114';
-import { pagesToPdf } from './pdf.js?v=114';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=114';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=114';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=114';
+} from './engine.js?v=115';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=115';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=115';
+import { obsConnect, obsScenes } from './obs.js?v=115';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=115';
+import { cardCalls } from './calls.js?v=115';
+import { pagesToPdf } from './pdf.js?v=115';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=115';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=115';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=115';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1404,7 +1404,7 @@ function ytSeal() {
   const st = S.st, now = Date.now(), pre = !Object.values(st.results || {}).some((f) => (f || []).some(Boolean)); let any = false;
   mintIds(st, ytMint(S.key, st));
   const pod = podOf(st); if (pod) st.ytPod = pod.id;
-  const lock = (n) => (m) => { const r = raceOf(n(m)); if (!pre || !r) return m; if (pastPost(r, now)) return m.lock || m.out ? m : { ...m, out: now }; any = true; return { ...m, lock: { at: now, base: m.base } }; };
+  const lock = (n) => (m) => { const r = raceOf(n(m)); if (!pre || !r) return m; if (pastPost(r, now)) return m.lock || m.out ? m : { ...m, out: now }; any = true; return { ...m, lock: { at: now, base: m.base, first: m.lock && m.lock.base === m.base ? calledAt(m) : now } }; };   // first: when this bet, at this size, first went out
   for (const n of Object.keys(st.yt || {})) st.yt[n] = ytList(st, n).map(lock(() => +n));
   if (st.ytm) st.ytm = st.ytm.map(lock((m) => m.races[0]));
   if (any) st.ytLockAt = now;
@@ -1888,10 +1888,10 @@ async function ytExport() {
   else if (seal) { ytEdit(t.key, (st) => { mintIds(st, ytMint(t.key, st)); st.ytUnit = stUnit(st); }); t.st = t.key === S.key ? S.st : LS.get(stateKey(t.key), t.st); }   // the program itself is gone, only its results are left
   const g = ts.map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: getCard(t.key), tidy: tc })), day = ymd(cardDate({ date })), end = stageOf(g) === 'picks' ? 'picks' : 'results';
   const files = YT_FILES.filter(([k]) => on[k]).map(([k, , , f, make]) => [k, `${f}-${day}-${end}.${/Csv/.test(k) ? 'csv' : 'md'}`, make]);
-  const paths = [];
+  const paths = [], now = Date.now();
   for (const [i, [k, name, make]] of files.entries()) {
     if (i) await new Promise((r) => setTimeout(r, 400));   // back-to-back downloads can be dropped
-    paths.push(await saveBlob(new Blob([make(date, g)], { type: /Csv/.test(k) ? 'text/csv' : 'text/markdown' }), name, 'export'));
+    paths.push(await saveBlob(new Blob([make(date, g, now)], { type: /Csv/.test(k) ? 'text/csv' : 'text/markdown' }), name, 'export'));
   }
   msg.textContent = DESK ? `Saved: ${paths.join(', ')}` : `Downloaded ${files.map(([, n]) => n).join(', ')}.${files.length > 1 ? ' If only one arrived, allow multiple downloads for this site and try again.' : ''}`;
 }

@@ -1,20 +1,20 @@
-bet_id,date,track,race,post_time,pick_of_the_day,bet,horses,bet_size,cost,units,unit_value,status,finish,returned,net,returned_units,net_units,note,changed_since_picks,details
-20270102-PRACTICE-R1-BEST-1,2027-01-02,Practice Raceway,1,6:00,yes,Best bet,#3 Test Track Tina,4,12,2,6,Cashed,"#3, #1, #2, #5",27.2,15.2,4.5333,2.5333,9-2,,"win $14.40, place $7.60, show $5.20"
-20270102-PRACTICE-R1-EXKEY-1,2027-01-02,Practice Raceway,1,6:00,no,Exacta key,"#3 Test Track Tina over #1 Made Up Molly, #5 Example Earl",2,4,0.6667,6,Cashed,"#3, #1, #2, #5",18.4,14.4,3.0667,2.4,,,
-20270102-PRACTICE-R2-ATB-1,2027-01-02,Practice Raceway,2,6:20,no,Across the board,#5 Example Earl 2,2,,,6,Not counted,"#1, #2, #5, #3",,,,,,,no payouts imported
-20270102-PRACTICE-R2-SHOW-1,2027-01-02,Practice Raceway,2,6:20,no,Show,#6 Mock Trotter 2,2,,,6,Not counted,"#1, #2, #5, #3",,,,,'=likes the rail,,no payouts imported
-20270102-PRACTICE-R3-WIN-1,2027-01-02,Practice Raceway,3,6:40,no,Win,#7 Placeholder Pat 3,2,0,0,6,Refunded,"#2, #5, #4, #1",0,0,0,0,,,
-20270102-PRACTICE-R3-TRIKEY-1,2027-01-02,Practice Raceway,3,6:40,no,Trifecta key,"#2 Pretend Pete 3 over #4 Demo Dan 3, #5 Example Earl 3, #7 Placeholder Pat 3",1,2,0.3333,6,Cashed,"#2, #5, #4, #1",45,43,7.5,7.1667,,,"#7 scratched, those combinations refunded"
-20270102-PRACTICE-R4-BEST-1,2027-01-02,Practice Raceway,4,7:00,no,Best bet,#1 Made Up Molly 4,4,12,2,6,Pending,,,,,,,,
-20270102-PRACTICE-R4-TRIBOX-1,2027-01-02,Practice Raceway,4,7:00,no,Trifecta box,"#1 Made Up Molly 4, #4 Demo Dan 4, #6 Mock Trotter 4",0.5,3,0.5,6,Pending,,,,,,,,
-20270102-PRACTICE-R5-WIN-1,2027-01-02,Practice Raceway,5,7:20,no,Win,#1 Entry One,2,2,0.3333,6,Pending,,,,,,,,
-20270102-PRACTICE-R6-PLACE-1,2027-01-02,Practice Raceway,6,7:40,no,Place,#2 Pretend Pete 6,2,2,0.3333,6,Pending,,,,,,,,
-20270102-PRACTICE-R7-ATB-1,2027-01-02,Practice Raceway,7,8:00,no,Across the board,#4 Demo Dan 7,2,6,1,6,Pending,,,,,,,,
-20270102-PRACTICE-R8-WIN-1,2027-01-02,Practice Raceway,8,8:20,no,Win,#2 Pretend Pete 8,2,2,0.3333,6,Pending,,,,,,,,
-20270102-PRACTICE-R1-PICK3-1,2027-01-02,Practice Raceway,1 to 3,6:00,no,Pick 3,"R1 #3 Test Track Tina / R2 #1 Made Up Molly 2, #2 Pretend Pete 2 / R3 #2 Pretend Pete 3",1,2,0.3333,6,Cashed,"#3, #1, #2",84,82,14,13.6667,,,
-20270102-PRACTICE-R1-PICK4-1,2027-01-02,Practice Raceway,1 to 4,6:00,no,Pick 4,"R1 #3 Test Track Tina / R2 #5 Example Earl 2 / R3 #2 Pretend Pete 3, #4 Demo Dan 3 / R4 #1 Made Up Molly 4",0.5,1,0.1667,6,Lost,"#3, #1, #2",0,-1,0,-0.1667,,,missed in race 2
-20270102-PRACTICE-R5-DOUBLE-1,2027-01-02,Practice Raceway,5 to 6,7:20,no,Daily Double,R5 #1 Entry One / R6 #7 Placeholder Pat 6,2,2,0.3333,6,Pending,,,,,,,,
-20270102-EXAMPLE-R1-BEST-1,2027-01-02,Example Downs,1,7:05,yes,Best bet,#2 Pretend Pete X1,4,12,2,6,Pending,,,,,,,,
-20270102-EXAMPLE-R2-WIN-1,2027-01-02,Example Downs,2,7:25,no,Win,#3 Test Track Tina X2,2,2,0.3333,6,Pending,,,,,,,,
-20270102-EXAMPLE-R2-SUPERKEY-1,2027-01-02,Example Downs,2,7:25,no,Superfecta key,"#3 Test Track Tina X2 over #1 Made Up Molly X2, #4 Demo Dan X2, #5 Example Earl X2",0.1,0.6,0.1,6,Pending,,,,,,,,
-20270102-INVENTED-R1-EXBOX-1,2027-01-02,Invented Park,1,7:10,no,Exacta box,"#1 Made Up Molly Z1, #2 Pretend Pete Z1",1,2,0.3333,6,Pending,,,,,,,,
+bet_id,date,track,race,post_time,pick_of_the_day,bet,horses,bet_size,cost,units,unit_value,status,finish,returned,net,returned_units,net_units,note,changed_since_picks,details,called_at,exported_at
+20270102-PRACTICE-R1-BEST-1,2027-01-02,Practice Raceway,1,6:00,yes,Best bet,#3 Test Track Tina,4,12,2,6,Cashed,"#3, #1, #2, #5",27.2,15.2,4.5333,2.5333,9-2,,"win $14.40, place $7.60, show $5.20",2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R1-EXKEY-1,2027-01-02,Practice Raceway,1,6:00,no,Exacta key,"#3 Test Track Tina over #1 Made Up Molly, #5 Example Earl",2,4,0.6667,6,Cashed,"#3, #1, #2, #5",18.4,14.4,3.0667,2.4,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R2-ATB-1,2027-01-02,Practice Raceway,2,6:20,no,Across the board,#5 Example Earl 2,2,,,6,Not counted,"#1, #2, #5, #3",,,,,,,no payouts imported,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R2-SHOW-1,2027-01-02,Practice Raceway,2,6:20,no,Show,#6 Mock Trotter 2,2,,,6,Not counted,"#1, #2, #5, #3",,,,,'=likes the rail,,no payouts imported,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R3-WIN-1,2027-01-02,Practice Raceway,3,6:40,no,Win,#7 Placeholder Pat 3,2,0,0,6,Refunded,"#2, #5, #4, #1",0,0,0,0,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R3-TRIKEY-1,2027-01-02,Practice Raceway,3,6:40,no,Trifecta key,"#2 Pretend Pete 3 over #4 Demo Dan 3, #5 Example Earl 3, #7 Placeholder Pat 3",1,2,0.3333,6,Cashed,"#2, #5, #4, #1",45,43,7.5,7.1667,,,"#7 scratched, those combinations refunded",2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R4-BEST-1,2027-01-02,Practice Raceway,4,7:00,no,Best bet,#1 Made Up Molly 4,4,12,2,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R4-TRIBOX-1,2027-01-02,Practice Raceway,4,7:00,no,Trifecta box,"#1 Made Up Molly 4, #4 Demo Dan 4, #6 Mock Trotter 4",0.5,3,0.5,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R5-WIN-1,2027-01-02,Practice Raceway,5,7:20,no,Win,#1 Entry One,2,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R6-PLACE-1,2027-01-02,Practice Raceway,6,7:40,no,Place,#2 Pretend Pete 6,2,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R7-ATB-1,2027-01-02,Practice Raceway,7,8:00,no,Across the board,#4 Demo Dan 7,2,6,1,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R8-WIN-1,2027-01-02,Practice Raceway,8,8:20,no,Win,#2 Pretend Pete 8,2,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R1-PICK3-1,2027-01-02,Practice Raceway,1 to 3,6:00,no,Pick 3,"R1 #3 Test Track Tina / R2 #1 Made Up Molly 2, #2 Pretend Pete 2 / R3 #2 Pretend Pete 3",1,2,0.3333,6,Cashed,"#3, #1, #2",84,82,14,13.6667,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R1-PICK4-1,2027-01-02,Practice Raceway,1 to 4,6:00,no,Pick 4,"R1 #3 Test Track Tina / R2 #5 Example Earl 2 / R3 #2 Pretend Pete 3, #4 Demo Dan 3 / R4 #1 Made Up Molly 4",0.5,1,0.1667,6,Lost,"#3, #1, #2",0,-1,0,-0.1667,,,missed in race 2,2027-01-02 10:15,2027-01-02 19:50
+20270102-PRACTICE-R5-DOUBLE-1,2027-01-02,Practice Raceway,5 to 6,7:20,no,Daily Double,R5 #1 Entry One / R6 #7 Placeholder Pat 6,2,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-EXAMPLE-R1-BEST-1,2027-01-02,Example Downs,1,7:05,yes,Best bet,#2 Pretend Pete X1,4,12,2,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-EXAMPLE-R2-WIN-1,2027-01-02,Example Downs,2,7:25,no,Win,#3 Test Track Tina X2,2,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-EXAMPLE-R2-SUPERKEY-1,2027-01-02,Example Downs,2,7:25,no,Superfecta key,"#3 Test Track Tina X2 over #1 Made Up Molly X2, #4 Demo Dan X2, #5 Example Earl X2",0.1,0.6,0.1,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50
+20270102-INVENTED-R1-EXBOX-1,2027-01-02,Invented Park,1,7:10,no,Exacta box,"#1 Made Up Molly Z1, #2 Pretend Pete Z1",1,2,0.3333,6,Pending,,,,,,,,,2027-01-02 10:15,2027-01-02 19:50

@@ -1,10 +1,15 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 114. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 115. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
-The columns have not changed since Version 102. These rules are new or clearer:
+**New in Version 115: times, on Marshall's request, so viewers can see picks came before the races.** Match columns by their header names, never by position, because the new ones come after `details` and `top3_chance`, where the sheet has other things:
+
+- `called_at` (bets file): when the bet, at its size, was first locked by a picks export before its race. Blank if it never was. It goes in the sheet's own `called_at` column.
+- `exported_at` (both files): when the file was made, the same on every row. Used to spot an old file. It isn't stored on the bet rows.
+
+These rules are also new or clearer:
 
 - An old file is refused whole, not row by row. See "Updating the sheet".
 - How to work out win only beside across the board. See "Win only beside across".
@@ -17,7 +22,7 @@ The columns have not changed since Version 102. These rules are new or clearer:
 - **Best bets are now 2 units**, $4 to win, place and show ($12) with a $600 bankroll. Best bets marked before keep the size they had, so read `bet_size` and `cost` on each row. Never assume $6.
 - **New bet type, Across the board** (`ATB` in the ID). The same bet as a best bet at 1 unit, $2 to win, place and show ($6). It is never the Pick of the Day.
 - Both can be resized, always in whole dollars.
-- The bets file has the same 21 columns. The every-race file has one new column at the end, `top3_chance`.
+- The every-race file has a new column, `top3_chance`.
 - The `.md` bets file now has a "Units risked" table (each track and the total), a Top 3 chance for each horse, and the site version it was exported with.
 
 ## The daily routine
@@ -44,12 +49,13 @@ Made-up examples. Bets: [picks](youtube-bets-sample-picks.csv) and [results](you
 `bet_id` is permanent and is the same in the picks and results files. For each row in the file:
 
 - ID not in the sheet: add a row.
-- ID already in the sheet: overwrite that row's columns A to U.
-- **Check the whole file before writing anything.** If any row would go from Cashed or Lost back to Pending or Not counted, write nothing from that file and tell Marshall. It means an old file was opened by mistake, or payouts were cleared on the site. Skipping only those rows is not enough: an old picks file also shows removed bets as Pending, so it would bring them back.
+- ID already in the sheet: overwrite that row's columns A to U, and `called_at` when the file's is not blank.
+- **Check the whole file before writing anything.** Keep a note of the last `exported_at` imported for each race date and each of the two files. If this file's is earlier, write nothing and tell Marshall. The same time again is fine.
+- Check this on every file too, since files made before Version 115 have no times: if any row would go from Cashed or Lost back to Pending or Not counted, write nothing from that file and tell Marshall. It means an old file was opened by mistake, or payouts were cleared on the site. Skipping only those rows is not enough: an old picks file also shows removed bets as Pending, so it would bring them back.
 - A Refunded row that comes in as Pending is a cancelled race Marshall told you about. Leave that row alone and carry on with the rest.
 - Never delete rows. A bet he took off arrives with the status Removed.
 - If an ID in the sheet is missing from a results file, leave the row alone and tell Marshall. See the next section.
-- Columns from V on belong to Marshall (video links, for example). Do not touch them.
+- Marshall's own columns, such as `video`, are never written to, whatever the letter.
 
 Afterwards, add up `net` for that date in the sheet and compare it with the Total row under "All tracks" in the results `.md` file. Tell him if they differ. Dollars should match to the cent. Units can differ by 0.01, because the spreadsheet files round each row to four decimals.
 
@@ -93,7 +99,14 @@ A blank field is truly empty: nothing between the commas. It is never the text `
 
 ## When a pick was called
 
-If the sheet records when a pick was added, stamp it only when the row is first created from a `-picks` file. Leave it blank for a row first seen in a `-results` file, because that bet was not in the record before the race. Import the picks file before the first race, or the stamp will not show the pick came first.
+Copy `called_at` from the file into the sheet's `called_at` column. Don't use the time of the import.
+
+- The time is when that bet was first locked by a picks export before its race. If he changed the size before the race and exported again, it is the time of the new size.
+- A blank means the bet was never exported before its race. Leave it blank. Say so in a recap.
+- Files made before Version 115 have no such column. For those, stamp the import time, only when the row is first created from a `-picks` file.
+- `post_time` has no AM or PM, so a quick look by a person is still the check that `called_at` came first. A card's races run in order, which settles most cases.
+
+The times come from the clock on Marshall's computer. They show viewers when each pick was made, but they are his own record. The stronger proof is the picks being in the public sheet, or in a video, before the race.
 
 ## The test record
 
@@ -139,6 +152,8 @@ If values are written as if typed in, a spreadsheet will change some text. A not
 | S | note | |
 | T | changed_since_picks | Says if the bet was added, resized or removed after the picks export |
 | U | details | |
+| | called_at | See "When a pick was called". `2026-12-30 10:05`, 24-hour, local time. New in Version 115 |
+| | exported_at | When the file was made. Same format. New in Version 115 |
 
 Status:
 
@@ -178,6 +193,7 @@ One row per race: $2 to win, $2 to place and $2 to show on the program's top pic
 | S | net_units | |
 | T | details | |
 | U | top3_chance | The program's estimate that he finishes in the top 3, such as `62%`. New in Version 102 |
+| | exported_at | When the file was made. New in Version 115 |
 
 Update it by `race_id` with the same rules as the bets. `top_pick` can differ between the picks and results files, because the program's pick is only fixed at post time and a scratch can change it. Overwrite the row and use the results file.
 
@@ -185,9 +201,11 @@ Keep it on its own tab and never add its totals to the bets, because a marked be
 
 ## A sheet that fits
 
-**Bets** tab: the 21 columns above, headers in row 1.
+**Bets** tab: columns A to U above, headers in row 1, then `video` in V and `called_at` in W. `exported_at` is not stored here.
 
-**Every race** tab: the 21 columns above, headers in row 1.
+**Every race** tab: columns A to U above, headers in row 1.
+
+**Imports** tab, not public: one row per import with the race date, file name, `exported_at`, rows added and changed, and whether it was refused.
 
 **Summary** tab, the one viewers see first. Units are the main numbers.
 

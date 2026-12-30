@@ -285,7 +285,7 @@
  },
  {
   "step": "6: two tracks left unticked, the missing rows are left alone",
-  "import_folder": "step-5-one-track-only",
+  "import_folder": "step-6-one-track-only",
   "bets_import": {
    "refused": false,
    "added": 0,
@@ -355,22 +355,7 @@
   "import_folder": "step-1-picks",
   "bets_import": {
    "refused": true,
-   "why": [
-    "20270102-PRACTICE-R1-BEST-1",
-    "20270102-PRACTICE-R1-EXKEY-1",
-    "20270102-PRACTICE-R2-ATB-1",
-    "20270102-PRACTICE-R2-SHOW-1",
-    "20270102-PRACTICE-R3-TRIKEY-1",
-    "20270102-PRACTICE-R4-BEST-1",
-    "20270102-PRACTICE-R4-TRIBOX-1",
-    "20270102-PRACTICE-R5-WIN-1",
-    "20270102-PRACTICE-R7-ATB-1",
-    "20270102-PRACTICE-R1-PICK3-1",
-    "20270102-PRACTICE-R1-PICK4-1",
-    "20270102-EXAMPLE-R1-BEST-1",
-    "20270102-EXAMPLE-R2-WIN-1",
-    "20270102-EXAMPLE-R2-SUPERKEY-1"
-   ],
+   "why": "exported 2027-01-02 10:15, but a file exported 2027-01-03 09:20 is already in",
    "added": 0,
    "changed": 0,
    "missing": []
@@ -402,17 +387,7 @@
   },
   "every_race_import": {
    "refused": true,
-   "why": [
-    "20270102-PRACTICE-R1-EVERY",
-    "20270102-PRACTICE-R2-EVERY",
-    "20270102-PRACTICE-R4-EVERY",
-    "20270102-PRACTICE-R5-EVERY",
-    "20270102-PRACTICE-R6-EVERY",
-    "20270102-PRACTICE-R7-EVERY",
-    "20270102-EXAMPLE-R1-EVERY",
-    "20270102-EXAMPLE-R2-EVERY",
-    "20270102-INVENTED-R1-EVERY"
-   ],
+   "why": "exported 2027-01-02 10:15, but a file exported 2027-01-03 09:20 is already in",
    "added": 0,
    "changed": 0,
    "missing": []
@@ -472,8 +447,8 @@
   }
  },
  {
-  "step": "9: step 4 again, the cancelled race stays Refunded",
-  "import_folder": "step-4-late-prices",
+  "step": "9: a later export still says Pending, the cancelled race stays Refunded",
+  "import_folder": "step-9-later-export",
   "bets_import": {
    "refused": false,
    "added": 0,
