@@ -1,0 +1,530 @@
+[
+ {
+  "step": "1",
+  "import_folder": "step-1-picks",
+  "bets_import": {
+   "refused": false,
+   "added": 19,
+   "changed": 0,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 19,
+   "status": {
+    "Pending": 19
+   },
+   "graded": 0,
+   "cashed": 0,
+   "cost": 0,
+   "returned": 0,
+   "net": 0,
+   "units_bet": 0,
+   "units_returned": 0,
+   "net_units": 0
+  },
+  "win_only": {
+   "bets": 0,
+   "cost": 0,
+   "across_net": 0,
+   "win_only_returned": 0,
+   "win_only_net": 0
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 11,
+   "changed": 0,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Pending": 11
+   },
+   "graded": 0,
+   "cashed": 0,
+   "cost": 0,
+   "returned": 0,
+   "net": 0,
+   "units_bet": 0,
+   "units_returned": 0,
+   "net_units": 0
+  }
+ },
+ {
+  "step": "2",
+  "import_folder": "step-2-some-results",
+  "bets_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 8,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 19,
+   "status": {
+    "Cashed": 4,
+    "Lost": 1,
+    "Not counted": 2,
+    "Pending": 11,
+    "Refunded": 1
+   },
+   "graded": 5,
+   "cashed": 4,
+   "cost": 21.0,
+   "returned": 174.6,
+   "net": 153.6,
+   "units_bet": 3.5,
+   "units_returned": 29.1,
+   "net_units": 25.6
+  },
+  "win_only": {
+   "bets": 1,
+   "cost": 12.0,
+   "across_net": 15.2,
+   "win_only_returned": 43.2,
+   "win_only_net": 31.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 3,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 1,
+    "Not counted": 1,
+    "Pending": 8,
+    "Refunded": 1
+   },
+   "graded": 1,
+   "cashed": 1,
+   "cost": 6.0,
+   "returned": 13.6,
+   "net": 7.6,
+   "units_bet": 1.0,
+   "units_returned": 2.27,
+   "net_units": 1.27
+  }
+ },
+ {
+  "step": "3",
+  "import_folder": "step-3-results",
+  "bets_import": {
+   "refused": false,
+   "added": 1,
+   "changed": 13,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 10,
+    "Lost": 4,
+    "Not counted": 1,
+    "Pending": 1,
+    "Refunded": 2,
+    "Removed": 2
+   },
+   "graded": 14,
+   "cashed": 10,
+   "cost": 63.2,
+   "returned": 213.77,
+   "net": 150.57,
+   "units_bet": 10.53,
+   "units_returned": 35.63,
+   "net_units": 25.09
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 47.0,
+   "across_net": -1.6,
+   "win_only_returned": 63.2,
+   "win_only_net": 16.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 8,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Pending": 1,
+    "Refunded": 1
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 52.0,
+   "returned": 71.6,
+   "net": 19.6,
+   "units_bet": 8.67,
+   "units_returned": 11.93,
+   "net_units": 3.27
+  }
+ },
+ {
+  "step": "4",
+  "import_folder": "step-4-late-prices",
+  "bets_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 2,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Pending": 1,
+    "Refunded": 2,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 51.0,
+   "across_net": -0.8,
+   "win_only_returned": 73.2,
+   "win_only_net": 22.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 1,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Pending": 1,
+    "Refunded": 1
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ },
+ {
+  "step": "5: step 4 again, nothing changes",
+  "import_folder": "step-4-late-prices",
+  "bets_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Pending": 1,
+    "Refunded": 2,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 51.0,
+   "across_net": -0.8,
+   "win_only_returned": 73.2,
+   "win_only_net": 22.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Pending": 1,
+    "Refunded": 1
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ },
+ {
+  "step": "6: two tracks left unticked, the missing rows are left alone",
+  "import_folder": "step-5-one-track-only",
+  "bets_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": [
+    "20270102-EXAMPLE-R1-BEST-1",
+    "20270102-EXAMPLE-R2-WIN-1",
+    "20270102-EXAMPLE-R2-SUPERKEY-1",
+    "20270102-INVENTED-R1-EXBOX-1"
+   ]
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Pending": 1,
+    "Refunded": 2,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 51.0,
+   "across_net": -0.8,
+   "win_only_returned": 73.2,
+   "win_only_net": 22.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": [
+    "20270102-EXAMPLE-R1-EVERY",
+    "20270102-EXAMPLE-R2-EVERY",
+    "20270102-INVENTED-R1-EVERY"
+   ]
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Pending": 1,
+    "Refunded": 1
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ },
+ {
+  "step": "7: step 1 picks opened by mistake, the whole file is refused",
+  "import_folder": "step-1-picks",
+  "bets_import": {
+   "refused": true,
+   "why": [
+    "20270102-PRACTICE-R1-BEST-1",
+    "20270102-PRACTICE-R1-EXKEY-1",
+    "20270102-PRACTICE-R2-ATB-1",
+    "20270102-PRACTICE-R2-SHOW-1",
+    "20270102-PRACTICE-R3-TRIKEY-1",
+    "20270102-PRACTICE-R4-BEST-1",
+    "20270102-PRACTICE-R4-TRIBOX-1",
+    "20270102-PRACTICE-R5-WIN-1",
+    "20270102-PRACTICE-R7-ATB-1",
+    "20270102-PRACTICE-R1-PICK3-1",
+    "20270102-PRACTICE-R1-PICK4-1",
+    "20270102-EXAMPLE-R1-BEST-1",
+    "20270102-EXAMPLE-R2-WIN-1",
+    "20270102-EXAMPLE-R2-SUPERKEY-1"
+   ],
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Pending": 1,
+    "Refunded": 2,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 51.0,
+   "across_net": -0.8,
+   "win_only_returned": 73.2,
+   "win_only_net": 22.2
+  },
+  "every_race_import": {
+   "refused": true,
+   "why": [
+    "20270102-PRACTICE-R1-EVERY",
+    "20270102-PRACTICE-R2-EVERY",
+    "20270102-PRACTICE-R4-EVERY",
+    "20270102-PRACTICE-R5-EVERY",
+    "20270102-PRACTICE-R6-EVERY",
+    "20270102-PRACTICE-R7-EVERY",
+    "20270102-EXAMPLE-R1-EVERY",
+    "20270102-EXAMPLE-R2-EVERY",
+    "20270102-INVENTED-R1-EVERY"
+   ],
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Pending": 1,
+    "Refunded": 1
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ },
+ {
+  "step": "8: Marshall says race 8 at Practice Raceway was cancelled (no file)",
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Refunded": 3,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Refunded": 2
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ },
+ {
+  "step": "9: step 4 again, the cancelled race stays Refunded",
+  "import_folder": "step-4-late-prices",
+  "bets_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "bets_total": {
+   "rows": 20,
+   "status": {
+    "Cashed": 11,
+    "Lost": 4,
+    "Refunded": 3,
+    "Removed": 2
+   },
+   "graded": 15,
+   "cashed": 11,
+   "cost": 70.2,
+   "returned": 232.57,
+   "net": 162.37,
+   "units_bet": 11.7,
+   "units_returned": 38.76,
+   "net_units": 27.06
+  },
+  "win_only": {
+   "bets": 5,
+   "cost": 51.0,
+   "across_net": -0.8,
+   "win_only_returned": 73.2,
+   "win_only_net": 22.2
+  },
+  "every_race_import": {
+   "refused": false,
+   "added": 0,
+   "changed": 0,
+   "missing": []
+  },
+  "every_race_total": {
+   "rows": 11,
+   "status": {
+    "Cashed": 7,
+    "Lost": 2,
+    "Refunded": 2
+   },
+   "graded": 9,
+   "cashed": 7,
+   "cost": 54.0,
+   "returned": 74.0,
+   "net": 20.0,
+   "units_bet": 9.0,
+   "units_returned": 12.33,
+   "net_units": 3.33
+  }
+ }
+]
