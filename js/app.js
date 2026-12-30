@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=118';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=119';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,17 +8,17 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=118';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=118';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=118';
-import { zip } from './kit.js?v=118';
-import { obsConnect, obsScenes } from './obs.js?v=118';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=118';
-import { cardCalls } from './calls.js?v=118';
-import { pagesToPdf } from './pdf.js?v=118';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=118';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=118';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=118';
+} from './engine.js?v=119';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=119';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=119';
+import { zip } from './kit.js?v=119';
+import { obsConnect, obsScenes } from './obs.js?v=119';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=119';
+import { cardCalls } from './calls.js?v=119';
+import { pagesToPdf } from './pdf.js?v=119';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=119';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=119';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=119';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1097,8 +1097,29 @@ function buildExport() {
     const { ytUnit: _, ...state } = st;   // v97 (Marshall, Dec 29): units belong to the YouTube export only
     out.cards[k] = { track: cards[k]?.track || k.split('|')[0], date: cards[k]?.date || k.split('|')[1] || '', state };
   }
-  return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+  return new Blob([JSON.stringify(out)], { type: 'application/json' });   // v119: no line breaks, about half the size
 }
+// v119 (Marshall, Dec 30: "full export button isn't working"): it used to hand the file to the browser and say nothing, so a
+// download that was held back or failed looked like a dead button. Now it says what it made and gives two more ways to save it
+async function fullExport() {
+  const ov = overlay('Full export'), box = (h) => ov.html(`<b>Full export</b>${h}`), shut = '<button type="button" class="btn small" data-fxclose>Close</button>';
+  ov.el.addEventListener('click', (e) => { if (e.target.closest('[data-fxclose]')) { ov.close(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } });
+  let url = null; await new Promise((r) => setTimeout(r, 30));
+  try {
+    const blob = buildExport(), d = new Date(), name = `harness-record-${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}.json`, n = resultCount(), size = `${(blob.size / 1048576).toFixed(1)} MB`;
+    const what = `<p class="note">${n.toLocaleString('en-US')} graded races, ${size}. File name: <b>${esc(name)}</b></p>`, done = () => { Object.assign(S.prefs, { bkAt: Date.now(), bkN: n, bkSnooze: 0 }); LS.set(PREF_KEY, S.prefs); render(); };
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser not to clear this site's storage on its own
+    if (DESK) { const path = await saveBlob(blob, name, 'export'); done(); box(`${what}<p class="note">Saved to ${esc(path)}</p><div class="row">${shut}</div>`); return; }
+    url = URL.createObjectURL(blob); saveBlob(blob, name); done();
+    box(`${what}<p class="note">It should be in your downloads now. If it isn't, use one of these:</p><div class="row">${window.showSaveFilePicker ? '<button type="button" class="btn small primary" data-fxpick>Choose where to save it</button>' : ''}<a class="btn small" href="${url}" download="${esc(name)}">Download again</a>${shut}</div><p class="note" data-fxmsg role="status"></p>`);
+    const pick = ov.el.querySelector('[data-fxpick]'), msg = ov.el.querySelector('[data-fxmsg]');
+    if (pick) pick.onclick = async () => {
+      try { const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Harness Handicapper record', accept: { 'application/json': ['.json'] } }] }), w = await h.createWritable(); await w.write(blob); await w.close(); msg.textContent = `Saved as ${h.name}.`; }
+      catch (e) { if (e.name !== 'AbortError') msg.textContent = `That didn't save: ${e.message}`; }
+    };
+  } catch (e) { console.error(e); box(`<p class="note no">The export couldn't be made. Send this to Claude: <b>${esc(`${e.name}: ${e.message}`)}</b></p><div class="row">${shut}</div>`); }
+}
+const two2 = (x) => String(x).padStart(2, '0');
 // Windows app: keep a backup of the whole record in the data folder, refreshed a few seconds after any change
 function scheduleBackup() {
   if (!(window.__TAURI__ && window.__TAURI__.core)) return;
@@ -4224,13 +4245,7 @@ document.addEventListener('click', (e) => {
       clearCard(); saveState(); if (S.card) rescoreAll(); schedulePool(300); render();
     }
   } else if (act === 'export') {
-    const blob = buildExport();
-    const d = new Date(), name = `harness-record-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
-    if (DESK) saveBlob(blob, name, 'export').then((path) => alert('Record saved to ' + path));
-    else saveBlob(blob, name);
-    // ask the browser not to clear this site's storage on its own (no effect where it isn't supported)
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    Object.assign(S.prefs, { bkAt: Date.now(), bkN: resultCount(), bkSnooze: 0 }); LS.set(PREF_KEY, S.prefs); render();
+    fullExport();
   } else if (act === 'bk-later') {
     S.prefs.bkSnooze = Date.now() + 20 * 36e5; LS.set(PREF_KEY, S.prefs); render();
   }

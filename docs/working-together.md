@@ -1,6 +1,6 @@
 # Working together: the rules both Claude projects follow
 
-Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 118, on December 30, 2026.
+Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 119, on December 30, 2026.
 
 ## Who does what
 
@@ -68,5 +68,6 @@ If a handoff and this page disagree, stop and ask Marshall.
 | 116 | A scratched bet says so. A horse missing from the results page is flagged |
 | 117 | Faster track changes. Scratched picks leave the video. "Before you record" check. Video kit zip |
 | 118 | Joining the records of two computers. A quick "Scratched" card. The video shows when picks were locked in |
+| 119 | Full export says what it saved, and offers a place to save it if the download doesn't arrive. The file is about half the size |
 
 More detail on the export files: [youtube-record.md](youtube-record.md). Practice files with answers: [practice](practice/README.md).
