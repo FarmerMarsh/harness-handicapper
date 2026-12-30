@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=113';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=114';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -911,6 +911,8 @@ export function countCombos(legs) {
   return n;
 }
 export function legsHit(legs, fin) {
+  // v114: when both halves of an entry finish in the order, the pools pay on the next different number
+  if (legs) { const seen = new Set(); fin = fin.filter((x) => !seen.has(betNum(x)) && seen.add(betNum(x))); }
   if (!legs || fin.length < legs.length) return null;
   // v61: a coupled entry (1 / 1A) is one betting interest — either horse finishing there cashes the ticket
   return legs.every((leg, i) => leg.some((x) => betNum(x) === betNum(fin[i])));

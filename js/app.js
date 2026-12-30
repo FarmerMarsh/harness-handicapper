@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=113';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=114';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,15 +8,16 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=113';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=113';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=113';
-import { obsConnect, obsScenes } from './obs.js?v=113';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=113';
-import { pagesToPdf } from './pdf.js?v=113';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=113';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=113';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=113';
+} from './engine.js?v=114';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=114';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=114';
+import { obsConnect, obsScenes } from './obs.js?v=114';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=114';
+import { cardCalls } from './calls.js?v=114';
+import { pagesToPdf } from './pdf.js?v=114';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=114';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=114';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=114';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -485,7 +486,8 @@ function rescoreAll() {
   S.postAt = postTimes(S.card);
   setHome(S.card);
   updateCardAdj();
-  for (const r of S.card.races) scoreOne(r);
+  S._bulk = true; try { for (const r of S.card.races) scoreOne(r); } finally { S._bulk = false; }
+  applyCalls();
   if (!S._noted || S._noted !== S.key) {
     S._noted = S.key; const had = S.book && S.book.size != null; noteTrack(S.card); S.book = bookFor(S.card.track);
     
@@ -519,7 +521,7 @@ function postTimes(card) {
 }
 const hasPost = (r) => /^\d{1,2}:\d{2}/.test(r.post_time || '');
 const pastPost = (r, now = Date.now()) => now >= ((S.postAt || {})[r.number] ?? Infinity);
-const pickSig = (r) => r.ranked.map((h) => `${h.pgm}:${h.win_prob.toFixed(4)}`).join(' ');
+const pickSig = (r) => `${r.ranked.map((h) => `${h.pgm}:${h.win_prob.toFixed(4)}`).join(' ')} ${r.call ? ['ex', 'tri', 'sf'].map((k) => (r.call[k] ? 1 : 0)).join('') : ''}`;
 function lockPicks(only = null, force = false) {
   if (!S.key || !S.card || !S.st) return;
   const L = S.st.locks = S.st.locks || {}, now = Date.now();
@@ -958,7 +960,14 @@ function miniBarSync() {
     bar.classList.add('show');
   } else bar.classList.remove('show');
 }
-function scoreOne(r) {
+// v114: Play or Pass is decided for the whole card at once. A race that has gone off keeps the call it had
+const heldCall = (n) => { const L = (S.st.locks || {})[n], sn = (S.st.snaps || {})[n]; return hasResult(n) && sn ? sn.call || null : pastPost({ number: n }) && L && L.snap ? L.snap.call || null : null; };
+function applyCalls() {
+  const held = {}; for (const r of S.card.races) { const c = heldCall(r.number); if (c) held[r.number] = c; }
+  const all = cardCalls(S.card.races, held); for (const r of S.card.races) r.call = all[r.number] || null;
+}
+function scoreOne(r) { scoreRaceNow(r); if (!S._bulk) applyCalls(); }
+function scoreRaceNow(r) {
   // v56: when the in-card adjustment applies, score once on plain defaults first so the page can mark races
   // whose picks it changed
   r.adj = null;
@@ -1071,6 +1080,7 @@ function snapshot(r) {
     v: 2, ver: APP_VER, at: Date.now(),
     order: r.ranked.map((h) => h.pgm), conf: r.confidence, under: r.undercard,
     plays: { exacta: playOf(r.exacta), trifecta: playOf(r.trifecta), superfecta: playOf(r.superfecta) },
+    call: r.call || null,   // v114: Play or Pass, with the tickets it called
     // v102 (Marshall, Dec 30): value goes by the top 3 now (vv 2). vw keeps the old win-price flags for studies.
     // the morning line's share of the pick and the win % sharpening it was made with (v103), so eras can be told apart
     blend: r.blend ?? null, sharpen: CAL_GAMMA,
@@ -1126,7 +1136,7 @@ function recordTicket(snap, kindName) {
   const o = [], seen = new Set();
   for (const p of snap.order) if (!seen.has(betNum(p))) { seen.add(betNum(p)); o.push(p); }
   if (o.length < 3) return null;
-  const pl = (snap.plays || {})[kindName] || {}, base = pl.combos ? pl.cost / pl.combos : 1;
+  const pl = (snap.plays || {})[kindName] || {}, cb = snap.call && snap.call.base && snap.call.base[kindName === 'exacta' ? 'ex' : 'tri'], base = cb || (pl.combos ? pl.cost / pl.combos : 1);
   const legs = kindName === 'exacta' ? [[o[0]], o.slice(1, 3)] : [[o[0]], o.slice(1, 4), o.slice(1, 4)];
   const combos = countCombos(legs);
   return { type: 'KEY', legs, combos, cost: combos * base };
@@ -1154,6 +1164,19 @@ function snapUnder(snap) {
   const u = underFlags(w.map(([p], i) => ({ pgm: p, own: own[i], mkt: mk[i], dec: ml.get(p)[1], t3: t3[i], mix: mix[i] })).sort((a, b) => b.mix - a.mix));
   return { good: u.good, bad: u.bad, mt3: new Map([...u.info].map(([p, x]) => [p, x.mt3])) };
 }
+// v114: how the calls did, and what the same keys would have done in the races we passed
+const PP_KEY = { ex: 'exacta', tri: 'trifecta', sf: 'superfecta' };
+function playPass(snap, fin, pay) {
+  const c = snap.call, o = [], seen = new Set(), out = [];
+  for (const p of snap.order) if (!seen.has(betNum(p))) { seen.add(betNum(p)); o.push(p); }
+  const add = (id, k, legs, base) => { const need = legs.length, hit = fin.length >= need ? legsHit(legs, fin) : null; if (hit == null || base == null) return; const cost = countCombos(legs) * base; if (!cost) return; out.push({ id, hit, cost, ret: pay && pay.fin ? ticketReturn(pay.ex, PP_KEY[k], legs, base) : null }); };
+  if (c.ex) add('ex', 'ex', c.ex.legs, c.ex.base); else if (o.length >= 3) add('exPass', 'ex', [o.slice(0, 1), o.slice(1, 3)], c.base.ex);
+  if (c.tri) add('tri', 'tri', c.tri.legs, c.tri.base); else if (o.length >= 4) add('triPass', 'tri', [o.slice(0, 1), o.slice(1, 4), o.slice(1, 4)], c.base.tri);
+  if (c.sf) add('sf', 'sf', c.sf.legs, c.sf.base);
+  // the lead from the same review, tracked without betting it: our pick over a good-value horse ranked 2nd to 5th
+  const g = o.slice(1, 5).filter((p) => ((snap.value || {}).good || []).includes(p)); if (c.stars >= 4 && g.length && snap.vv === 2) add('val', 'ex', [o.slice(0, 1), g], c.base.ex);
+  return out;
+}
 function gradeRace(snap, fin, played = null, pay = null) {
   const o = snap.order;
   // v61: a win bet on one half of a coupled entry (1 / 1A) cashes when either wins, so the bet counts as a win;
@@ -1163,7 +1186,7 @@ function gradeRace(snap, fin, played = null, pay = null) {
   row.called = {};   // the ticket the program called that night, for "Only bets I played"
   const tix = {};
   for (const k of ['exacta', 'trifecta', 'superfecta']) {
-    const pl = snap.plays[k];
+    const pl = k === 'superfecta' && snap.call ? (snap.call.sf ? { type: 'KEY', legs: snap.call.sf.legs, combos: countCombos(snap.call.sf.legs), cost: snap.call.sf.cost } : { type: 'PASS' }) : snap.plays[k];
     const hit = pl.type === 'PASS' || pl.type === 'N/A' ? null : pl.legs ? legsHit(pl.legs, fin) : oldPlayHit(k, pl, o, fin);
     row.called[k] = { hit, cost: hit == null ? 0 : pl.cost, ret: null };
     tix[k] = k === 'superfecta' ? pl : recordTicket(snap, k);
@@ -1174,6 +1197,7 @@ function gradeRace(snap, fin, played = null, pay = null) {
   // v35 (Marshall, Nov 29): longshot straight tickets removed site-wide — row.lsT/ls/ls_cost dropped along
   // with them. Snapshots saved before this change may still carry a `longshots` array; it's simply never
   // read now, so old Record data stays intact but no longer contributes anything to the summary.
+  row.pp = snap.call ? playPass(snap, fin, pay) : null;
   const uf = snapUnder(snap), v = uf || { good: [], bad: [] };
   row.good = v.good.length; row.good_w = v.good.filter((p) => p === fin[0]).length; row.good_itm = v.good.filter((p) => fin.slice(0, 3).includes(p)).length;
   row.bad = v.bad.length; row.bad_w = v.bad.filter((p) => p === fin[0]).length; row.bad_itm = v.bad.filter((p) => fin.slice(0, 3).includes(p)).length;
@@ -1205,7 +1229,7 @@ function gradeRace(snap, fin, played = null, pay = null) {
     const back = (k, t, hit) => (hit == null ? null : ticketReturn(pay.ex, k, t.legs, t.combos ? t.cost / t.combos : null));
     for (const k of ['exacta', 'trifecta', 'superfecta']) {
       row[k + '_ret'] = back(k, tix[k], row[k]);
-      row.called[k].ret = back(k, snap.plays[k], row.called[k].hit);
+      row.called[k].ret = back(k, k === 'superfecta' ? tix[k] : snap.plays[k], row.called[k].hit);
     }
     row.good_ret = v.good.reduce((a, p) => a + (p === fin[0] ? (winPrice(pay, p) || 0) : 0), 0);
     row.good_cost = v.good.length * 2;
@@ -1299,6 +1323,25 @@ const underTip = (h) => `${t3pct(h)}% to finish in the top 3. His odds alone say
 const underWord = (h) => (h.value === 'good' ? (h.value_big ? 'Big value under' : 'Good value under') : 'Poor value under');
 const valuePill = (r, p) => { const h = horseOf(r, p); return `<span class="pill ${h.value === 'bad' ? 'badv' : bigValue(h) ? 'value' : 'valn'}" title="${esc(underTip(h))}">${underWord(h)} #${PL(p)} · ${t3pct(h)}% top 3</span>`; };
 const valueOrder = (r) => [...r.value.good].sort((a, b) => bigValue(horseOf(r, b)) - bigValue(horseOf(r, a)));
+// ---- Play or Pass (v114) ----
+const PP_NAME = { ex: 'Exacta key', tri: 'Trifecta key', sf: 'Superfecta key' }, ppText = (t) => `#${PL(t.legs[0][0])} over ${t.legs[1].map((p) => `#${PL(p)}`).join(', ')}`;
+const ppPill = (r) => { const c = r.call; if (!c) return ''; return c.play ? `<span class="pill ppl">Play ${[c.ex ? 'exacta' : '', c.tri ? 'trifecta' : ''].filter(Boolean).join(' + ')}</span>` : `<span class="pill ppx" title="${esc(c.why)}">Pass${c.sf ? ', superfecta shot' : ''}</span>`; };
+const ppSettle = (r, k) => settleChip(r.number, k, r.call[k]);
+const YT_OF = { ex: 'exacta', tri: 'trifecta', sf: 'superfecta' };
+function playPassHtml(r) {
+  const c = r.call; if (!c) return '';
+  const mark = (k) => { const m = quickBet(r, YT_OF[k], ytOrder(r), ytName(r), stUnit(S.st)); if (!m || finOf(r.number).length) return ''; return ytList(S.st, r.number).some((x) => sameBet(x, m)) ? '<span class="note">On your YT Picks</span>' : `<button type="button" class="btn small" data-act="pp-yt" data-k="${k}" data-n="${r.number}">Add to YT Picks</button>`; };
+  const line = (k) => (c[k] ? `<div class="pp-l"><b>${PP_NAME[k]}</b><span>${ppText(c[k])}</span><span class="muted">${dollars(c[k].cost)}</span>${ppSettle(r, k)}${mark(k)}</div>` : '');
+  return `<section class="panel ppass ${c.play ? 'play' : 'pass'}" aria-label="Play or pass"><div class="pp-t">${c.play ? 'Play' : 'Pass'}</div><div class="pp-b">${c.play ? line('ex') + line('tri') : `<div>${esc(c.why)}</div>`}${c.sf ? `${line('sf')}<div class="note">The card's one superfecta, for a small shot. These rarely hit.</div>` : ''}</div></section>`;
+}
+function tonightPlaysHtml() {
+  const rs = S.card.races.filter((r) => r.call && (r.call.play || r.call.sf)); if (!S.card.races.some((r) => r.call)) return '';
+  const cell = (r, k) => (r.call[k] ? `${ppText(r.call[k])} <span class="muted">${dollars(r.call[k].cost)}</span>${ppSettle(r, k)}` : '');
+  const pl = rs.filter((r) => r.call.play), sf = rs.find((r) => r.call.sf), sum = (k) => rs.reduce((a, r) => a + (r.call[k] ? r.call[k].cost : 0), 0), pass = S.card.races.filter((r) => r.call && !r.call.play).map((r) => r.number);
+  return `<section class="panel plays tplays" aria-label="Tonight's plays"><div class="sum-head"><h2>Tonight's Plays</h2><span class="note">${pl.length ? `${dollars(sum('ex') + sum('tri'))} for all of them${sf ? `, plus ${dollars(sum('sf'))} for the superfecta` : ''}` : ''}</span></div>
+    ${pl.length ? `<div class="htable-wrap"><table class="rec pptab"><thead><tr><th>Race</th><th>Our pick</th><th>Exacta key</th><th>Trifecta key</th></tr></thead><tbody>${pl.map((r) => { const h = r.ranked[0]; return `<tr class="${finOf(r.number).length ? 'run' : ''}"><td><a href="#/race/${r.number}"><b>R${r.number}</b></a></td><td>#${PL(h.pgm)} ${esc(tc(h.name))} <span class="stars">${stars(r.confidence)}</span></td><td>${cell(r, 'ex')}</td><td>${cell(r, 'tri')}</td></tr>`; }).join('')}</tbody></table></div>` : '<p>No race is strong enough for an exacta or trifecta tonight.</p>'}
+    ${sf ? `<p class="pp-sf"><b>Superfecta shot:</b> <a href="#/race/${sf.number}">R${sf.number}</a> ${cell(sf, 'sf')}</p>` : ''}${pass.length ? `<p class="note">Pass: ${pass.map((n) => `R${n}`).join(', ')}</p>` : ''}</section>`;
+}
 function racePlaysHtml(r) {
   const t = r.trifecta;
   // v77: the ticket chips are a suggested bet, so they go with the rest of them under PICKS_ONLY. The value
@@ -1307,7 +1350,7 @@ function racePlaysHtml(r) {
   if (!PICKS_ONLY && r.exacta.conf) bits.push(`<span class="pill ${kind(t)}">EX ${esc(r.exacta.type.toLowerCase() + ' ' + r.exacta.text)} · ${r.exacta.conf}/5</span>`);
   for (const p of valueOrder(r).slice(0, 2)) bits.push(valuePill(r, p));
   for (const p of r.value.bad.slice(0, 1)) bits.push(valuePill(r, p));
-  return bits.join('');
+  return ppPill(r) + bits.join('');
 }
 
 // v61 (Marshall, Dec 19): the three richest races on the card get a highlighted card (ties at 3rd included)
@@ -1869,6 +1912,7 @@ function renderCard() {
   ${cardChangesHtml()}
   ${tonightHtml()}
   ${poolsHtml()}
+  ${tonightPlaysHtml()}
   ${playsHtml()}
   ${crossTrackRollup()}
   ${(() => { S._purseTop = topPurseRaces(c); return ''; })()}
@@ -1960,7 +2004,7 @@ function picksTableHtml() {
     const res = fin.length && snap ? ` <span class="pk-res">${pickResultHtml(snap, fin)}</span>` : '';
     const nt = !i && h.win_prob > WIN_MAX ? ' <span class="novalue" title="Picks this short have not covered their price in the Record">short price</span>' : '';
     return `<a class="pk${i ? '' : ' best'}${fin.length ? ' run' : ''}" href="#/race/${r.number}"><span class="pk-r">R${r.number}</span>
-      <span class="pk-m">${i ? '' : '<span class="pk-crown">Best pick</span>'}<b>#${PL(h.pgm)} ${esc(tc(h.name))}</b>${res}<span class="pk-s">ML ${esc(h.ml)} · our line ${esc(h.line)}${nt}${offFavHtml(r, true)}</span></span>
+      <span class="pk-m">${i ? '' : '<span class="pk-crown">Best pick</span>'}<b>#${PL(h.pgm)} ${esc(tc(h.name))}</b>${res}<span class="pk-s">ML ${esc(h.ml)} · our line ${esc(h.line)}${nt}${offFavHtml(r, true)}${r.call && r.call.play ? ' <span class="pill ppl">Play</span>' : ''}</span></span>
       <span class="pk-w"><b>${wpct(h)}%</b><span class="pk-bar"><i style="width:${Math.max(5, Math.round((100 * wpct(h)) / max))}%"></i></span><span class="stars">${stars(r.confidence)}</span></span></a>`;
   };
   return `<section class="panel plays" aria-label="Tonight's picks"><div class="sum-head"><h2>Tonight's Picks</h2><span class="note">strongest first · ${esc(weightsText(effMult()))}</span></div>
@@ -2807,7 +2851,7 @@ function resultStripHtml(r) {
 function raceTopHtml(r) {
   const rk = r.ranked, t = r.trifecta, ex = r.exacta;
   const pin = rk.length >= 3 ? `<div class="pinbar"><b>R${r.number}</b> <span class="pk">${rk.slice(0, 4).map((h, i) => (i === 0 ? `<b>#${PL(h.pgm)}</b> ${wpct(h)}%` : `#${PL(h.pgm)}`)).join(' · ')}</span><span class="pt">${ex.legs ? `Ex ${esc(tc(ex.type))} ${esc(ex.text)}` : ''}${t.legs ? ` · Tri ${esc(tc(t.type))} ${esc(t.text)}` : ''}</span></div>` : '';
-  return `${bannerHtml(r)}${resultStripHtml(r)}${coupledNoteHtml(r)}${ytPanelHtml(r)}${coreContendersHtml(r)}${PICKS_ONLY ? '' : betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
+  return `${bannerHtml(r)}${resultStripHtml(r)}${coupledNoteHtml(r)}${playPassHtml(r)}${ytPanelHtml(r)}${coreContendersHtml(r)}${PICKS_ONLY ? '' : betsHtml(r)}${fullRaceGridHtml(r)}${mlVsLineHtml(r)}${tripHtml(r)}<div class="why">${whyHtml(r)}</div>${pin}`;
 }
 function raceBodyHtml(r) {
   const sorted = sortedHorses(r);
@@ -3276,6 +3320,23 @@ function summarize(rows, onlyPlayed = false) {
   return { by, plays, triSplit, val, bands, winbet, goodbet, cal, cal3, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
 }
 const BANDS = ['Under 2-1', '2-1 to 7-2', '4-1 to 7-1', '8-1 and up'];
+// v114: are the new rules working? Only races called by them count
+function playPassRecord(rows) {
+  const xs = rows.flatMap((x) => x.pp || []), n = rows.filter((x) => x.pp).length;
+  const line = (id, l, cls = '') => { const g = xs.filter((x) => x.id === id), p = g.filter((x) => x.ret != null), c = p.reduce((a, x) => a + x.cost, 0), b = p.reduce((a, x) => a + x.ret, 0), d = b - c; return `<tr class="${cls}"><td>${l}</td><td>${g.filter((x) => x.hit).length}/${g.length}</td><td>${p.length ? dollars(c) : '—'}</td><td>${p.length ? dollars(b) : '—'}</td><td>${p.length ? `<span class="${d >= 0 ? 'ok' : 'no'}">${d >= 0 ? '+' : '−'}${dollars(Math.abs(d))}</span> <span class="muted">${d >= 0 ? '+' : '−'}${Math.abs(Math.round((100 * d) / c))}%</span>` : '—'}</td></tr>`; };
+  return `<div class="panel" style="margin-bottom:12px"><h3>Play or Pass</h3>${n ? `<div class="htable-wrap"><table class="rec"><thead><tr><th>Bet</th><th>Hit</th><th>Cost</th><th>Back</th><th>Profit</th></tr></thead><tbody>
+    ${line('ex', '<b>Exacta key</b>, races we played')}${line('exPass', 'Same key in races we passed', 'sub')}${line('tri', '<b>Trifecta key</b>, races we played')}${line('triPass', 'Same key in races we passed', 'sub')}${line('sf', '<b>Superfecta shot</b>, one a card')}${line('val', 'Our pick over a good-value horse, not bet, only tracked', 'sub')}</tbody></table></div>
+    <p class="note">${n} race${n === 1 ? '' : 's'} since these rules began in Version 114. The passed lines show what sitting out saved or cost. Cost, back and profit count races with payouts.</p>` : '<p class="note">Fills in with races graded from Version 114 on, so the new rules get a fair test.</p>'}</div>`;
+}
+// the across bets he marks, beside the same money bet to win only
+function bestBetRecord(states) {
+  const g = states.flatMap(([k, st]) => (st && ytCount(st) ? gradeTrack({ track: k.split('|')[0], date: k.split('|')[1], st, unit: 6, tidy: tc }).bets.map((b) => ({ b, pay: (st.payouts || {})[b.n] })) : [])).filter(({ b, pay }) => pay && isAcross(b.m) && counted(b) && b.cost === betCost(b.m));
+  const line = (kind, l) => { const xs = g.filter(({ b }) => b.m.kind === kind); if (!xs.length) return ''; const c = xs.reduce((a, { b }) => a + b.cost, 0), row = (name, back, hit) => { const d = back - c; return `<tr><td>${name}</td><td>${hit}/${xs.length}</td><td>${dollars(c)}</td><td>${dollars(back)}</td><td><span class="${d >= 0 ? 'ok' : 'no'}">${d >= 0 ? '+' : '−'}${dollars(Math.abs(d))}</span> <span class="muted">${d >= 0 ? '+' : '−'}${Math.abs(Math.round((100 * d) / c))}%</span></td></tr>`; };
+    const won = xs.filter(({ b }) => b.fin.length && betNum(b.fin[0]) === betNum(b.m.o[0])), wb = won.reduce((a, { b, pay }) => a + ((winPrice(pay, b.m.o[0]) || 0) * b.cost) / 2, 0);
+    return row(`<b>${l}</b>, across the board`, xs.reduce((a, { b }) => a + b.back, 0), xs.filter(({ b }) => b.back > 0).length) + row('Same money to win only', wb, won.length); };
+  const body = line('best', 'Best bets') + line('atb', 'Across the Board bets');
+  return `<div class="panel" style="margin-top:12px"><h3>Best bets: across or win only</h3>${body ? `<div class="htable-wrap"><table class="rec"><thead><tr><th>Bet</th><th>Cashed</th><th>Cost</th><th>Back</th><th>Profit</th></tr></thead><tbody>${body}</tbody></table></div><p class="note">The bets you marked on YT Picks, at the size you bet them. The second line puts the same money on the same horses to win.</p>` : '<p class="note">Fills in once the best bets you mark on YT Picks have results and payouts.</p>'}</div>`;
+}
 function recordTables(sum, rows) {
   const conf = Object.entries(sum.by).sort((a, b) => b[0] - a[0]).map(([c, v]) => `<tr><td><span class="stars">${stars(+c)}</span> ${c}/5</td><td>${v.w}/${v.n}</td><td>${Math.round((100 * v.w) / v.n)}%</td><td>${v.itm}/${v.n}</td></tr>`).join('');
   const label = sum.onlyPlayed ? { exacta: 'Exacta', trifecta: 'Trifecta', superfecta: 'Superfecta' }
@@ -3392,7 +3453,7 @@ function renderRecord() {
   <div class="toolbar"><div class="seg" role="group" aria-label="Which results">${S.key ? `<button data-rectab="card" class="${tab === 'card' ? 'on' : ''}">This card · ${cur.length}</button>` : ''}<button data-rectab="all" class="${tab === 'all' ? 'on' : ''}">All cards · ${all.length}</button></div>
     <div class="seg" role="group" aria-label="Which bets"><button data-recplayed="0" class="${op ? '' : 'on'}">Every suggested bet</button><button data-recplayed="1" class="${op ? 'on' : ''}">Only bets I played</button></div></div>
   ${op ? '<p class="note">Showing only tickets you ticked <b>played</b> on the race pages (or with “Mark these as played” on the bet slip).</p>' : ''}
-  ${recordTables(summarize(rows, op), rows)}
+  ${op ? '' : playPassRecord(rows)}${recordTables(summarize(rows, op), rows)}${op ? '' : bestBetRecord(tab === 'card' ? [[S.key, S.st]] : allStates())}
   ${rows.length && !op ? splitsHtml(rows, tab === 'all') : ''}
   ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th><th>It paid</th><th>Returned</th></tr></thead><tbody>${tickets.map((t) => { const ret = pickReturn(t); return `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td><td class="pk-paid">${pickPaidHtml(t)}</td><td>${ret == null ? '<span class="muted">—</span>' : dollars(ret)}</td></tr>`; }).join('')}</tbody></table>
     <p class="note"><b>It paid</b> is the official payout for that sequence, whether or not we played it — so a pass can be judged against what sitting out cost. <b>Cost</b> and <b>Returned</b> are what our own selections would have staked and brought back, which on a <b>PASS</b> is what the call was worth rather than money won.</p></div>` : ''}
@@ -3640,14 +3701,15 @@ function buildPrint() {
   const bp = [...ranked].sort((a, b) => (b.ranked[0].win_cal ?? b.ranked[0].win_prob) - (a.ranked[0].win_cal ?? a.ranked[0].win_prob))[0];
   const mxp = bp ? Math.max(1, wpct(bp.ranked[0])) : 1;
   const vals = (r, list) => list.map((p) => { const h = horseOf(r, p); return `<div${bigValue(h) ? ' class="gv"' : ''}>#${PL(p)} ${esc(h.ml)} · ${t3pct(h)}% top 3</div>`; }).join('') || '<span class="faint">—</span>';
+  const ppPrint = (r) => { const q = r.call; if (!q) return ''; const l = ['ex', 'tri', 'sf'].filter((k) => q[k]).map((k) => `${PP_NAME[k].replace(' key', '')} ${ppText(q[k])}`); return `<b>${q.play ? 'Play' : 'Pass'}</b>${l.length ? `<br>${l.join('<br>')}` : ''}`; };
   const picksPage = () => `<section class="pp cover picksum">${head('Tonight\'s picks')}
     ${bp ? `<div class="ps-best"><span class="ps-lbl">Best pick</span><b>Race ${bp.number} · #${PL(bp.ranked[0].pgm)} ${esc(tc(bp.ranked[0].name))}</b><span>${wpct(bp.ranked[0])}% to win · ML ${esc(bp.ranked[0].ml)} · our line ${esc(bp.ranked[0].line)}</span></div>` : ''}
     ${poolsLeft(c).map((x) => `<div class="ps-pool"><b>${esc(poolTitle(x))}</b> ${poolDetail(x)}</div>`).join('')}
-    <table><thead><tr><th>Race</th><th>Post</th><th>Our pick</th><th>Win %</th><th>Strength</th><th>Then</th><th>Good value under</th><th>Poor value under</th></tr></thead><tbody>
+    <table><thead><tr><th>Race</th><th>Post</th><th>Our pick</th><th>Win %</th><th>Strength</th><th>Then</th><th>Play or pass</th><th>Good value under</th><th>Poor value under</th></tr></thead><tbody>
     ${ranked.map((r) => { const h = r.ranked[0]; return `<tr class="${r === bp ? 'hi' : ''}"><td><b class="ps-n">${r.number}</b></td><td>${esc(r.post_time || '')}<br><span class="muted">${esc(tc(r.gait))}</span></td>
       <td><b>#${PL(h.pgm)} ${esc(tc(h.name))}</b><br><span class="muted">ML ${esc(h.ml)} · our line ${esc(h.line)}</span> ${offFavHtml(r, true)}</td>
       <td><b>${wpct(h)}%</b><div class="ps-bar"><i style="width:${Math.max(4, Math.round((100 * wpct(h)) / mxp))}%"></i></div></td><td><span class="stars">${stars(r.confidence)}</span></td>
-      <td>${r.ranked.slice(1, 5).map((x) => `#${PL(x.pgm)}`).join(' · ')}</td><td>${vals(r, valueOrder(r))}</td><td>${vals(r, r.value.bad).replace(/ class="gv"/g, '')}</td></tr>`; }).join('')}
+      <td>${r.ranked.slice(1, 5).map((x) => `#${PL(x.pgm)}`).join(' · ')}</td><td>${ppPrint(r)}</td><td>${vals(r, valueOrder(r))}</td><td>${vals(r, r.value.bad).replace(/ class="gv"/g, '')}</td></tr>`; }).join('')}
     </tbody></table></section>`;
   const root = $('#print');
   root.innerHTML = races + (PICKS_ONLY ? picksPage() : page1 + page2);
@@ -3729,6 +3791,7 @@ function picksText() {
     L.push(`  Top 5: ${rk.slice(0, 5).map((x) => PL(x.pgm)).join('-')}`);
     const ex = r.exacta && r.exacta.legs ? `Ex ${tc(r.exacta.type)} ${r.exacta.text}` : '';
     const tri = r.trifecta && r.trifecta.legs ? `Tri ${tc(r.trifecta.type)} ${r.trifecta.text}` : '';
+    if (r.call) { const q = ['ex', 'tri', 'sf'].filter((k) => r.call[k]).map((k) => `${PP_NAME[k]} ${ppText(r.call[k])}`); L.push(`  ${r.call.play ? 'Play' : 'Pass'}${q.length ? `: ${q.join(' · ')}` : ''}`); }
     if ((ex || tri) && !PICKS_ONLY) L.push(`  ${[ex, tri].filter(Boolean).join(' · ')}`);
     const gv = r.value.good.map((p) => { const x = horseOf(r, p); return `#${PL(p)} ${x.ml} (${t3pct(x)}% top 3)`; });
     if (gv.length) L.push(`  Good value under: ${gv.join(', ')}`);
@@ -3900,6 +3963,7 @@ document.addEventListener('click', (e) => {
   if (act === 'vt-copy') { navigator.clipboard.writeText($('#vidTitle').value.trim()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy title'; }, 1500); }).catch(() => $('#vidTitle').select()); return; }
   if (act === 'vt-thumb') { vidThumb(); return; }
   if (act === 'vt-shorts') { vidShortsSave(); return; }
+  if (act === 'pp-yt') { const n = +t.dataset.n, q = raceOf(n), m = q && quickBet(q, YT_OF[t.dataset.k], ytOrder(q), ytName(q), stUnit(S.st)); if (m && !ytList(S.st, n).some((x) => sameBet(x, m))) { ytAdd(q, m); render(); } return; }
   if (act === 'vt-picks') { vidPicksSave(t.dataset.k); return; }
   if (act === 'obs-set') { obsSet(t); return; }
   if (act === 'obs-off') { LS.del(OBS_KEY); render(); return; }
