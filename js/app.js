@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=109';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=110';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,13 +8,13 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=109';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=109';
-import { openRecording, recording, buildSlides, chosen, say } from './record.js?v=109';
-import { pagesToPdf } from './pdf.js?v=109';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=109';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=109';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=109';
+} from './engine.js?v=110';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=110';
+import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=110';
+import { pagesToPdf } from './pdf.js?v=110';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=110';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=110';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=110';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1595,39 +1595,86 @@ const newsKey = (d = S.card.date) => `hh:news:${d}`, newsAll = () => LS.get(news
 const newsUrl = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : `https://${u}`); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x.href : ''; } catch { return ''; } };
 const NEWS_SRC = { 'drf.com': 'Daily Racing Form', 'ustrottingnews.com': 'USTA Harness Racing News', 'ustrotting.com': 'US Trotting Association', 'harnessracingupdate.com': 'Harness Racing Update', 'harnesslink.com': 'Harnesslink', 'standardbredcanada.ca': 'Standardbred Canada' };
 const newsSrc = (u) => { const x = newsUrl(u || ''); if (!x) return ''; const h = new URL(x).hostname.replace(/^www\d?\./, ''), k = Object.keys(NEWS_SRC).find((d) => h === d || h.endsWith(`.${d}`)); return k ? NEWS_SRC[k] : h; };
-const newsReady = () => newsAll().filter((x) => x.h).map((x) => ({ h: x.h, src: x.src || newsSrc(x.url), url: x.url || '', pts: (x.pts || '').split('\n').map((t) => t.replace(/^[-•*]\s*/, '').trim()).filter(Boolean).slice(0, 5), note: x.note || '' }));
+// a story only goes in the video with its link: the article is always credited (Marshall, Dec 30)
+const newsReady = () => newsAll().filter((x) => x.h && x.url).map((x) => ({ h: x.h, src: x.src || newsSrc(x.url), url: x.url || '', pts: (x.pts || '').split('\n').map((t) => t.replace(/^[-•*]\s*/, '').trim()).filter(Boolean).slice(0, 5), note: x.note || '' }));
 function newsHtml() {
   const xs = newsAll();
-  return `<h3>News</h3><p class="note">Say it in your own words, and don't paste from the article. The card names the source and the link goes in your description.</p>
-    ${xs.map((x, i) => `<div class="vn" data-vn="${i}"><input class="txt" data-vnk="h" maxlength="110" value="${esc(x.h || '')}" placeholder="Headline, in your own words" aria-label="Headline"><div class="two"><input class="txt" data-vnk="url" value="${esc(x.url || '')}" placeholder="Link to the article" aria-label="Link"><input class="txt" data-vnk="src" maxlength="50" value="${esc(x.src || '')}" placeholder="${esc(newsSrc(x.url) || 'Source')}" aria-label="Source"></div>
-      <textarea data-vnk="pts" placeholder="Key points, one on each line" aria-label="Key points">${esc(x.pts || '')}</textarea><input class="txt" data-vnk="note" maxlength="300" value="${esc(x.note || '')}" placeholder="Private note, only in your notes window" aria-label="Private note">
+  return `<h3>News</h3><p class="note">Every story needs its article link. The card names the source and the link goes in your description. Keep the wording your own.</p>
+    <textarea class="vpaste" data-vnpaste placeholder="Paste a news card from Claude here. It turns into a story you can edit." aria-label="Paste a news card"></textarea><p class="note" id="vnMsg" role="status"></p>
+    ${xs.map((x, i) => `<div class="vn" data-vn="${i}"><input class="txt" data-vnk="h" maxlength="110" value="${esc(x.h || '')}" placeholder="Headline, in your own words" aria-label="Headline"><div class="two"><input class="txt" data-vnk="url" value="${esc(x.url || '')}" placeholder="Link to the article" aria-label="Link"><input class="txt" data-vnk="src" maxlength="80" value="${esc(x.src || '')}" placeholder="${esc(newsSrc(x.url) || 'Source')}" aria-label="Source"></div>
+      ${x.h && !x.url ? '<p class="note vneed">Add the article link and this story will go in the video.</p>' : ''}<textarea data-vnk="pts" placeholder="Key points, one on each line, up to 5" aria-label="Key points">${esc(x.pts || '')}</textarea><input class="txt" data-vnk="note" maxlength="300" value="${esc(x.note || '')}" placeholder="Private note, only in your notes window" aria-label="Private note">
       <div class="row">${i ? '<button type="button" class="btn small" data-act="vn-up">Move up</button>' : ''}<button type="button" class="btn small" data-act="vn-del">Remove</button></div></div>`).join('')}
     <button type="button" class="btn small" data-act="vn-add">Add a story</button>`;
+}
+// news cards written out in a chat: Headline / Link / Source / Note lines, everything else after a headline is a key point
+function newsParse(txt) {
+  const out = []; let x = null;
+  for (const raw of String(txt).split(/\r?\n/)) {
+    const l = raw.replace(/\*\*|^`+|`+$/g, '').trim(); if (!l) continue;
+    const m = l.match(/^(headline|link|source|points?|key points|note)\s*:\s*(.*)$/i), k = m ? m[1].toLowerCase() : '', v = m ? m[2].trim() : '';
+    if (k === 'headline') { x = { h: v.slice(0, 110), url: '', src: '', pts: '', note: '' }; out.push(x); continue; }
+    if (!x) continue;
+    if (k === 'link') { const u = v.match(/\((https?:[^)\s]+)\)/); x.url = newsUrl(u ? u[1] : v.replace(/^<|>$/g, '')); }
+    else if (k === 'source') x.src = v.slice(0, 80);
+    else if (k === 'note') x.note = v.slice(0, 300);
+    else { const p = (m ? v : l).replace(/^[-•*]\s*/, '').trim(); if (p) x.pts += (x.pts ? '\n' : '') + p; }
+  }
+  return out.filter((y) => y.h);
+}
+function newsPaste(txt) {
+  const got = newsParse(txt); if (!got.length) return false;
+  let n = 0; newsEdit((xs) => { for (const x of got) { const i = xs.findIndex((y) => (x.url && y.url === x.url) || (y.h === x.h && (!x.url || !y.url))); if (i >= 0) xs[i] = x; else xs.push(x); n++; } });
+  render(); const el = $('#vnMsg'), miss = got.filter((x) => !x.url).length;
+  if (el) el.textContent = `${n} stor${n === 1 ? 'y' : 'ies'} added.${miss ? ` ${miss} still need${miss === 1 ? 's' : ''} an article link.` : ''}`;
+  return true;
+}
+// ---- chapters: timed by the recording view, kept with the date, and his to edit ----
+const chapKey = () => `hh:chap:${S.card.date}`;
+const chapLine = (l) => { const m = l.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})\s+(.+)$/); return m ? [(+m[1] || 0) * 3600 + +m[2] * 60 + +m[3], m[4]] : null; };
+const chapTime = (s) => (s < 3600 ? mmss(s) : `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`);
+const chapText = (xs) => xs.map(([s, n]) => `${chapTime(s)} ${n}`).join('\n');
+const chapList = () => ((LS.get(chapKey(), {}) || {}).text || '').split('\n').map(chapLine).filter(Boolean);
+const chapGood = (xs) => xs.length >= 3 && xs[0][0] === 0 && xs.every((x, i) => !i || x[0] - xs[i - 1][0] >= 10);
+function chapSave({ log, end, started }) {
+  const old = LS.get(chapKey(), null), xs = chaptersFrom(log, end).map(([s, n]) => [s, n.length > 90 ? `${n.slice(0, 89).trim()}…` : n]);
+  // looking through the cards later doesn't replace the times from a real recording
+  if (xs.length < 2 || end < 60 || (old && old.started && !started)) return;
+  LS.set(chapKey(), { text: chapText(xs), started }); S.prefs.vsetOpen = true; render();
+}
+function chapHtml() {
+  const c = LS.get(chapKey(), null), xs = chapList();
+  if (!c) return '<h3>Chapters</h3><p class="note">Press S in the recording view when you start recording in OBS. Your chapter times show up here when you close it, with one for each track.</p>';
+  return `<h3>Chapters</h3>${c.started ? '' : '<p class="note">The clock wasn\'t started, so these count from when you opened the recording view.</p>'}<textarea class="vlinks chap" data-chap aria-label="Chapters">${esc(c.text)}</textarea>
+    ${chapGood(xs) ? '' : '<p class="note vneed">YouTube needs at least 3 chapters, the first at 0:00, and 10 seconds or more in each. These stay out of the description until then.</p>'}
+    <div class="row"><label class="note">Cut or added time at the start? Move the rest by <input class="txt num" type="number" step="1" id="chapBy" value="0"> seconds</label><button type="button" class="btn small" data-act="ch-shift">Move</button><button type="button" class="btn small" data-act="ch-del">Clear</button></div>`;
 }
 // everything about the video that isn't a pick, folded away so the picks stay near the top
 function vidSetupHtml() {
   const n = newsAll().length;
-  return `<details class="panel vset" ${S.prefs.vsetOpen ? 'open' : ''}><summary><b>Video setup</b> <span class="muted">channel name, news${n ? ` (${n} stor${n === 1 ? 'y' : 'ies'})` : ''} and description</span></summary>
+  return `<details class="panel vset" ${S.prefs.vsetOpen ? 'open' : ''}><summary><b>Video setup</b> <span class="muted">look, news${n ? ` (${n} stor${n === 1 ? 'y' : 'ies'})` : ''}, chapters and description</span></summary>
     <div class="ytchan"><label>Channel name <input class="txt" type="text" maxlength="40" value="${esc(S.prefs.ytChan || '')}" data-ytchan placeholder="Shown before the picks"></label></div>
+    <div class="ytchan"><label>Background <select data-rvlook>${[['green', 'Green'], ['light', 'Light'], ['dark', 'Black']].map(([k, l]) => `<option value="${k}" ${(S.prefs.rvLook || 'green') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     ${newsHtml()}
+    ${chapHtml()}
     <h3>Description</h3><label class="note" for="ytLinks">Links for every video, such as your Google Sheet. One on each line.</label><textarea class="vlinks" id="ytLinks" data-ytlinks>${esc(S.prefs.ytLinks || '')}</textarea>
-    <button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, the stories with their links, and every bet.</span></details>`;
+    <button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span></details>`;
 }
 function newsEdit(fn) { const xs = newsAll(); LS.set(newsKey(), fn(xs) || xs); }
 // the text for the video's description: his standing links, the stories with their links, and every bet
 function vidDescription() {
   const ts = vidTracks(), news = newsReady().filter((x) => x.url), L = [`Harness racing picks for ${S.card.date}`, ''];
   if (S.prefs.ytLinks) L.push(S.prefs.ytLinks.trim(), '');
-  if (news.length) { L.push('Stories we talked about:'); for (const x of news) L.push(`${x.h}${x.src ? ` (${x.src})` : ''}`, x.url); L.push(''); }
+  const ch = chapList(); if (chapGood(ch)) L.push('Chapters:', chapText(ch), '');
+  if (news.length) { L.push('Articles we talked about:'); for (const x of news) L.push(`${x.h}${x.src ? ` (${x.src})` : ''}`, x.url); L.push(''); }
   for (const t of ts) { L.push(`${t.track}, ${t.units}`); for (const k of ['s', 'x']) for (const r of t.rows.filter((y) => y.k === k)) L.push(`${r.title}: ${r.text}, ${r.units}`); L.push(''); }
   if (ts.length) L.push(`Total: ${vidTotal(ts)}. 1 unit is 1% of the bankroll.`);
   L.push('These are opinions, not guarantees. Please bet responsibly.');
-  return L.join('\n');
+  return L.join('\n').replace(/[<>]/g, '');   // YouTube won't save a description with angle brackets
 }
 function vidOpen(key = null, n = null) {
   const ts = vidTracks(), news = newsReady(); if (!ts.length && !news.length) return;
   const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), news }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
-  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK });
+  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: chapSave });
 }
 
 // v98: marked bets for this date, to load on another computer
@@ -3740,6 +3787,8 @@ document.addEventListener('click', (e) => {
   if (t.dataset.vd) { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') !== 'true'); vidSave(t.closest('.vd')); return; }
   if (t.dataset.vdf) { const box = t.closest('.vd'), n = +box.dataset.vdn; ytEdit(ytKeyOf(box), (st) => { st.ytv = { ...(st.ytv || {}), [n]: { f: +t.dataset.vdf } }; }); ytRefresh(); return; }
   if (act === 'vd-open') { vidOpen(); return; }
+  if (act === 'ch-del') { LS.del(chapKey()); render(); return; }
+  if (act === 'ch-shift') { const by = Math.round(+$('#chapBy').value || 0), c = LS.get(chapKey(), null); if (c && by) { LS.set(chapKey(), { ...c, text: chapText(chapList().map(([s, n], i) => [i ? s + by : 0, n]).filter((x, i) => !i || x[0] > 0)) }); render(); } return; }
   if (act === 'vn-add') { newsEdit((xs) => [...xs, {}]); render(); const l = [...document.querySelectorAll('[data-vnk="h"]')].pop(); if (l) l.focus(); return; }
   if (act === 'vn-del' || act === 'vn-up') { const i = +t.closest('[data-vn]').dataset.vn; newsEdit((xs) => { if (act === 'vn-del') xs.splice(i, 1); else xs.splice(i - 1, 0, ...xs.splice(i, 1)); return xs; }); render(); return; }
   if (act === 'vd-desc') { const txt = vidDescription(); navigator.clipboard.writeText(txt).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy description'; }, 1500); }, () => prompt('Copy this:', txt)); return; }
@@ -3921,6 +3970,9 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.ytdsize != null) { if (S._ytd) S._ytd.base = +t.value; ytPanelDraw(); return; }
   if (t.dataset.ytnote) return;
   if (t.dataset.vnk) { const i = +t.closest('[data-vn]').dataset.vn, k = t.dataset.vnk; newsEdit((xs) => { xs[i] = { ...xs[i], [k]: k === 'url' ? newsUrl(t.value.trim()) : t.value.trim() }; return xs; }); if (k === 'url') { t.value = newsAll()[i].url; t.closest('.vn').querySelector('[data-vnk="src"]').placeholder = newsSrc(t.value) || 'Source'; } return; }
+  if (t.dataset.rvlook != null) { S.prefs.rvLook = t.value; LS.set(PREF_KEY, S.prefs); return; }
+  if (t.dataset.chap != null) { LS.set(chapKey(), { ...LS.get(chapKey(), {}), text: t.value.trim() }); render(); return; }
+  if (t.dataset.vnpaste != null) { const v = t.value.trim(); t.value = ''; if (v && !newsPaste(v)) $('#vnMsg').textContent = "That doesn't look like a news card. It needs a line that starts with Headline:"; return; }
   if (t.dataset.ytlinks != null) { S.prefs.ytLinks = t.value.trim(); LS.set(PREF_KEY, S.prefs); return; }
   if (t.dataset.vdown != null) { vidSave(t.closest('.vd')); return; }
   if (t.dataset.ytchan != null) { S.prefs.ytChan = t.value.trim().slice(0, 40); LS.set(PREF_KEY, S.prefs); return; }
@@ -4012,6 +4064,7 @@ document.addEventListener('toggle', (e) => {
   if (t.matches && t.matches('details.slip')) { S.prefs.slipOpen = t.open; LS.set(PREF_KEY, S.prefs); }
 }, true);
 
+document.addEventListener('paste', (e) => { const t = e.target; if (t && t.dataset && t.dataset.vnpaste != null) setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.notes) { S.st.notes[t.dataset.notes] = t.value; saveState(); }
