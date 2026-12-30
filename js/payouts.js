@@ -34,7 +34,7 @@ export function comboLegs(combo) {
   return parts.map((p) => p.split(',').map((x) => parseInt(x, 10)).filter(Number.isFinite)).filter((l) => l.length);
 }
 
-// Returns { races: { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…],
+// Returns { races: { [raceNo]: { fin: [pgm…], wps: [[pgm, win, place, show]…], ex: [{ key, name, base, combo, legs, pay }…], scr: [name…], ran: [name…],
 //                                 names: { [pgm]: horse name }, track, date } },
 //           skipped: [raceNo…] }, or null when the text doesn't look like an OTB results page.
 // v63 (Marshall, Dec 19): a race that hasn't gone off yet is listed on the same page as "# Horse M/L Odds" with the
@@ -52,7 +52,7 @@ export function parseOtb(text) {
     const lines = block.split('\n');
     const fin = [], wps = [], ex = [];
     const names = {};
-    let scr = [];
+    let scr = [], ran = [];
     // v65 (Marshall, Dec 19): each block names its own track and date — "Woodbine (H) · ONE MILE · Purse $15,000 ·
     // Post 6:30 PM · 12/19/2026". Carried through so the app can check the paste against the card that's loaded:
     // pasting the right page onto the wrong card is the one way a correct finish still lands on the wrong horses.
@@ -75,7 +75,7 @@ export function parseOtb(text) {
       if (!t) continue;
       if (/^Bet Type\b/i.test(t)) { inPay = true; continue; }
       if (/^Scratches?\s*:/i.test(t)) { scr = t.replace(/^Scratches?\s*:\s*/i, '').split(/\s*,\s*/).filter(Boolean); continue; }
-      if (/^(Also Ran|Watch|Conditions)\b/i.test(t)) { if (/^Also Ran/i.test(t)) inPay = false; continue; }
+      if (/^(Also Ran|Watch|Conditions)\b/i.test(t)) { if (/^Also Ran\s*:/i.test(t)) ran = t.replace(/^Also Ran\s*:\s*/i, '').split(/\s*,\s*/).filter(Boolean); if (/^Also Ran/i.test(t)) inPay = false; continue; }
       if (inPay) {
         // "$2  Exacta\t4-6\t$39.70" — also tolerate runs of spaces instead of tabs
         const cells = raw.split(/\t+|\s{2,}/).map((x) => x.trim()).filter(Boolean);
@@ -111,7 +111,7 @@ export function parseOtb(text) {
       }
     }
     const paid = ex.length > 0 || wps.some((w) => w[1] != null || w[2] != null || w[3] != null);
-    if (fin.length >= 2 && paid) out[n] = { fin, wps, ex, scr, names, track, date };
+    if (fin.length >= 2 && paid) out[n] = { fin, wps, ex, scr, ran, names, track, date };
     else skipped.push(n);
   }
   return Object.keys(out).length || skipped.length ? { races: out, skipped } : null;

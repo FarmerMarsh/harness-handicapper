@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=115';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=116';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,16 +8,16 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=115';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=115';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=115';
-import { obsConnect, obsScenes } from './obs.js?v=115';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=115';
-import { cardCalls } from './calls.js?v=115';
-import { pagesToPdf } from './pdf.js?v=115';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=115';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=115';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=115';
+} from './engine.js?v=116';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=116';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=116';
+import { obsConnect, obsScenes } from './obs.js?v=116';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=116';
+import { cardCalls } from './calls.js?v=116';
+import { pagesToPdf } from './pdf.js?v=116';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=116';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=116';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=116';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1894,6 +1894,13 @@ async function ytExport() {
     paths.push(await saveBlob(new Blob([make(date, g, now)], { type: /Csv/.test(k) ? 'text/csv' : 'text/markdown' }), name, 'export'));
   }
   msg.textContent = DESK ? `Saved: ${paths.join(', ')}` : `Downloaded ${files.map(([, n]) => n).join(', ')}.${files.length > 1 ? ' If only one arrived, allow multiple downloads for this site and try again.' : ''}`;
+  // v116: a scratch the results page doesn't name and nobody ticked would be graded as a loss, so say which ones were found
+  if (end === 'results') {
+    const all = g.flatMap((t) => t.bets.map((b) => [t, b])), at = ([t, b]) => `${t.track} race ${betWhere(b.m, b.n)}, ${betText(b.m, true)}`;
+    const back = all.filter(([, b]) => b.status === 'refund').map(at), cut = all.filter(([, b]) => b.status !== 'refund' && b.notes.some((x) => /scratched/.test(x))).map(at), open = all.filter(([, b]) => !counted(b) && b.status !== 'refund').length;
+const odd = all.filter(([, b]) => (b.unseen || []).length).map((x) => `${at(x)}${x[1].m.o.length > 1 ? ` (${x[1].unseen.map((p) => `#${PL(p)}`).join(', ')})` : ''}`);
+    msg.innerHTML = `${esc(msg.textContent)}<br><b>Scratches in your bets:</b> ${back.length || cut.length ? [...back.map((x) => `${esc(x)} (refunded)`), ...cut.map((x) => `${esc(x)} (that horse taken out)`)].join('; ') : 'none'}.${odd.length ? `<br><b class="no">Check these. The horse isn't anywhere on the results page:</b> ${odd.map(esc).join('; ')}. If he scratched, open Scratches on his race page, mark him and export again. Until then he counts as a loss.` : ''}${open ? `<br>${open} bet${open === 1 ? '' : 's'} not settled yet.` : ''}`;
+  }
 }
 function renderCard() {
   const c = S.card;

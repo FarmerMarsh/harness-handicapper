@@ -2,7 +2,7 @@ bet_id,date,track,race,post_time,pick_of_the_day,bet,horses,bet_size,cost,units,
 20270101-SAMPLE-R1-BEST-1,2027-01-01,Sample Raceway,1,6:00,yes,Best bet,#3 Test Track Tina,4,12,2,6,Cashed,"#3, #1, #2, #5",27.2,15.2,4.5333,2.5333,Drops in class,,"win $14.40, place $7.60, show $5.20",2027-01-01 10:05,2027-01-02 09:30
 20270101-SAMPLE-R2-TRIBOX-1,2027-01-01,Sample Raceway,2,6:20,no,Trifecta box,"#1 Sample Star, #2 Paper Moon Pat, #4 Demo Dan",1,6,1,6,Lost,"#6, #1, #2, #4",0,-6,0,-1,,,,2027-01-01 10:05,2027-01-02 09:30
 20270101-SAMPLE-R3-TRIBOX-1,2027-01-01,Sample Raceway,3,6:40,no,Trifecta box,"#2 Paper Moon Pat, #5 Example Earl, #6 Mock Trotter",0.5,3,0.5,6,Cashed,"#5, #2, #6, #1",24,21,4,3.5,,,,2027-01-01 10:05,2027-01-02 09:30
-20270101-SAMPLE-R3-WIN-1,2027-01-01,Sample Raceway,3,6:40,no,Win,#7 Placeholder Pete,2,0,0,6,Refunded,"#5, #2, #6, #1",0,0,0,0,,,,2027-01-01 10:05,2027-01-02 09:30
+20270101-SAMPLE-R3-WIN-1,2027-01-01,Sample Raceway,3,6:40,no,Win,#7 Placeholder Pete,2,0,0,6,Refunded,"#5, #2, #6, #1",0,0,0,0,,,#7 scratched,2027-01-01 10:05,2027-01-02 09:30
 20270101-SAMPLE-R3-ATB-1,2027-01-01,Sample Raceway,3,6:40,no,Across the board,#5 Example Earl,2,6,1,6,Cashed,"#5, #2, #6, #1",11.4,5.4,1.9,0.9,,,"win $6.00, place $3.00, show $2.40",2027-01-01 10:05,2027-01-02 09:30
 20270101-SAMPLE-R4-EXKEY-1,2027-01-01,Sample Raceway,4,7:00,no,Exacta key,"#4 Demo Dan over #1 Sample Star, #2 Paper Moon Pat",2,4,0.6667,6,Cashed,"#4, #2, #1, #3",36.8,32.8,6.1333,5.4667,,bet size changed from $1.00 to $2.00 after the picks export,,2027-01-01 10:05,2027-01-02 09:30
 20270101-SAMPLE-R4-PLACE-1,2027-01-01,Sample Raceway,4,7:00,no,Place,#2 Paper Moon Pat,2,2,0.3333,6,Cashed,"#4, #2, #1, #3",4,2,0.6667,0.3333,,added after the picks export,,,2027-01-02 09:30

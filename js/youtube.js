@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=115';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=115';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=115';
+import { pgmLabel, betNum } from './parse.js?v=116';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=116';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=116';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -169,6 +169,13 @@ function scratched(card, st, n, names) {
   const all = [...names.keys()].map(Number);
   return new Set([...gone].filter((p) => !all.some((q) => betNum(q) === betNum(p) && !gone.has(q))).map((p) => betNum(p)));
 }
+// v116: the results page names the finishers, the also-rans and the scratches. A horse in none of them probably scratched
+// without being listed. Only asked when the page has an also-ran list, so an old or partial paste never raises it
+function unlisted(pay, o, names) {
+  if (!pay || !(pay.ran || []).length || (pay.fin || []).length > 4) return [];
+  const seen = new Set([...Object.values(pay.names || {}), ...pay.ran, ...(pay.scr || [])].map(plain)), nums = new Set((pay.fin || []).map((p) => betNum(+p)));
+  return o.filter((p) => names.get(p) && !nums.has(betNum(p)) && !seen.has(plain(names.get(p))));
+}
 const ORD = ['', '1st', '2nd', '3rd', '4th'];
 const finText = (p, fin) => { const i = fin.findIndex((x) => betNum(x) === betNum(p)); return i < 0 ? `out of the top ${fin.length}` : ORD[i + 1] || `${i + 1}th`; };
 const esc = (s) => String(s).replace(/\|/g, '/');
@@ -200,6 +207,7 @@ export function gradeTrack(t) {
           const w = (isAcross(m) ? ['win', 'place', 'show'] : [m.kind]).map((p) => [p, straight(m.o[0], p, fin, pay, out, isAcross(m) ? m.base || 2 : 2)]);
           b.cost = w.reduce((a, [, x]) => a + x.cost, 0); b.back = cents(w.reduce((a, [, x]) => a + x.back, 0));
           b.status = w.every(([, x]) => x.status === 'refund') ? 'refund' : w.every(([, x]) => x.status === 'noprice') ? 'noprice' : b.back > 0 ? 'paid' : 'lost';
+          if (b.status === 'refund') b.notes.push(`#${pgmLabel(m.o[0])} scratched`);
           const paid = w.filter(([, x]) => x.status === 'paid').map(([p, x]) => `${p} ${usd(x.back)}`), none = w.filter(([, x]) => x.status === 'noprice').map(([p]) => p);
           if (paid.length && isAcross(m)) b.notes.push(paid.join(', '));
           if (none.length && none.length < w.length) b.notes.push(`no ${none.join(' or ')} price listed, so that ${dol(m.base || 2)} is left out`);
@@ -208,6 +216,8 @@ export function gradeTrack(t) {
           if (x.cut.length) b.notes.push(`${x.cut.map((p) => `#${pgmLabel(p)}`).join(', ')} scratched${x.status === 'refund' ? '' : ', those combinations refunded'}`);
         }
       } else { const c = m.o.filter((p) => out.has(betNum(p))); if (c.length) b.notes.push(`${c.map((p) => `#${pgmLabel(p)}`).join(', ')} scratched`); }
+      b.unseen = state === 'ok' ? unlisted(pay, m.o, names).filter((p) => !out.has(betNum(p))) : [];
+      if (b.unseen.length) b.notes.push(`${b.unseen.map((p) => `#${pgmLabel(p)}`).join(', ')} not on the results page, check for a scratch`);
       if (m.late) b.notes.push('marked after the result was in');
       bets.push(b);
     }

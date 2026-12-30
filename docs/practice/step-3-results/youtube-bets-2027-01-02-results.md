@@ -55,7 +55,7 @@ Removed after the picks export: Place, race 6, #2 Pretend Pete 6 (20270102-PRACT
 | 20270102-PRACTICE-R1-EXKEY-1 | 1 | Exacta key | #3 Test Track Tina over #1 Made Up Molly, #5 Example Earl | $2.00 | 3-1-2-5 | Cashed | $4.00 | $18.40 | $14.40 | 3.07u | 2.4u |  |  |
 | 20270102-PRACTICE-R2-ATB-1 | 2 | Across the board | #5 Example Earl 2 | $2.00 | 1-2-5-3 | Cashed | $6.00 | $2.20 | −$3.80 | 0.37u | −0.63u |  | show $2.20 |
 | 20270102-PRACTICE-R2-SHOW-1 | 2 | Show | #6 Mock Trotter 2 | $2.00 | 1-2-5-3 | Lost | $2.00 | $0.00 | −$2.00 | 0u | −0.33u | =likes the rail |  |
-| 20270102-PRACTICE-R3-WIN-1 | 3 | Win | #7 Placeholder Pat 3 | $2.00 | 2-5-4-1 | Refunded | — | — | — | — | — |  | scratched, refunded |
+| 20270102-PRACTICE-R3-WIN-1 | 3 | Win | #7 Placeholder Pat 3 | $2.00 | 2-5-4-1 | Refunded | — | — | — | — | — |  | scratched, refunded; #7 scratched |
 | 20270102-PRACTICE-R3-TRIKEY-1 | 3 | Trifecta key | #2 Pretend Pete 3 over #4 Demo Dan 3, #5 Example Earl 3, #7 Placeholder Pat 3 | $1.00 | 2-5-4-1 | Cashed | $2.00 | $45.00 | $43.00 | 7.5u | 7.17u |  | #7 scratched, those combinations refunded |
 | 20270102-PRACTICE-R4-BEST-1 | 4 | Best bet | #1 Made Up Molly 4 | $4.00 | 1-4-6-2 | Cashed | $8.00 | $16.00 | $8.00 | 2.67u | 1.33u |  | win $10.00, place $6.00; no show price listed, so that $4 is left out |
 | 20270102-PRACTICE-R4-TRIBOX-1 | 4 | Trifecta box | #1 Made Up Molly 4, #4 Demo Dan 4, #6 Mock Trotter 4 | $0.50 | 1-4-6-2 | Not counted | — | — | — | — | — |  | no price on the results page |

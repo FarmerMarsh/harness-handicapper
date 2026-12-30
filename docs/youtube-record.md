@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 115. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 116. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
@@ -71,6 +71,12 @@ A row can only be missing if:
 - the export came from a browser that does not have those bets, or the program was deleted from the site or given a different date after the picks export.
 
 So a missing ID never means a bet was removed. Do not clear, delete or mark the row. List the missing IDs for Marshall and ask him to export again with every track ticked. If he confirms a bet should come off, mark it Removed with cost, returned and net at 0.
+
+## Scratches
+
+The site refunds a bet when the results page names the horse as scratched, or when Marshall marked him on the race page. `details` then says, for example, `#4 scratched`. If a horse he bet isn't anywhere on the results page and wasn't marked, `details` says `#4 not on the results page, check for a scratch` and the bet is graded as it stands. Ask Marshall about every row like that before the totals are used.
+
+## Cancelled races
 
 A race that is cancelled has no result, so its bets stay Pending in the file. Ask Marshall. If he says it was cancelled, mark those rows Refunded with cost, returned and net at 0, and keep them that way if a later file still says Pending.
 
