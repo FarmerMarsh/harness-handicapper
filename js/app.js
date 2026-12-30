@@ -1,19 +1,19 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=100';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=101';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
-  multiRaceBets, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
+  multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, trackMins, buildMultiTicket, linearScore, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=100';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=100';
-import { pagesToPdf } from './pdf.js?v=100';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=100';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=100';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=100';
+} from './engine.js?v=101';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=101';
+import { pagesToPdf } from './pdf.js?v=101';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=101';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=101';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=101';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -315,6 +315,22 @@ function mergeState(a, b) {
 const ytExtras = (a, b) => ({ ...(a.ytGone || b.ytGone ? { ytGone: ytmMerge(a.ytGone, b.ytGone) } : {}),
   ...(a.ytSeq || b.ytSeq ? { ytSeq: Object.fromEntries([...new Set([...Object.keys(a.ytSeq || {}), ...Object.keys(b.ytSeq || {})])].map((k) => [k, Math.max((a.ytSeq || {})[k] || 0, (b.ytSeq || {})[k] || 0)])) } : {}) });
 const ytmMerge = (a, b) => [...new Map([...(a || []), ...(b || [])].map((m) => [m.id, m])).values()];
+// v101: saved races with no track size, or one that isn't their track's, get the right one. The old value stays beside it as
+// size_was: those picks were made with it, and that can't be redone without the program.
+function repairSizes() {
+  for (const [key, st] of allStates()) {
+    const name = key.split('|')[0], size = trackSizeOf(name); if (size == null) continue;
+    let hit = false;
+    for (const s of [...Object.values(st.snaps || {}), ...Object.values(st.locks || {}).map((l) => l && l.snap)]) {
+      if (!s || !s.feat) continue;
+      if (!s.meta) { s.meta = { track: name, size, code: trackCodeOf(name), size_was: null }; hit = true; continue; }   // picks saved before track details were kept
+      if (s.meta.size === size) continue;
+      if (!('size_was' in s.meta)) { s.meta.size_was = s.meta.size ?? null; if (s.meta.size != null) { s.meta.code_was = s.meta.code ?? null; s.meta.code = trackCodeOf(name, s.meta.code); } }
+      s.meta.size = size; hit = true;
+    }
+    if (hit) LS.set(stateKey(key), st);
+  }
+}
 function moveCard(oldKey, date, from) {
   const [track, oldDate] = oldKey.split('|'), key = `${track}|${date}`, iso = cardDate({ date }), cut = cardCut(iso);
   if (key === oldKey) return key;
@@ -462,6 +478,7 @@ function rescoreAll() {
   S.driverTable = cardDriverTable(S.card);
   S.book = bookFor(S.card.track);
   S.postAt = postTimes(S.card);
+  setHome(S.card);
   updateCardAdj();
   for (const r of S.card.races) scoreOne(r);
   if (!S._noted || S._noted !== S.key) {
@@ -572,7 +589,7 @@ function cardGradedRows() {
   for (const [rn, fin] of Object.entries(S.st.results || {})) {
     const snap = S.st.snaps && S.st.snaps[rn], w = (fin || [])[0];
     if (!snap || !snap.feat || !w || !snap.feat.some(([p]) => p === w)) continue;
-    rows.push({ race: +rn, feat: snap.feat, win: w, size: (snap.meta || {}).size ?? null });
+    rows.push({ race: +rn, feat: snap.feat, win: w, size: trackSizeOf(S.card.track, (snap.meta || {}).size) });
   }
   return rows;
 }
@@ -598,7 +615,7 @@ function scoreOpts(r, { adj = true } = {}) {
   // early-speed-vs-closers tilt does the same job from the results, so a saved S.st.tonight is ignored.
   return { today: S.today, year: S.year, mult: m, driverTable: S.driverTable, scratched: S.st.scratches[r.number] || [], cond: S.st.cond || 'fast',
     book: S.book, base: S.prefs.baseAuto !== false, season: S.prefs.season !== false, temp: l.temp,
-    blend: (S.prefs.mlBlend ?? 35) / 100, live: (S.st.live || {})[r.number] || null,
+    blend: (S.prefs.mlBlend ?? ML_BLEND * 100) / 100, live: (S.st.live || {})[r.number] || null,
     // v22 (#52): the first live-odds reading entered for each horse, kept alongside the current one so the
     // engine can flag real drift between them. Off entirely when the pref is off, or nothing's been typed twice.
     liveOpen: S.prefs.liveDrift === false ? null : (S.st.liveOpen || {})[r.number] || null, drivers: driverOverrides(r.number) };
@@ -620,7 +637,7 @@ function learnRows() {
       const meta = snap.meta || {};
       const trot = snap.feat.some(([, f]) => f && f.b && f.b.form > 1.05);
       const dateStr = ymd(meta.date ?? cardDate({ date: key.split('|')[1] }));
-      rows.push({ feat: snap.feat, fin: order.slice(0, 3), track: meta.track || track, size: meta.size ?? book.size ?? (TRACK_INFO[book.code] || {}).size ?? null,
+      rows.push({ feat: snap.feat, fin: order.slice(0, 3), track: meta.track || track, size: trackSizeOf(meta.track || track, meta.size) ?? book.size ?? (TRACK_INFO[book.code] || {}).size ?? null,
         gait: meta.gait || (trot ? 'TROT' : 'PACE'), card: key, key: dateStr ? poolKeyFor(normKey(meta.track || track), dateStr, +rn) : null });
     }
   }
@@ -642,7 +659,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=100', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=101', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1336,6 +1353,7 @@ const hv = (cls, html) => (cls ? `<span class="hv ${cls}">${html}</span>` : html
 // ---------------- render: card ----------------
 // v86 (Marshall, Dec 28): mark the races where our top pick is not the morning-line favorite. Over the 238 races from
 // Dec 19 to 27 with a known morning line those picks won 20%, against 44% when we agreed with the favorite.
+// v101: still so over 317 races to Dec 29 (19 of 97, against 99 of 220). Also shown on the YouTube bets panel.
 // Information only: it reads the finished ranking and changes nothing in it. Morning line, not live odds, because that
 // is what the finding was measured on; a tie for favorite, or the favorite's coupled mate, counts as agreeing.
 function mlFavorites(r) {
@@ -1502,7 +1520,7 @@ function ytPanelHtml(r) {
         <button class="btn small primary" data-act="yt-add" ${m && !dup ? '' : 'disabled'}>Add bet</button><button class="btn small" data-act="yt-cancel">Cancel</button>${dup ? '<span class="muted">You already have this bet.</span>' : ''}</div>
       ${m && d.shape !== 'one' && !m.printed && d.base == null && !(S.st.ytSize || {})[d.kind] ? '<div class="note">The program doesn\'t print this minimum. Set the size if it isn\'t $1.</div>' : ''}</div>`;
   }
-  return `<div class="panel ytp" id="ytPanel" data-sec="yt" data-ytkey="${esc(S.key)}"><div class="ytp-h"><h3>YouTube bets</h3><div class="ytp-k">${btns}</div>${ytDayCount() ? '<a class="ytp-all" href="#/yt">See all YT Picks</a>' : ''}</div>${form}${bets.map((b) => ytBetHtml(b, r)).join('')}</div>`;
+  return `<div class="panel ytp" id="ytPanel" data-sec="yt" data-ytkey="${esc(S.key)}"><div class="ytp-h"><h3>YouTube bets</h3>${offFavHtml(r)}<div class="ytp-k">${btns}</div>${ytDayCount() ? '<a class="ytp-all" href="#/yt">See all YT Picks</a>' : ''}</div>${form}${bets.map((b) => ytBetHtml(b, r)).join('')}</div>`;
 }
 function ytPanelDraw() {
   const el = $('#ytPanel'), m = (location.hash || '').match(/race\/(\d+)/), r = m && raceOf(+m[1]); if (!el || !r) return;
@@ -3035,7 +3053,7 @@ function poolRowFor(n, snap) {
   // and anything reading these rows as plain [pgm, feat] pairs (poolRowToLearnRow, the learner) is unaffected.
   const pn = new Map(snap.pn || []);
   const entries = snap.feat.map(([pgm, f]) => [pgm, f, pn.get(pgm) ?? pgm]);
-  return { track_key: trackKey, race_date: dateStr, race_no: n, gait: meta.gait || null, track_size: meta.size ?? null, entries, finish: firstRun(S.st.results[n]) };
+  return { track_key: trackKey, race_date: dateStr, race_no: n, gait: meta.gait || null, track_size: trackSizeOf(meta.track, meta.size), entries, finish: firstRun(S.st.results[n]) };
 }
 // post number for one pool/local entry: new rows carry it as a 3rd element, older rows fall back to program number
 const entryPost = (e) => (e.length > 2 && e[2] != null ? e[2] : e[0]);
@@ -3226,7 +3244,7 @@ function trainingRows(track = null) {
       const w = (fin || []).find(Boolean);
       if (!snap || !snap.feat || !w || !snap.feat.some(([p]) => p === w)) continue;
       // v22: pn + key let callers (trackPoolMerge) dedupe a local race already present in the shared pool
-      rows.push({ feat: snap.feat, win: w, pn: snap.pn, size: (snap.meta || {}).size ?? null, key: dateStr ? poolKeyFor(normKey(t), dateStr, +rn) : null });
+      rows.push({ feat: snap.feat, win: w, pn: snap.pn, size: trackSizeOf(t, (snap.meta || {}).size), key: dateStr ? poolKeyFor(normKey(t), dateStr, +rn) : null });
     }
   }
   return rows;
@@ -3320,7 +3338,7 @@ function renderSettings() {
     <div class="row"><label class="note" for="emailTo">Send-to address(es) for Email PDF — separate with commas (used when your browser opens an email draft)</label></div>
     <div class="row"><input id="emailTo" class="txt" type="email" multiple value="${esc(S.prefs.emailTo)}" placeholder="you@example.com, friend@example.com"><button class="btn" data-act="save-email">Save</button><span class="note" id="emailSaved"></span></div></div>
   <div class="panel" style="margin-top:12px"><h3>Morning line in the pick</h3>
-    <div class="row"><div class="seg" role="group" aria-label="Morning line blend">${[[0, 'Off'], [20, 'Light'], [35, 'Normal'], [50, 'Heavy']].map(([v, l]) => `<button data-blend="${v}" class="${(S.prefs.mlBlend ?? 35) === v ? 'on' : ''}">${l}${v ? ` ${v}%` : ''}</button>`).join('')}</div></div>
+    <div class="row"><div class="seg" role="group" aria-label="Morning line blend">${[[0, 'Off'], [25, 'Light'], [50, 'Normal'], [65, 'Heavy']].map(([v, l]) => `<button data-blend="${v}" class="${(S.prefs.mlBlend ?? ML_BLEND * 100) === v ? 'on' : ''}">${l}${v ? ` ${v}%` : ''}</button>`).join('')}</div></div>
     <p class="note">The line-maker sees things the past lines don't, so the ranking blends our numbers with the morning line. <b>Our line</b> and the Good value / Short price calls always stay our numbers alone — that's what makes them a second opinion.</p>
     <label class="row note" style="margin-top:10px"><input type="checkbox" data-act="toggle-livedrift" ${S.prefs.liveDrift === false ? '' : 'checked'}> Flag live-odds movement as a pro/con — once you've typed live odds in twice for a horse, a real drift from the first reading to the latest shows up as "Drifting" or "Taking money". Only shows up for a race once you've actually entered live odds there.</label></div>
   <div style="margin-top:12px">${learningHtml()}</div>
@@ -4006,7 +4024,7 @@ document.addEventListener('change', async (e) => {
         LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix }, yt: { ...v.state.yt, ...cur.yt }, ytm: ytmMerge(v.state.ytm, cur.ytm), ...ytExtras(v.state, cur) } : v.state);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
-      repairDates();
+      repairDates(); repairSizes();
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
       render(); scheduleLearning(300);
     } catch { alert("That file isn't a Harness Handicapper record."); }
@@ -4067,9 +4085,11 @@ function applyMult(m) {
   }
   S.mult = { ...DEFAULT_MULT, ...LS.get(MULT_KEY, {}) };
   S.prefs = { ...S.prefs, ...LS.get(PREF_KEY, {}) };
+  if (!(S.prefs.blendV >= 101)) { if ([35, 50].includes(S.prefs.mlBlend)) delete S.prefs.mlBlend; else if (S.prefs.mlBlend === 20) S.prefs.mlBlend = 25; S.prefs.blendV = 101; LS.set(PREF_KEY, S.prefs); }   // v101: Normal is now 50%
   applyTheme();
   readSharedFromUrl();
   repairDates();
+  repairSizes();
   pruneCards();
   S.learned = LS.get(LEARN_KEY, null);
   const cards = LS.get(CARDS_KEY, {});

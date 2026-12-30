@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=100';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=101';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -109,6 +109,26 @@ export const TRACK_INFO = {
   M: { size: 1, plays: null, note: 'Posts 5–6 best (2026: 15% / 13%); closers in conditioned races, speed in stakes' },
   Lex: { size: 1, plays: null, note: '' },
 };
+// v101 (Dec 30): a track's own code and size, by its name. Programs that never print their code used to be guessed race by
+// race from where those horses raced last, so a Philadelphia race full of Yonkers shippers was scored as Yonkers.
+const HOME = [[/yonkers/i, 'YR', 0.5], [/northfield/i, 'Nfld', 0.5], [/philadelphia/i, 'Phl', 0.625], [/meadowlands/i, 'M', 1], [/\bmeadows\b/i, 'Mea', 0.625], [/hoosier/i, 'HoP', 0.875],
+  [/dayton/i, 'Dtn', 0.625], [/saratoga/i, 'Stga', 0.5], [/monticello/i, 'MR', 0.5], [/rosecroft/i, 'RcR', 0.625], [/western fair/i, 'Lon', 0.5], [/batavia/i, 'Btva', 0.5], [/mohawk/i, 'Wbs', 0.875],
+  [/pocono/i, 'PcD', 0.625], [/miami valley/i, 'MVR', 0.625], [/scioto/i, 'ScD', 0.625], [/dover/i, 'DD', 0.625], [/tioga/i, 'TgDn', 0.625], [/freehold/i, 'Fhld', 0.5], [/harrington/i, 'Har', 0.5], [/red mile/i, 'Lex', 1]];
+const homeOf = (name) => HOME.find(([re]) => re.test(name || '')) || null;
+export const trackSizeOf = (name, stored = null) => (homeOf(name) || [])[2] ?? stored ?? null;
+export const trackCodeOf = (name, stored = null) => (homeOf(name) || [])[1] ?? stored ?? null;
+// One code and one size for the whole card. A code the program itself gave is kept; the size always matches the track.
+export function setHome(card) {
+  const h = homeOf(card.track), open = card.races.filter((r) => !r.track_code);
+  if (open.length) {
+    const cnt = {}, sz = {};
+    for (const r of card.races) for (const x of r.horses) (x.pp || []).slice(0, 5).forEach((p, i) => { if (!p.track) return; const k = trackKey(p.track); if (i < 2) cnt[k] = (cnt[k] || 0) + 1; (sz[k] = sz[k] || {})[p.size] = (sz[k][p.size] || 0) + 1; });
+    const top = (o) => (Object.entries(o || {}).sort((a, b) => b[1] - a[1])[0] || [null])[0];
+    const code = h ? h[1] : top(cnt), size = top(sz[code]);
+    for (const r of open) { r.track_code = code || ''; if (r.track_size == null) r.track_size = size != null ? +size : null; }
+  }
+  if (h) for (const r of card.races) r.track_size = h[2];
+}
 export const isCold = (iso) => { const mo = new Date(iso).getUTCMonth() + 1; return mo === 12 || mo <= 3; };
 
 // Combined base multipliers for one race. book = what this browser has learned about the track.
@@ -130,7 +150,10 @@ export function baseMult(race, { today, book, season = true } = {}) {
 export const BASE_SUM = 108;
 // v17: the pick blends our numbers with the morning line (or live odds). Value calls still use our pure line.
 // v55: ML_SHARP 1.5 → 2.0, fitted together with TEMP 17 so the morning line keeps its share of the pick.
-export const ML_BLEND = 0.35, LIVE_BLEND = 0.5, ML_SHARP = 2.0;
+// v101 (Marshall, Dec 30): the morning line's share 0.35 → 0.50. Over the 317 races since Dec 19 with a known line it fits
+// better in 99% of card resamples, and in 98% on the 79 races run after the idea was first put to him.
+// The 28 picks it changes: the old ones won 5, the new ones 13.
+export const ML_BLEND = 0.5, LIVE_BLEND = 0.5, ML_SHARP = 2.0;
 
 // v55 (Marshall, Dec 19): model-level scaling of the bonus/penalty groups, applied at scoring time to the raw
 // points (stored snapshots keep raw points, so old and new races are scored the same way).
@@ -796,7 +819,8 @@ export function high5Base(race) {
 // v69: sharpening exponent on the finished line — see the note in the scoring step below.
 // v85 (Marshall, Dec 28): 1.4 → 1.2. Over the 297 races since Dec 19 the shown top pick averaged 42.4% and won 37.0%;
 // at 1.2 it averages 38.1%, and 1.2 has the best fit of 1.0–1.4. Display only, as before: no pick, star or bet moves.
-export const CAL_GAMMA = 1.2;
+// v101: 1.2 → 1.15 with the 50% morning-line share: shown 39.3% on average, won 39.7% over 317 races.
+export const CAL_GAMMA = 1.15;
 export const KEY_AT = 0.30;
 // v68 (Marshall, Dec 20): above this the straight win bet is still shown but flagged as no value. Over the Dec 19
 // payouts the 30-35% band returned +3.1% while 40-50% returned about -60%: those picks win more often and pay
