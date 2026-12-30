@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=103';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=104';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -1575,8 +1575,11 @@ function tripPicture(race, ranked, leavers) {
   const soft = leader.m.early_val < 0.35;
   const pocket = byEarly.slice(1).find((h) => h.m.early_val >= 0.3) || null;
   const used = new Set([leader, pocket]);
-  const firstOver = ranked.slice(0, 4).find((h) => !used.has(h)) || null;
-  used.add(firstOver);
+  const projFO = ranked.slice(0, 4).find((h) => !used.has(h)) || null;
+  used.add(projFO);
+  // v104 (Marshall, Dec 30): named first-over only when his own past races show that trip, same rule as the con. Otherwise
+  // nobody is. The horse still can't be the closer with cover, so the other roles are unchanged.
+  const firstOver = projFO && racesWide(projFO, ranked) ? projFO : null;
   const cover = ranked.filter((h) => !used.has(h) && h.m.close_q != null && h.rank <= Math.max(5, Math.ceil(ranked.length * 0.7))).sort((a, b) => a.m.close_q - b.m.close_q)[0] || null;
   const shape = soft ? 'soft' : n <= 1 ? 'lone' : n === 2 ? 'honest' : 'contested';
   const text = { soft: 'No real leaver — whoever makes the front can walk them and steal it', lone: 'One leaver — he should get the front without a fight',
@@ -1626,10 +1629,10 @@ function tripPicture(race, ranked, leavers) {
 // v102 (Marshall, Dec 30): the first-over con went to whichever of our top four wasn't projected to lead or sit second,
 // about half of all top picks. Now his own lines have to show it: on the outside at two or more calls, or three wide, in at
 // least two of his last five starts. Never on a horse who ranks 1st or 2nd in opening quarter.
-function racesWide(h, race) {
+function racesWide(h, ranked) {
   const wide = (h.m.wide5 || 0) >= 2, r1 = (x) => Math.round(x * 10) / 10, v = h.m.avg_open3;
   if (!wide) return false;
-  return v == null || !isFinite(v) || race.ranked.filter((x) => x.m.avg_open3 != null && r1(x.m.avg_open3) < r1(v)).length >= 2;
+  return v == null || !isFinite(v) || ranked.filter((x) => x.m.avg_open3 != null && r1(x.m.avg_open3) < r1(v)).length >= 2;
 }
 
 function rankOf(h, hs, key, higherBetter = true) {
@@ -1723,7 +1726,7 @@ function prosCons(h, hs, race, year) {
   if (tp && !('lone_speed' in tags)) {
     if (m.trip_role === 'leader' && tp.shape !== 'contested' && tp.shape !== 'soft') P('Projected leader — should make the front', 2, 'Trip/Post');
     else if (m.trip_role === 'pocket' && tp.leader) P(`Projected pocket trip behind #${PL(tp.leader)}`, 2, 'Trip/Post');
-    else if (m.trip_role === 'first-over' && h.rank <= 4 && race.track_size != null && race.track_size <= 0.625 && racesWide(h, race)) C('Likely has to come first-over — the hard trip', 1, 'Trip/Post');
+    else if (m.trip_role === 'first-over' && h.rank <= 4 && race.track_size != null && race.track_size <= 0.625) C('Likely has to come first-over — the hard trip', 1, 'Trip/Post');
   }
   const dc = m.drv_change;
   if (dc) {

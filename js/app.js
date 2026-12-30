@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=103';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=104';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=103';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=103';
-import { pagesToPdf } from './pdf.js?v=103';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=103';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=103';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=103';
+} from './engine.js?v=104';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=104';
+import { pagesToPdf } from './pdf.js?v=104';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=104';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=104';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=104';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -667,7 +667,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=103', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=104', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1300,6 +1300,8 @@ function gradeRace(snap, fin, played = null, pay = null) {
     row.agree = fv.includes(betNum(o[0])); row.favWon = fv.includes(betNum(fin[0]));
   }
   row.cal = ((snap.wpc || snap.wp) || []).map(([pg, pr]) => [pr, pg === fin[0]]);
+  // v104: did our top 3 chances come true? Needs the first three finishers
+  if (fin.slice(0, 3).filter(Boolean).length === 3) row.cal3 = snapTop3(snap).filter((x) => x[1] != null).map(([pg, pr]) => [pr, fin.slice(0, 3).includes(pg)]);
   row.gv = v.good.map((p) => ({ ml: ((snap.ml || []).find((x) => x[0] === p) || [])[1] ?? null, w: p === fin[0], itm: fin.slice(0, 3).includes(p) }));
   // v60: what the bets returned, when the race's payouts were imported (OTB paste). Returns are per our own
   // base; a win bet is $2. Null = payouts not known for that bet.
@@ -2551,7 +2553,7 @@ function tripHtml(r) {
   const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${PL(p)}</b> ${esc(tc(h.name))}` : ''; };
   const list = (pgms) => pgms.map((p) => nm(p)).join(pgms.length > 1 ? ', ' : '');
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
-  const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'contender who has to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
+  const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'races on the outside often, may have to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
 
   const openLine = t.open && t.open.leader != null ? `<div class="phase-row"><div class="phase-lbl">Opening ¼</div><div class="phase-txt">${nm(t.open.leader)} ${t.shape === 'soft' ? 'is the best guess for the front' : 'should make the front'}${t.open.press.length ? ` — ${list(t.open.press)} ${t.open.press.length > 1 ? 'have' : 'has'} quick opening quarters and will press` : ''}.</div></div>` : '';
   const midLine = t.mid ? `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt">${list(t.mid.pgms)} ${t.mid.pgms.length > 1 ? 'are' : 'is'} making a move, picking up ground from off the pace.</div></div>`
@@ -3130,6 +3132,7 @@ function summarize(rows, onlyPlayed = false) {
   const goodbet = tot(rows.filter((x) => x.good), (x) => x.good_w > 0, (x) => x.good * 2, (x) => (x.paid ? x.good_ret : null));
   const CB = [[0, 0.1], [0.1, 0.2], [0.2, 0.3], [0.3, 1.01]];
   const cal = CB.map(([lo, hi]) => { const g = rows.flatMap((x) => x.cal || []).filter(([pr]) => pr >= lo && pr < hi); return { lo, hi, n: g.length, exp: g.reduce((a, [pr]) => a + pr, 0), w: g.filter(([, w]) => w).length }; });
+  const cal3 = [[0, 0.2], [0.2, 0.4], [0.4, 0.6], [0.6, 0.8], [0.8, 1.01]].map(([lo, hi]) => { const g = rows.flatMap((x) => x.cal3 || []).filter(([pr]) => pr >= lo && pr < hi); return { lo, hi, n: g.length, exp: g.reduce((a, [pr]) => a + pr, 0), w: g.filter(([, w]) => w).length }; });
   const sum = (k) => rows.reduce((a, x) => a + (x[k] || 0), 0);
   const val = {
     good: { n: sum('good'), w: sum('good_w'), itm: sum('good_itm'), mlexp: sum('good_mlexp') },
@@ -3142,7 +3145,7 @@ function summarize(rows, onlyPlayed = false) {
     if (b != null) { const B = bands[b]; B.n++; B.w += x.win ? 1 : 0; B.itm += x.itm ? 1 : 0; B.exp += x.top.p || 0; }
     for (const g of x.gv || []) { const gb = band(g.ml); if (gb != null) { bands[gb].gn++; bands[gb].gw += g.w ? 1 : 0; bands[gb].gitm += g.itm ? 1 : 0; } }
   }
-  return { by, plays, triSplit, val, bands, winbet, goodbet, cal, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
+  return { by, plays, triSplit, val, bands, winbet, goodbet, cal, cal3, onlyPlayed, n: rows.length, w: rows.filter((x) => x.win).length };
 }
 const BANDS = ['Under 2-1', '2-1 to 7-2', '4-1 to 7-1', '8-1 and up'];
 function recordTables(sum, rows) {
@@ -3173,7 +3176,9 @@ function recordTables(sum, rows) {
     <div class="panel"><h3>By morning-line price</h3><table class="rec"><thead><tr><th>ML price</th><th>Top picks won</th><th>We expected</th><th>Good-value horses won</th><th>…in the money</th></tr></thead><tbody>${sum.bands.map((b, i) => `<tr><td style="white-space:nowrap">${BANDS[i]}</td><td>${b.n ? `${b.w}/${b.n} (${Math.round((100 * b.w) / b.n)}%)` : '—'}</td><td>${b.n ? b.exp.toFixed(1) : '—'}</td><td>${b.gn ? `${b.gw}/${b.gn}` : '—'}</td><td>${b.gn ? `${b.gitm}/${b.gn}` : '—'}</td></tr>`).join('')}</tbody></table>
       <p class="note">If top picks at 4-1 and up win more than <b>We expected</b>, lean into prices; if they fall short, stick to the shorter ones. Tracked from Version 17 on.</p></div>
     <div class="panel"><h3>Are the win chances honest?</h3><table class="rec"><thead><tr><th>We said</th><th>Horses</th><th>Should win</th><th>Did win</th></tr></thead><tbody>${calAny ? sum.cal.map((c) => `<tr><td>${Math.round(c.lo * 100)}${c.hi > 1 ? '%+' : `–${Math.round(c.hi * 100)}%`}</td><td>${c.n}</td><td>${c.n ? c.exp.toFixed(1) : '—'}</td><td>${c.n ? c.w : '—'}</td></tr>`).join('') : '<tr><td colspan="4" class="muted">Fills in as you grade races (Version 18 on)</td></tr>'}</tbody></table>
-      <p class="note">Every horse in every graded race, grouped by the win chance we gave it. <b>Did win</b> should track <b>Should win</b>; if the 30%+ row keeps falling short, the keys are too confident.</p></div></div>`;
+      <p class="note">Every horse in every graded race, grouped by the win chance we gave it. <b>Did win</b> should track <b>Should win</b>; if the 30%+ row keeps falling short, the keys are too confident.</p></div>
+    <div class="panel"><h3>Are the top 3 chances honest?</h3><table class="rec"><thead><tr><th>We said</th><th>Horses</th><th>Should hit</th><th>Did hit</th></tr></thead><tbody>${sum.cal3.some((c) => c.n) ? sum.cal3.map((c) => `<tr><td>${Math.round(c.lo * 100)}${c.hi > 1 ? '%+' : `–${Math.round(c.hi * 100)}%`}</td><td>${c.n}</td><td>${c.n ? `${Math.round(c.exp)} (${Math.round((100 * c.exp) / c.n)}%)` : '—'}</td><td>${c.n ? `<b>${c.w}</b> (${Math.round((100 * c.w) / c.n)}%)` : '—'}</td></tr>`).join('') : '<tr><td colspan="4" class="muted">Fills in as you grade races</td></tr>'}</tbody></table>
+      <p class="note">Every horse in every graded race, grouped by the top 3 chance we gave it. <b>Did hit</b> should track <b>Should hit</b>. Races from before Version 102 use the top 3 chances worked out from the win chances saved that night.</p></div></div>`;
 }
 const cardMs = (v) => Date.parse(String(v.date || '').replace(/^\w+,\s*/, '')) || 0;
 const shortTrackName = (t) => ({ 'S Philadelphia': 'Philly', 'The Meadows': 'Meadows' }[t] || (t || '').replace(/^(The|S)\s+/, '').split(' ')[0]);
