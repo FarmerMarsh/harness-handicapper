@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=111';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=112';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,15 +8,15 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=111';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=111';
-import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=111';
-import { obsConnect, obsScenes } from './obs.js?v=111';
-import { thumbnail, shortCard, png } from './thumb.js?v=111';
-import { pagesToPdf } from './pdf.js?v=111';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=111';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=111';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=111';
+} from './engine.js?v=112';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=112';
+import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=112';
+import { obsConnect, obsScenes } from './obs.js?v=112';
+import { thumbnail, shortCard, picksCard, png } from './thumb.js?v=112';
+import { pagesToPdf } from './pdf.js?v=112';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=112';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=112';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=112';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1515,9 +1515,9 @@ function ytTrackHtml() {
 function renderYt() {
   const on = dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {})));
   const ts = on.map((k) => (k === S.key ? ytTrackHtml() : withCard(k, () => { lockPicks(); return ytTrackHtml(); }))).filter(Boolean), bets = ts.flatMap((t) => t.bets), s = sumBets(bets);
-  const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'}` : ''}</div></div>${bets.length || dayCards().some(([k]) => ytOff(k === S.key ? S.st : LS.peek(stateKey(k), {}))) ? `<div class="row">${bets.length ? '<button class="btn small primary" data-act="vd-open">Record video</button>' : ''}<button class="btn small" data-act="yt-open">YouTube export</button></div>` : ''}</div>${S._ytMsg ? `<p class="note ytmsg" role="status">${esc(S._ytMsg)}</p>` : ''}`;
+  const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'}` : ''}</div></div>${bets.length || dayCards().some(([k]) => ytOff(k === S.key ? S.st : LS.peek(stateKey(k), {}))) ? `<div class="row">${bets.length ? '<button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button>' : ''}<button class="btn small" data-act="yt-open">YouTube export</button></div>` : ''}</div>${S._ytMsg ? `<p class="note ytmsg" role="status">${esc(S._ytMsg)}</p>` : ''}`;
   const move = `<div class="ytmove"><span class="muted">Marking bets on two computers?</span>${bets.length || newsAll().length ? '<button class="btn small" data-act="yt-save">Save marked bets</button>' : ''}<label class="btn small">Load marked bets<input type="file" accept=".json,application/json" data-act="yt-load" hidden></label></div>`;
-  if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${vidSetupHtml()}${newsReady().length ? '<p><button class="btn small primary" data-act="vd-open">Record video</button></p>' : ''}${move}`;
+  if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${vidSetupHtml()}${newsReady().length ? '<p><button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button></p>' : ''}${move}`;
   const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)} · ${uText(s.ub)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
   // v95 (Marshall, Dec 29): videos open with one Pick of the Day per track
   const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))}` : b.status === 'refund' ? ' · Refunded' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
@@ -1586,8 +1586,8 @@ function vidTrack() {
   });
   const tickets = g.bets.filter((b) => b.m.races).map((b) => ({ track, total, title: `${b.m.name}, races ${b.m.races[0]} to ${b.m.races[b.m.races.length - 1]}`, cost: `${baseLabel(b.m.base)} a ticket, ${dollars(betCost(b.m))} total, ${u(b.m)}`, notes: b.m.note ? [b.m.note] : [],
     legs: b.m.legs.map((l) => ({ n: l.n, text: l.sel.map((x) => `#${PL(x)}${l.nm && l.nm[x] ? ` ${l.nm[x]}` : ''}`).join(', ') })) }));
-  const rows = g.bets.map((b) => (b.m.races ? { k: 'x', title: `R${betWhere(b.m)} ${b.m.name}`, text: b.m.legs.map((l) => l.sel.map((x) => `#${PL(x)}`).join(',')).join(' / '), units: u(b.m) }
-    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${b.m.o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${b.m.o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`) + (out(b) ? ' (scratch)' : ''), units: u(b.m) }));
+  const rows = g.bets.map((b) => (b.m.races ? { k: 'x', title: `R${betWhere(b.m)} ${b.m.name}`, text: b.m.legs.map((l) => l.sel.map((x) => `#${PL(x)}`).join(',')).join(' / '), units: u(b.m), pod: b.pod }
+    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${b.m.o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${b.m.o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`) + (out(b) ? ' (scratch)' : ''), units: u(b.m), pod: b.pod }));
   return { key: S.key, track, first: (S.card.races[0] || {}).post_time || '', at: Math.min(...Object.values(S.postAt || {}).filter(ok), 9e15), u: rk.u, units: total, races, tickets, rows };
 }
 const vidTracks = () => dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {}))).map((k) => (k === S.key ? vidTrack() : withCard(k, () => { lockPicks(); return vidTrack(); }))).filter(Boolean).sort((a, b) => a.at - b.at);
@@ -1597,8 +1597,9 @@ const newsKey = (d = S.card.date) => `hh:news:${d}`, newsAll = () => LS.get(news
 const newsUrl = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : `https://${u}`); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x.href : ''; } catch { return ''; } };
 const NEWS_SRC = { 'drf.com': 'Daily Racing Form', 'ustrottingnews.com': 'USTA Harness Racing News', 'ustrotting.com': 'US Trotting Association', 'harnessracingupdate.com': 'Harness Racing Update', 'harnesslink.com': 'Harnesslink', 'standardbredcanada.ca': 'Standardbred Canada' };
 const newsSrc = (u) => { const x = newsUrl(u || ''); if (!x) return ''; const h = new URL(x).hostname.replace(/^www\d?\./, ''), k = Object.keys(NEWS_SRC).find((d) => h === d || h.endsWith(`.${d}`)); return k ? NEWS_SRC[k] : h; };
+const ptClean = (t) => t.replace(/^[-•*]\s*/, '').trim();
 // a story only goes in the video with its link: the article is always credited (Marshall, Dec 30)
-const newsReady = () => newsAll().filter((x) => x.h && x.url).map((x) => ({ h: x.h, src: x.src || newsSrc(x.url), url: x.url || '', pts: (x.pts || '').split('\n').map((t) => t.replace(/^[-•*]\s*/, '').trim()).filter(Boolean).slice(0, 5), note: x.note || '' }));
+const newsReady = () => newsAll().filter((x) => x.h && x.url).map((x) => ({ id: x.id || x.h, h: x.h, src: x.src || newsSrc(x.url), url: x.url || '', pts: (x.pts || '').split('\n').map(ptClean).filter(Boolean).slice(0, 5), note: x.note || '' }));
 function newsHtml() {
   const xs = newsAll();
   return `<h3>News</h3><p class="note">Every story needs its article link. The card names the source and the link goes in your description. Keep the wording your own.</p>
@@ -1625,7 +1626,7 @@ function newsParse(txt) {
 }
 function newsPaste(txt) {
   const got = newsParse(txt); if (!got.length) return false;
-  let n = 0; newsEdit((xs) => { for (const x of got) { const i = xs.findIndex((y) => y.h === x.h && (!x.url || !y.url || y.url === x.url)); if (i >= 0) xs[i] = x; else xs.push(x); n++; } });
+  let n = 0; newsEdit((xs) => { for (const x of got) { const i = xs.findIndex((y) => y.h === x.h && (!x.url || !y.url || y.url === x.url)); if (i >= 0) { const { id, pts } = xs[i]; if (id) { x.id = id; jotMove(id, pts || '', x.pts); } xs[i] = x; } else xs.push(x); n++; } });
   render(); const el = $('#vnMsg'), miss = got.filter((x) => !x.url).length;
   if (el) el.textContent = `${n} stor${n === 1 ? 'y' : 'ies'} added.${miss ? ` ${miss} still need${miss === 1 ? 's' : ''} an article link.` : ''}`;
   return true;
@@ -1637,11 +1638,12 @@ const chapTime = (s) => (s < 3600 ? mmss(s) : `${Math.floor(s / 3600)}:${String(
 const chapText = (xs) => xs.map(([s, n]) => `${chapTime(s)} ${n}`).join('\n');
 const chapList = () => ((LS.get(chapKey(), {}) || {}).text || '').split('\n').map(chapLine).filter(Boolean);
 const chapGood = (xs) => xs.length >= 3 && xs[0][0] === 0 && xs.every((x, i) => !i || x[0] - xs[i - 1][0] >= 10);
-function chapSave({ log, end, started }) {
+const cutKey = () => `hh:cuts:${S.card.date}`;
+function chapSave({ log, end, started, cuts = [] }) {
   const old = LS.get(chapKey(), null), xs = chaptersFrom(log, end).map(([s, n]) => [s, n.length > 90 ? `${n.slice(0, 89).trim()}…` : n]);
   // looking through the cards later doesn't replace the times from a real recording
   if (xs.length < 2 || end < 60 || (old && old.started && !started)) return;
-  LS.set(chapKey(), { text: chapText(xs), started }); S.prefs.vsetOpen = true; render();
+  LS.set(chapKey(), { text: chapText(xs), started }); LS.set(cutKey(), { started, cuts }); S.prefs.vsetOpen = true; render();
 }
 function chapHtml() {
   const c = LS.get(chapKey(), null), xs = chapList();
@@ -1679,12 +1681,29 @@ async function vidThumb() {
   const c = thumbnail({ day: vidDay(), channel: S.prefs.ytChan || '', news: newsReady().length > 0, tracks: vidMarked().map(([k]) => shortTrack(k.split('|')[0])), pod: p && { num: p.num, horse: p.horse, where: `Pick of the Day, ${shortTrack(p.track)} race ${p.n}` } });
   const path = await saveBlob(await png(c), `thumbnail-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
 }
+const fileTrack = (t) => shortTrack(t).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const dayYmd = () => ymd(cardDate({ date: S.card.date }));
+// a list of picks for a Short: one track's, or every track's Pick of the Day (key 'pods')
+async function vidPicksSave(key) {
+  const ts = vidTracks(), t = ts.find((x) => x.key === key), sm = (xs) => uText(Math.round(xs.reduce((a, x) => a + x, 0) * 100) / 100), tag = `Picks for ${vidDay()}`, channel = S.prefs.ytChan || '';
+  const pods = ts.flatMap((x) => x.races.filter((q) => q.pod).map((q) => ({ t: `${shortTrack(x.track)} race ${q.n}`, text: `#${q.num} ${q.horse}`, u: q.bets[0].units })));
+  if (!t && !pods.length) return;
+  const rows = t ? [...t.rows].sort((a, b) => !!b.pod - !!a.pod || (a.k === 's' ? 0 : 1) - (b.k === 's' ? 0 : 1)).map((q) => ({ t: q.title + (q.pod ? ', Pick of the Day' : ''), text: q.text, u: q.units, hot: q.pod })) : pods;
+  const c = picksCard({ tag, title: t ? t.track : 'Picks of the Day', rows, total: t ? t.units : sm(pods.map((q) => parseFloat(q.u))), channel });
+  const path = await saveBlob(await png(c), `short-${t ? `${fileTrack(t.track)}-all` : 'picks-of-the-day'}-${dayYmd()}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
+}
+// when each screen was up in the recording, and the picture that goes with it, so Shorts can be cut from the long video
+async function vidCutsSave() {
+  const q = LS.get(cutKey(), null); if (!q) return;
+  const out = { kind: 'clip-times', date: dayYmd(), clock_started_with_recording: !!q.started, times: 'seconds from the start of the recording', clips: q.cuts.map((c) => ({ ...c, short_card: c.pick_of_the_day ? `short-${fileTrack(c.track)}-${dayYmd()}.png` : '' })) };
+  const path = await saveBlob(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }), `clip-times-${dayYmd()}.json`, 'export'); $('#vidPrev').innerHTML = `<p class="note" role="status">${DESK ? `Saved: ${esc(path)}` : 'Clip times saved to your downloads. Give them to Claude Code with the recording.'}</p>`;
+}
 async function vidShortSave(key) {
   const t = vidTracks().find((x) => x.key === key), r = t && t.races.find((x) => x.pod); if (!r) return;
-  const st = (k) => r.stats.find((x) => x.k === k) || {}, b = r.bets[0], day = ymd(cardDate({ date: S.card.date }));
+  const st = (k) => r.stats.find((x) => x.k === k) || {}, b = r.bets[0], day = dayYmd();
   const c = shortCard({ track: t.track, n: r.n, num: r.num, horse: r.horse, channel: S.prefs.ytChan || '', sub: r.scratched ? 'Scratched' : [st('ml').v ? `${st('ml').v} morning line` : '', st('win').v ? `${st('win').v} to win` : ''].filter(Boolean).join('  ·  '),
     tiles: r.stats.filter((x) => r.sel.s.includes(x.k) && !['ml', 'win', 'top3'].includes(x.k) && x.v), pros: [...(r.sel.own ? [r.sel.own] : []), ...r.sel.p.map(say)], cons: r.sel.c.map(say), bet: `${b.title}: ${b.text}`, units: b.units });
-  const path = await saveBlob(await png(c), `short-${shortTrack(t.track).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads. The bottom is see-through so your camera shows behind it.');
+  const path = await saveBlob(await png(c), `short-${fileTrack(t.track)}-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads. The bottom is see-through so your camera shows behind it.');
 }
 // ---- OBS settings (v111): kept under their own name so they are never part of an export ----
 const OBS_KEY = 'hh:obs', obsCfg = () => LS.get(OBS_KEY, null);
@@ -1709,7 +1728,7 @@ function vidSetupHtml() {
     <h3>Results from the last picks</h3>${rc ? `<label class="row note"><input type="checkbox" data-vrecap ${S.prefs.vidRecap === false ? '' : 'checked'}> Show ${esc(rc.date)}: ${esc(rc.line)} ${esc(rc.net)}${rc.wait ? `. ${esc(rc.wait)}` : ''}</label>` : '<p class="note">Nothing to show yet. Once results are in for an earlier day with marked bets, that day goes in the video after the news.</p>'}
     ${any ? `<h3>Title and pictures</h3><label class="note" for="vidTitle">Title</label><div class="row"><input class="txt vtitle" id="vidTitle" maxlength="100" value="${esc(vidTitle())}" data-vtitle><button type="button" class="btn small" data-act="vt-copy">Copy title</button></div>
     <div class="row">${pods.length ? `<label class="note">Thumbnail shows <select id="thPod">${pods.map((p) => `<option value="${esc(p.k)}">#${esc(p.num)} ${esc(p.horse)}, ${esc(shortTrack(p.track))}</option>`).join('')}<option value="">no pick</option></select></label>` : ''}<button type="button" class="btn small" data-act="vt-thumb">Save thumbnail</button></div>
-    ${pods.length ? `<div class="row"><span class="note">Card for a Short</span>${pods.map((p) => `<button type="button" class="btn small" data-act="vt-short" data-k="${esc(p.k)}">${esc(shortTrack(p.track))}</button>`).join('')}</div>` : ''}<div id="vidPrev"></div>` : ''}
+    <h4>Shorts</h4><p class="note">Tall pictures with room for your camera underneath.</p><div class="row">${vidMarked().map(([k]) => `${pods.some((p) => p.k === k) ? `<button type="button" class="btn small" data-act="vt-short" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))} Pick of the Day</button>` : ''}<button type="button" class="btn small" data-act="vt-picks" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))} all picks</button>`).join('')}${pods.length > 1 ? '<button type="button" class="btn small" data-act="vt-picks" data-k="pods">Every Pick of the Day</button>' : ''}${LS.get(cutKey(), null) ? '<button type="button" class="btn small" data-act="vt-cuts">Save clip times</button>' : ''}</div><div id="vidPrev"></div>` : ''}
     ${chapHtml()}
     <h3>Description</h3><button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span>
     <h3>Set once</h3>
@@ -1718,7 +1737,12 @@ function vidSetupHtml() {
     <label class="note" for="ytLinks">Links for every video's description, such as your Google Sheet. One on each line.</label><textarea class="vlinks" id="ytLinks" data-ytlinks>${esc(S.prefs.ytLinks || '')}</textarea>
     ${obsHtml()}</details>`;
 }
-function newsEdit(fn) { const xs = newsAll(); LS.set(newsKey(), fn(xs) || xs); }
+function newsEdit(fn) { const xs = newsAll(); LS.set(newsKey(), (fn(xs) || xs).map((x) => (x.id ? x : { ...x, id: newId() }))); }
+// ---- his notes on each card (v112), kept by date: { card: { point: { t: text, at: when } } } ----
+const jotKey = (d = S.card.date) => `hh:vnotes:${d}`;
+const jots = { get: (c) => Object.fromEntries(Object.entries((LS.get(jotKey(), {}) || {})[c] || {}).map(([k, v]) => [k, v.t])), set: (c, k, t) => { const all = LS.get(jotKey(), {}) || {}; all[c] = { ...all[c], [k]: { t, at: Date.now() } }; LS.set(jotKey(), all); } };
+// rewording a key point keeps the note that was under it
+function jotMove(id, was, now) { const a = was.split('\n').map(ptClean).filter(Boolean), b = now.split('\n').map(ptClean).filter(Boolean), have = jots.get(`n:${id}`); if (a.length === b.length) a.forEach((t, i) => { if (t !== b[i] && have[t] && !b.includes(t) && !have[b[i]]) { jots.set(`n:${id}`, b[i], have[t]); jots.set(`n:${id}`, t, ''); } }); }
 // the text for the video's description: his standing links, the stories with their links, and every bet
 function vidDescription() {
   const ts = vidTracks(), news = newsReady().filter((x) => x.url), L = [`Harness racing picks for ${S.card.date}`, ''];
@@ -1730,15 +1754,16 @@ function vidDescription() {
   L.push('These are opinions, not guarantees. Please bet responsibly.');
   return L.join('\n').replace(/[<>]/g, '');   // YouTube won't save a description with angle brackets
 }
-function vidOpen(key = null, n = null) {
+function vidOpen(key = null, n = null, prep = false) {
+  if (newsAll().some((x) => !x.id)) newsEdit((xs) => xs);
   const ts = vidTracks(), news = newsReady(); if (!ts.length && !news.length) return;
   const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), news, recap: S.prefs.vidRecap === false ? null : vidRecap() }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
-  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: chapSave, obs: obsCfg() });
+  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: prep ? null : chapSave, obs: obsCfg(), jots, prep });
 }
 
 // v98: marked bets for this date, to load on another computer
 function ytSave() {
-  const out = { kind: 'marked-bets', saved: new Date().toISOString(), date: S.card.date, cards: {}, news: newsAll() };
+  const out = { kind: 'marked-bets', saved: new Date().toISOString(), date: S.card.date, cards: {}, news: newsAll(), vnotes: LS.get(jotKey(), {}) };
   for (const [k, c] of dayCards()) { const st = k === S.key ? S.st : LS.get(stateKey(k), {}); if (ytCount(st) || (st.ytGone || []).length) out.cards[k] = { track: c.track, date: S.card.date, marks: marksOf(st) }; }
   const d = new Date(S.card.date), day = isNaN(d) ? 'bets' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, name = `marked-bets-${day}.json`;
   const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
@@ -1758,9 +1783,12 @@ function ytLoad(data) {
   }
   // the day's news comes along; a story already here (same link or headline) is left as it is
   let told = 0;
-  if (Array.isArray(data.news) && data.date) { const xs = LS.get(newsKey(data.date), []); for (const x of data.news) if (x && (x.h || x.url) && !xs.some((y) => (x.url && y.url === x.url) || (x.h && y.h === x.h))) { xs.push({ h: String(x.h || ''), url: newsUrl(x.url || ''), src: String(x.src || ''), pts: String(x.pts || ''), note: String(x.note || '') }); told++; } if (told) LS.set(newsKey(data.date), xs); }
-  if (!got.length && !had && !told) return 'There was nothing new in that file.';
-  return [told ? `News stories added: ${told}.` : '', got.length ? `Bets added: ${got.join(', ')}.` : told ? '' : 'Nothing new to add.', had ? `${had} ${had === 1 ? 'was' : 'were'} already here.` : '', wait.length ? `Add the ${wait.join(' and ')} program for ${data.date} to see ${wait.length === 1 ? 'its' : 'their'} bets.` : '', other ? `They are for ${other}, so open that day to see them.` : ''].filter(Boolean).join(' ');
+  if (Array.isArray(data.news) && data.date) { const xs = LS.get(newsKey(data.date), []); for (const x of data.news) if (x && (x.h || x.url) && !xs.some((y) => (x.id && y.id === x.id) || (y.url === x.url && y.h === x.h) || (!x.url && x.h && y.h === x.h))) { xs.push({ id: String(x.id || newId()), h: String(x.h || ''), url: newsUrl(x.url || ''), src: String(x.src || ''), pts: String(x.pts || ''), note: String(x.note || '') }); told++; } if (told) LS.set(newsKey(data.date), xs); }
+  // his notes on the cards: whichever computer wrote a note last wins
+  let jn = 0;
+  if (data.vnotes && typeof data.vnotes === 'object' && data.date) { const all = LS.get(jotKey(data.date), {}) || {}; for (const [c, ks] of Object.entries(data.vnotes)) for (const [k, v] of Object.entries(ks || {})) { const old = (all[c] || {})[k]; if (v && typeof v.t === 'string' && (!old || (+v.at || 0) > old.at) && v.t !== (old ? old.t : '')) { all[c] = { ...all[c], [k]: { t: v.t, at: +v.at || 0 } }; jn++; } } if (jn) LS.set(jotKey(data.date), all); }
+  if (!got.length && !had && !told && !jn) return 'There was nothing new in that file.';
+  return [told ? `News stories added: ${told}.` : '', jn ? `Card notes added: ${jn}.` : '', got.length ? `Bets added: ${got.join(', ')}.` : told || jn ? '' : 'Nothing new to add.', had ? `${had} ${had === 1 ? 'was' : 'were'} already here.` : '', wait.length ? `Add the ${wait.join(' and ')} program for ${data.date} to see ${wait.length === 1 ? 'its' : 'their'} bets.` : '', other ? `They are for ${other}, so open that day to see them.` : ''].filter(Boolean).join(' ');
 }
 // a double or Pick 3-6 ticket from the Pick 3/4/5 page, saved as it stands
 function ytTicket(t) { return { id: newId(), name: t.b.name, races: t.b.races, base: t.base, at: Date.now(), legs: t.legs.map((l) => ({ n: l.n, sel: [...l.sel], nm: Object.fromEntries(l.sel.map((p) => [p, ytName(raceOf(l.n))(p)])) })) }; }
@@ -3862,13 +3890,16 @@ document.addEventListener('click', (e) => {
   if (t.dataset.vd) { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') !== 'true'); vidSave(t.closest('.vd')); return; }
   if (t.dataset.vdf) { const box = t.closest('.vd'), n = +box.dataset.vdn; ytEdit(ytKeyOf(box), (st) => { st.ytv = { ...(st.ytv || {}), [n]: { f: +t.dataset.vdf } }; }); ytRefresh(); return; }
   if (act === 'vd-open') { vidOpen(); return; }
+  if (act === 'vd-notes') { vidOpen(null, null, true); return; }
   if (act === 'vt-copy') { navigator.clipboard.writeText($('#vidTitle').value.trim()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy title'; }, 1500); }).catch(() => $('#vidTitle').select()); return; }
   if (act === 'vt-thumb') { vidThumb(); return; }
   if (act === 'vt-short') { vidShortSave(t.dataset.k); return; }
+  if (act === 'vt-picks') { vidPicksSave(t.dataset.k); return; }
+  if (act === 'vt-cuts') { vidCutsSave(); return; }
   if (act === 'obs-set') { obsSet(t); return; }
   if (act === 'obs-off') { LS.del(OBS_KEY); render(); return; }
-  if (act === 'ch-del') { LS.del(chapKey()); render(); return; }
-  if (act === 'ch-shift') { const by = Math.round(+$('#chapBy').value || 0), c = LS.get(chapKey(), null); if (c && by) { LS.set(chapKey(), { ...c, text: chapText(chapList().map(([s, n], i) => [i ? s + by : 0, n]).filter((x, i) => !i || x[0] > 0)) }); render(); } return; }
+  if (act === 'ch-del') { LS.del(chapKey()); LS.del(cutKey()); render(); return; }
+  if (act === 'ch-shift') { const by = Math.round(+$('#chapBy').value || 0), c = LS.get(chapKey(), null); if (c && by) { LS.set(chapKey(), { ...c, text: chapText(chapList().map(([s, n], i) => [i ? s + by : 0, n]).filter((x, i) => !i || x[0] > 0)) }); const q = LS.get(cutKey(), null); if (q) LS.set(cutKey(), { ...q, cuts: q.cuts.map((y) => ({ ...y, start: y.start ? Math.max(0, y.start + by) : 0, end: y.end + by })).filter((y) => y.end - y.start >= 8) }); render(); } return; }
   if (act === 'vn-add') { newsEdit((xs) => [...xs, {}]); render(); const l = [...document.querySelectorAll('[data-vnk="h"]')].pop(); if (l) l.focus(); return; }
   if (act === 'vn-del' || act === 'vn-up') { const i = +t.closest('[data-vn]').dataset.vn; newsEdit((xs) => { if (act === 'vn-del') xs.splice(i, 1); else xs.splice(i - 1, 0, ...xs.splice(i, 1)); return xs; }); render(); return; }
   if (act === 'vd-desc') { const txt = vidDescription(); navigator.clipboard.writeText(txt).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy description'; }, 1500); }, () => prompt('Copy this:', txt)); return; }
@@ -4052,7 +4083,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.ytsize) { ytChange(t, t.dataset.ytsize, t.dataset.ytn, ytSetSize(+t.value)); if (t.closest('[data-ytmenu]')) ytRedraw(+t.dataset.ytn); else ytRefresh(); return; }
   if (t.dataset.ytdsize != null) { if (S._ytd) S._ytd.base = +t.value; ytPanelDraw(); return; }
   if (t.dataset.ytnote) return;
-  if (t.dataset.vnk) { const i = +t.closest('[data-vn]').dataset.vn, k = t.dataset.vnk; newsEdit((xs) => { xs[i] = { ...xs[i], [k]: k === 'url' ? newsUrl(t.value.trim()) : t.value.trim() }; return xs; }); if (k === 'url') { t.value = newsAll()[i].url; t.closest('.vn').querySelector('[data-vnk="src"]').placeholder = newsSrc(t.value) || 'Source'; } return; }
+  if (t.dataset.vnk) { const i = +t.closest('[data-vn]').dataset.vn, k = t.dataset.vnk; if (k === 'pts' && newsAll()[i].id) jotMove(newsAll()[i].id, newsAll()[i].pts || '', t.value); newsEdit((xs) => { xs[i] = { ...xs[i], [k]: k === 'url' ? newsUrl(t.value.trim()) : t.value.trim() }; return xs; }); if (k === 'url') { t.value = newsAll()[i].url; t.closest('.vn').querySelector('[data-vnk="src"]').placeholder = newsSrc(t.value) || 'Source'; } return; }
   if (t.dataset.vrecap != null) { S.prefs.vidRecap = t.checked; LS.set(PREF_KEY, S.prefs); return; }
   if (t.dataset.vtitle != null) { const v = t.value.trim(); LS.del(titleKey()); if (v && v !== vidTitle()) LS.set(titleKey(), v); t.value = vidTitle(); return; }
   if (t.dataset.obs) { LS.set(OBS_KEY, { ...obsCfg(), [t.dataset.obs]: t.value }); return; }

@@ -1,7 +1,7 @@
 // v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
 // a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
 // track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
-import { obsConnect } from './obs.js?v=111';
+import { obsConnect } from './obs.js?v=112';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // the program's pros and cons, said the way you'd say them to a camera
@@ -106,40 +106,59 @@ function slideHtml(x, i, n) {
   if (x.t === 'ticket') return `<div class="rv-top"><span>${esc(x.track)}</span></div><div class="rv-name"><h1>${esc(x.title)}</h1></div><p class="rv-sub">${esc(x.cost)}</p>
     <div class="rv-body"><ul class="rv-legs">${x.legs.map((l) => `<li><b>Race ${l.n}</b><span>${esc(l.text)}</span></li>`).join('')}</ul></div>${foot(`${x.track}: ${x.total} today`)}`;
   const col = (t, k, h) => { const rs = t.rows.filter((r) => r.k === k); return `<div><h2>${h}</h2>${rs.length ? `<ul class="rv-bets">${rs.map(betRow).join('')}</ul>` : '<p class="rv-none">None today</p>'}</div>`; };
-  return `<div class="rv-top"><span>Every bet today</span></div>${x.tracks.map((t) => `<div class="rv-trk"><h1>${esc(t.track)}<em>${esc(t.units)}</em></h1><div class="rv-cols">${col(t, 's', 'Straight bets')}${col(t, 'x', 'Exotics')}</div></div>`).join('')}
+  // only one kind of bet: it gets the whole width, in two columns when it's long
+  const cols = (t) => { const kinds = ['s', 'x'].filter((k) => t.rows.some((q) => q.k === k)), h = { s: 'Straight bets', x: 'Exotics' }; if (kinds.length !== 1) return col(t, 's', h.s) + col(t, 'x', h.x); const half = Math.ceil(t.rows.length / 2); return t.rows.length < 4 ? `<div class="wide"><h2>${h[kinds[0]]}</h2><ul class="rv-bets">${t.rows.map(betRow).join('')}</ul></div>` : [t.rows.slice(0, half), t.rows.slice(half)].map((xs, i) => `<div><h2>${i ? '&nbsp;' : h[kinds[0]]}</h2><ul class="rv-bets">${xs.map(betRow).join('')}</ul></div>`).join(''); };
+  return `<div class="rv-top"><span>Every bet today</span></div>${x.tracks.map((t) => `<div class="rv-trk"><h1>${esc(t.track)}<em>${esc(t.units)}</em></h1><div class="rv-cols">${cols(t)}</div></div>`).join('')}
     ${x.last ? `<p class="rv-total">Total risked today: <b>${esc(x.total)}</b></p>` : ''}${foot('1 unit is 1% of the bankroll. Bet responsibly.')}`;
 }
-function notesHtml(x, next, i, n, secs, slides, on0, ob) {
-  const li = (xs, on) => xs.map((t) => `<li class="${on.includes(t) ? 'on' : ''}">${esc(say(t))}${on.includes(t) ? ' <small>on screen</small>' : ''}</li>`).join('');
-  let body = '';
-  if (x.t === 'race') body = `<h1>#${esc(x.num)} ${esc(x.horse)}</h1><p class="sub">${esc(x.track)} Race ${x.n}${x.post ? `, post ${esc(x.post)}` : ''}${x.pod ? ', Pick of the Day' : ''}</p>
-    ${x.notes.length ? `<div class="mine"><b>Your notes</b>${x.notes.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
-    <div class="cols"><div><h2>The case</h2><ul>${x.sel.own ? `<li class="on">${esc(x.sel.own)} <small>on screen</small></li>` : ''}${li(x.pros, x.sel.p) || '<li>No pros listed</li>'}</ul></div><div><h2>What could beat us</h2><ul>${li(x.cons, x.sel.c) || '<li>Nothing stands out in the numbers</li>'}</ul></div></div>
-    <h2>The numbers</h2><p class="nums">${x.stats.filter((y) => y.v).map((y) => `<span class="${x.sel.s.includes(y.k) ? 'on' : ''}">${esc(y.l)} <b>${esc(y.v)}</b>${y.rk ? ` ${esc(y.rk)}` : ''}</span>`).join('')}</p>
-    <h2>The bets</h2><ul>${x.bets.map((b) => `<li><b>${esc(b.title)}</b> ${esc(b.text)}, ${esc(b.units)}</li>`).join('')}</ul>`;
-  else if (x.t === 'ticket') body = `<h1>${esc(x.title)}</h1><p class="sub">${esc(x.track)}, ${esc(x.cost)}</p>${x.notes.length ? `<div class="mine"><b>Your notes</b>${x.notes.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}<ul>${x.legs.map((l) => `<li><b>Race ${l.n}</b> ${esc(l.text)}</li>`).join('')}</ul>`;
-  else if (x.t === 'news') body = `<h1>${esc(x.h)}</h1><p class="sub">${esc(x.src)}</p>${x.url ? `<p><a href="${esc(x.url)}" target="_blank" rel="noopener">Open the article</a> to read from it here. Keep this window off the recording.</p>` : ''}<ul>${x.pts.map((t) => `<li class="on">${esc(t)}</li>`).join('')}</ul>${x.note ? `<div class="mine"><b>Your notes</b><p>${esc(x.note)}</p></div>` : ''}`;
-  else if (x.t === 'recap') body = `<h1>${esc(x.title)}</h1><p class="sub">Results from ${esc(x.date)}. ${esc(x.line)} ${esc(x.net)} for the day.</p><ul>${x.rows.map((r) => `<li class="on"><b>${esc(r.title)}</b> ${esc(r.text)}, ${esc(r.res)}, ${esc(r.units)}</li>`).join('')}</ul>`;
-  else if (x.t === 'open') body = `<h1>Opening</h1><p class="sub">Say hello here. Move to the next screen when you start the news.</p>`;
-  else if (x.t === 'start') body = `<h1>Today's tracks</h1><p class="sub">Introduce the tracks before the picks</p><ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}</li>`).join('')}</ul>`;
-  else body = `<h1>${esc(x.name)}</h1><p class="sub">Leave this up for a few seconds so people can pause on it.</p><p>Total risked today: <b>${esc(x.total)}</b></p>`;
-  return `<div class="bar"><button data-go="-1">← Back</button><button data-go="1">Next →</button><span>${i + 1} of ${n}</span><span class="clock" id="clock">${mmss(secs)}</span>${ob.live ? `<button data-rec class="${ob.rec ? 'live' : 'go'}">${ob.rec ? 'Stop recording (R twice)' : 'Start recording (R)'}</button>` : `<button data-reset class="${on0 ? '' : 'go'}">${on0 ? 'Restart clock' : 'Start clock (S)'}</button>`}</div>${ob.note ? `<p class="tip">${esc(ob.note)}</p>` : on0 ? '' : `<p class="tip">${ob.live ? 'Press R to start recording in OBS. The clock starts with it.' : 'Press S right when you start recording in OBS. Your chapter times count from there.'}</p>`}${body}<p class="next">${next ? `Next: <b>${esc(next.name)}${next.t === 'race' ? `, #${esc(next.num)} ${esc(next.horse)}` : next.t === 'news' ? `, ${esc(next.h)}` : ''}</b>` : 'That was the last screen.'}</p>
-    <div class="jump">${slides.map((s, k) => `<button data-jump="${k}" class="${k === i ? 'on' : ''}">${esc(s.name)}</button>`).join('')}</div>`;
+// ---- his notes: a copy of each card for the second screen, with a line to write on under every point (v112, Marshall, Dec 30) ----
+const cardKey = (x) => ({ news: `n:${x.id}`, race: `r:${x.track}|${x.n}`, ticket: `m:${x.track}|${x.title}`, recap: `z:${x.title}`, start: 's', open: 'o' }[x.t] || `c:${x.name}`);
+function notesMain(x, J) {
+  const jot = (k, ph = 'Add a note') => `<textarea rows="1" data-jot="${esc(k)}" placeholder="${ph}" aria-label="${ph}">${esc(J[k] || '')}</textarea>`;
+  const pt = (k, t, extra = '') => `<li><p>${t}${extra}</p>${jot(k)}</li>`, mine = (xs) => (xs.length ? `<div class="mine">${xs.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : '');
+  const card = (tag, h, sub, body) => `<section class="card"><header>${tag ? `<mark>${esc(tag)}</mark>` : ''}<h1>${h}</h1>${sub ? `<p>${sub}</p>` : ''}</header><div class="in">${body}</div></section>`;
+  let out = '';
+  if (x.t === 'news') out = card('Harness racing news', esc(x.h), `Source: ${esc(x.src)}${x.url ? `. <a href="${esc(x.url)}" target="_blank" rel="noopener">Open the article</a>` : ''}`, `${mine(x.note ? [x.note] : [])}<ul>${x.pts.map((t) => pt(t, esc(t))).join('')}</ul>`);
+  else if (x.t === 'race') {
+    const st = x.stats.filter((y) => y.v), on = (y) => x.sel.s.includes(y.k), num = (y) => `<span>${esc(y.l)} <b>${esc(y.v)}</b>${y.rk ? ` ${esc(y.rk)}` : ''}</span>`, offP = x.pros.filter((t) => !x.sel.p.includes(t)), offC = x.cons.filter((t) => !x.sel.c.includes(t)), offS = st.filter((y) => !on(y));
+    out = card(x.pod ? 'Pick of the Day' : '', `#${esc(x.num)} ${esc(x.horse)}`, `${esc(x.track)}, race ${x.n}${x.post ? `, post ${esc(x.post)}` : ''}`, `${mine(x.notes)}<p class="nums">${st.filter(on).map(num).join('')}</p>
+      <h2>The case</h2><ul>${x.sel.own ? pt('own', esc(x.sel.own)) : ''}${x.sel.p.map((t) => pt(`p:${t}`, esc(say(t)))).join('')}</ul>
+      ${x.sel.c.length ? `<h2 class="risk">What could beat us</h2><ul>${x.sel.c.map((t) => pt(`c:${t}`, esc(say(t)))).join('')}</ul>` : ''}
+      <h2>The bet${x.bets.length > 1 ? 's' : ''}</h2><ul>${x.bets.map((b) => pt(`b:${b.title}`, `<b>${esc(b.title)}</b> ${esc(b.text)}, ${esc(b.units)}`)).join('')}</ul>`)
+      + (offP.length || offC.length || offS.length ? `<div class="off"><h2>Not on screen</h2>${offP.length || offC.length ? `<ul>${offP.map((t) => `<li>${esc(say(t))}</li>`).join('')}${offC.map((t) => `<li class="risk">${esc(say(t))}</li>`).join('')}</ul>` : ''}<p class="nums">${offS.map(num).join('')}</p></div>` : '');
+  } else if (x.t === 'ticket') out = card('', esc(x.title), `${esc(x.track)}, ${esc(x.cost)}`, `${mine(x.notes)}<ul>${x.legs.map((l) => pt(`l:${l.n}`, `<b>Race ${l.n}</b> ${esc(l.text)}`)).join('')}</ul>`);
+  else if (x.t === 'recap') out = card('Results', esc(x.title), `${esc(x.date)}. ${esc(x.line)} ${esc(x.net)} for the day.`, `<ul>${x.rows.map((q) => pt(q.title, `<b>${esc(q.title)}</b> ${esc(q.text)}, ${esc(q.res)}${q.units ? `, ${esc(q.units)}` : ''}`)).join('')}</ul>`);
+  else if (x.t === 'start') out = card('', "Today's tracks", 'Introduce the tracks before the picks', `<ul>${x.tracks.map((t) => pt(t.track, `<b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}`)).join('')}</ul>`);
+  else if (x.t === 'open') out = card('', 'Opening', 'Say hello here. Move to the next screen when you start.', '');
+  else out = card('', esc(x.name), 'Leave this up for a few seconds so people can pause on it.', `<p>Total risked today: <b>${esc(x.total)}</b></p>`);
+  return `${out}<div class="all">${jot('*', 'Anything else for this screen')}</div>`;
 }
-const NOTES_CSS = `body{margin:0;padding:18px 24px;background:#0c100c;color:#f3f6f0;font:18px/1.5 system-ui,sans-serif}h1{font-size:30px;margin:14px 0 0}h2{font-size:15px;color:#ffd42a;margin:18px 0 4px}.sub{color:#aab7a8;margin:0}ul{margin:0;padding-left:20px}li{margin:3px 0;color:#c4cec1}li.on,li b{color:#fff}small{color:#5fdc86}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}.mine{border-left:4px solid #ffd42a;padding:4px 14px;margin:14px 0;font-size:21px}.mine b{font-size:14px;color:#ffd42a}.mine p{margin:2px 0}.nums{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;color:#aab7a8;font-size:16px}.nums .on{color:#5fdc86}.bar{display:flex;gap:10px;align-items:center}.clock{margin-left:auto;font-size:30px;font-variant-numeric:tabular-nums}a{color:#5fdc86}button{font:inherit;font-size:15px;background:#1b241b;color:#f3f6f0;border:1px solid #3a4a3a;border-radius:6px;padding:6px 14px;cursor:pointer}.next{margin:22px 0 10px;padding-top:12px;border-top:1px solid #2c382c;font-size:19px}.jump{display:flex;flex-wrap:wrap;gap:6px}.jump button{font-size:13px;padding:4px 10px}.go{background:#ffd42a;color:#111;border-color:#ffd42a;font-weight:700}.live{background:#d23b32;color:#fff;border-color:#d23b32;font-weight:700}.tip{background:#2b2a10;border-left:4px solid #ffd42a;padding:6px 14px;margin:12px 0}.jump .on{background:#2fbf5b;color:#06120a;border-color:#2fbf5b}`;
+function notesBar() {
+  const { slides, i, prep } = R, n = slides.length, live = !!R.obs;
+  return `<div class="bar"><button data-go="-1" ${i ? '' : 'disabled'}>← Back</button><button data-go="1" ${i < n - 1 ? '' : 'disabled'}>Next →</button><span>${i + 1} of ${n}</span>${prep ? '<button data-done class="go right">Done</button>' : `<span class="clock right" id="clock">${mmss(secs())}</span>${live ? `<button data-rec class="${R.rec ? 'live' : 'go'}">${R.rec ? 'Stop recording (R twice)' : 'Start recording (R)'}</button>` : `<button data-reset class="${R.on ? '' : 'go'}">${R.on ? 'Restart clock' : 'Start clock (S)'}</button>`}`}</div>${prep ? '<p class="tip">Your notes save as you type and show beside each card while you record. Viewers never see them.</p>' : R.note ? `<p class="tip">${esc(R.note)}</p>` : R.on ? '' : `<p class="tip">${live ? 'Press R to start recording in OBS. The clock starts with it.' : 'Press S right when you start recording in OBS. Your chapter times count from there.'}</p>`}`;
+}
+function notesFoot() {
+  const { slides, i } = R, next = slides[i + 1];
+  return `<p class="next">${next ? `Next: <b>${esc(next.name)}${next.t === 'race' ? `, #${esc(next.num)} ${esc(next.horse)}` : next.t === 'news' ? `, ${esc(next.h)}` : ''}</b>` : 'That was the last screen.'}</p><div class="jump">${slides.map((q, k) => `<button data-jump="${k}" class="${k === i ? 'on' : ''}">${esc(q.name)}</button>`).join('')}</div>`;
+}
+const NOTES_CSS = `*{box-sizing:border-box}body{margin:0;padding:14px 22px 40px;background:#10432a;color:#fff;font:20px/1.4 system-ui,"Segoe UI",sans-serif}body>div{max-width:1100px;margin:0 auto}.card{background:#072416;border-radius:10px;overflow:hidden;margin-top:14px}.card header{padding:16px 22px 14px;border-bottom:4px solid #ffd42a}.card header h1{font-size:33px;line-height:1.15;margin:8px 0 0}.card header p{margin:6px 0 0;color:#dcebe1;font-size:17px}.card .in{padding:6px 22px 16px}mark{background:#ffd42a;color:#111;font-weight:700;font-size:15px;padding:3px 10px;border-radius:5px}h2{font-size:16px;color:#9ff2bb;margin:16px 0 2px}h2.risk,li.risk{color:#ffdd4a}ul{margin:0;padding:0;list-style:none}.card li{padding:8px 0 4px;border-top:1px solid #2f6b49}.card li:first-child{border-top:0}.card li p{margin:0;font-weight:600;font-size:22px}
+textarea{display:block;width:100%;margin:4px 0 2px;padding:5px 12px;font:inherit;font-size:21px;line-height:1.35;color:#ffe88a;background:transparent;border:0;border-left:4px solid #ffd42a;border-radius:0;resize:none;overflow:hidden;field-sizing:content;min-height:38px}textarea:placeholder-shown{border-left-color:#2f6b49;font-size:16px;min-height:32px}textarea::placeholder{color:#8fb59d;opacity:1}textarea:focus{outline:2px solid #ffd42a;background:#0c3520}.all{margin-top:14px;background:#072416;border-radius:10px;padding:8px 14px}.off{margin-top:14px;font-size:17px;color:#dcebe1}.off li{display:inline-block;margin-right:18px}.nums{display:flex;flex-wrap:wrap;gap:2px 18px;margin:8px 0 0;font-size:17px;color:#dcebe1}.mine{border-left:4px solid #ffd42a;padding:2px 12px;margin:10px 0;color:#ffe88a;font-size:21px}.mine p{margin:2px 0}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.right{margin-left:auto}.clock{font-size:32px;font-variant-numeric:tabular-nums}a{color:#9ff2bb}button{font:inherit;font-size:16px;background:#0c3520;color:#fff;border:1px solid #3c8258;border-radius:6px;padding:7px 15px;cursor:pointer}button:disabled{opacity:.4;cursor:default}.next{margin:20px 0 10px}.jump{display:flex;flex-wrap:wrap;gap:6px}.jump button{font-size:14px;padding:5px 10px}.go{background:#ffd42a;color:#111;border-color:#ffd42a;font-weight:700}.live{background:#d23b32;border-color:#d23b32;font-weight:700}.tip{background:#072416;border-left:4px solid #ffd42a;padding:7px 14px;margin:12px 0 0;font-size:17px}.jump .on{background:#3fd673;color:#06120a;border-color:#3fd673}`;
 
 let R = null;
 export const recording = () => !!R;
-export function openRecording(slides, at = 0, { desk = false, look = 'green', done = null, obs = null } = {}) {
+export function openRecording(slides, at = 0, { desk = false, look = 'green', done = null, obs = null, jots = null, prep = false } = {}) {
   closeRecording();
   const el = document.createElement('div'); el.className = `rv look-${look}`; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Recording view');
-  el.innerHTML = `<div class="rv-stage"><div class="rv-in"></div><div class="rv-cam" aria-hidden="true"></div></div>
+  // prep: only his notes, filling this window, to write them before recording
+  el.innerHTML = prep ? '<iframe class="rv-prep" title="My notes"></iframe>' : `<div class="rv-stage"><div class="rv-in"></div><div class="rv-cam" aria-hidden="true"></div></div>
     <div class="rv-ctl"><button data-rv="prev">← Back</button><button data-rv="next">Next →</button><button data-rv="notes">Open my notes</button><button data-rv="rec" hidden>Start or stop recording (R)</button><button data-rv="clock">Start clock (S)</button><button data-rv="cam">Camera space on or off (C)</button><button data-rv="full">Full screen (F)</button><button data-rv="close">Close</button><span class="rv-msg" role="status"></span></div>`;
   document.body.appendChild(el); document.body.style.overflow = 'hidden';
-  R = { el, slides, i: Math.max(0, Math.min(at, slides.length - 1)), cam: true, t0: Date.now(), win: null, desk, done, on: false, log: [], cfg: obs, obs: null, note: '', rec: false, end: null, hold: null, scene: '' };
+  R = { el, slides, i: Math.max(0, Math.min(at, slides.length - 1)), cam: true, t0: Date.now(), win: null, desk, done, on: false, log: [], cfg: obs, obs: null, note: '', rec: false, end: null, hold: null, scene: '', jots, prep, runs: [], shown: -1 };
   el.addEventListener('click', (e) => { const b = e.target.closest('[data-rv]'); if (b) act(b.dataset.rv); });
   el.addEventListener('mousemove', wake); document.addEventListener('keydown', key, true); addEventListener('resize', fit); addEventListener('pagehide', closeRecording);
-  R.tick = setInterval(clock, 500); draw(); wake(); el.focus(); if (obs) link();
+  if (prep) { const f = el.querySelector('iframe'); f.contentDocument.open(); f.contentDocument.write('<!DOCTYPE html><html><head></head><body></body></html>'); f.contentDocument.close(); notesIn(f.contentWindow); }
+  R.tick = setInterval(clock, 500); draw(); wake(); el.focus(); if (obs && !prep) link();
 }
 export function closeRecording() {
   if (!R) return;
@@ -151,8 +170,10 @@ export function closeRecording() {
   R.el.remove(); document.body.style.overflow = ''; R = null;
 }
 const secs = () => (R.end ?? R.hold ?? Math.max(0, Math.round((Date.now() - R.t0) / 1000)));
-const finish = () => { if (R.done && R.slides.length > 1) R.done({ log: R.log, end: secs(), started: R.on }); };
-const zero = (ms = 0) => { R.t0 = Date.now() - ms; R.on = true; R.end = null; R.hold = null; R.log = [[0, R.slides[R.i].sec]]; };
+const finish = () => { if (R.done && R.slides.length > 1) R.done({ log: R.log, end: secs(), started: R.on, cuts: cutsOf() }); };
+// when each screen was up, for cutting Shorts out of the long video (v112)
+const cutsOf = () => R.runs.map(([a, i], k) => { const x = R.slides[i]; return { name: x.name, kind: x.t, track: x.track || '', race: x.n || null, pick_of_the_day: !!x.pod, start: a, end: k + 1 < R.runs.length ? R.runs[k + 1][0] : secs() }; }).filter((c) => c.end - c.start >= 8);
+const zero = (ms = 0) => { R.t0 = Date.now() - ms; R.on = true; R.end = null; R.hold = null; R.log = [[0, R.slides[R.i].sec]]; R.runs = [[0, R.i]]; };
 // ---- OBS (v111): it only ever starts or stops when he presses R, and scenes only follow the cards while this view is open ----
 const tell = (t) => { if (R) { R.note = t; msg(t); notes(); } };
 async function link() {
@@ -185,6 +206,8 @@ function scene() {
 function go(k) { const j = Math.max(0, Math.min(k, R.slides.length - 1)); if (j !== R.i) { R.i = j; draw(); } }
 function key(e) {
   if (!R || e.ctrlKey || e.metaKey || e.altKey) return;
+  // writing a note: the letters are his, not shortcuts. Esc steps out of the box
+  if (e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) { if (e.key === 'Escape') { e.target.blur(); e.preventDefault(); e.stopPropagation(); } return; }
   const k = e.key;
   if (['ArrowRight', 'PageDown', ' '].includes(k)) go(R.i + 1); else if (['ArrowLeft', 'PageUp'].includes(k)) go(R.i - 1);
   else if (k === 'Home') go(0); else if (k === 'End') go(R.slides.length - 1); else if (/^f$/i.test(k)) act('full'); else if (/^c$/i.test(k)) act('cam'); else if (/^s$/i.test(k)) act('clock'); else if (/^r$/i.test(k)) { if (!e.repeat) act('rec'); }
@@ -192,6 +215,7 @@ function key(e) {
   e.preventDefault(); e.stopPropagation();
 }
 function act(a) {
+  if (R.prep && !['prev', 'next', 'close'].includes(a)) return;
   if (a === 'prev') go(R.i - 1); else if (a === 'next') go(R.i + 1); else if (a === 'close') closeRecording();
   else if (a === 'cam') { R.cam = !R.cam; draw(); }
   else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else R.el.requestFullscreen().catch(() => msg('Full screen was blocked. Press F11 instead.')); }
@@ -199,10 +223,12 @@ function act(a) {
   else if (a === 'clock') { if (R.rec) { msg('The clock is running with OBS'); return; } zero(); notes(); msg('Clock started'); }
   else if (a === 'rec') record();
 }
-const msg = (t) => { R.el.querySelector('.rv-msg').textContent = t; };
+const msg = (t) => { const m = R.el.querySelector('.rv-msg'); if (m) m.textContent = t; };
 // the controls and the mouse pointer go away after a moment so they aren't in the recording
 function wake() { if (!R) return; R.el.classList.remove('idle'); clearTimeout(R.idle); R.idle = setTimeout(() => R && R.el.classList.add('idle'), 2500); }
 function draw() {
+  if (R.prep) { notes(); return; }
+  if (R.end == null && (!R.runs.length || R.runs[R.runs.length - 1][1] !== R.i)) R.runs.push([secs(), R.i]);
   const { slides, i, el } = R, x = slides[i], cam = R.cam && !['open', 'start', 'close'].includes(x.t);
   if (R.end == null && (!R.log.length || R.log[R.log.length - 1][1] !== x.sec)) R.log.push([secs(), x.sec]);
   el.classList.toggle('nocam', !cam);
@@ -211,18 +237,28 @@ function draw() {
 }
 // long cards shrink a step at a time until everything fits above the footer and clear of the camera
 function fit() {
-  if (!R) return;
+  if (!R || R.prep) return;
   const box = R.el.querySelector('.rv-in'); let k = 1; box.style.setProperty('--k', k);
-  while (box.scrollHeight > box.clientHeight + 1 && k > 0.5) { k -= 0.04; box.style.setProperty('--k', k.toFixed(2)); }
+  while (box.scrollHeight > box.clientHeight + 1 && k > 0.5) { k -= 0.02; box.style.setProperty('--k', k.toFixed(2)); }
 }
 function openNotes() {
   if (R.win && !R.win.closed) { R.win.focus(); return; }
   let w = null; try { w = window.open('', 'hh-notes', 'width=980,height=820'); } catch { w = null; }
   if (!w || !w.document) { msg(R.desk ? "The Windows app can't open a second window. Use the website in Chrome to record." : 'Your browser blocked the notes window. Allow pop-ups for this site, then try again.'); return; }
-  R.win = w; w.document.title = 'My notes'; w.document.head.innerHTML = `<meta charset="utf-8"><title>My notes</title><style>${NOTES_CSS}</style>`;
-  w.document.addEventListener('keydown', key, true);
-  w.document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !R) return; if (b.dataset.go) go(R.i + +b.dataset.go); else if (b.dataset.jump) go(+b.dataset.jump); else if (b.dataset.reset != null) act('clock'); else if (b.dataset.rec != null) act('rec'); b.blur(); });
-  msg(''); notes();
+  notesIn(w); msg('');
 }
-function notes() { if (R.win && !R.win.closed) { R.win.document.body.innerHTML = notesHtml(R.slides[R.i], R.slides[R.i + 1], R.i, R.slides.length, secs(), R.slides, R.on, { live: !!R.obs, rec: R.rec, note: R.note }); R.win.scrollTo(0, 0); } }
+function notesIn(w) {
+  R.win = w; R.shown = -1; const d = w.document; d.title = 'My notes'; d.head.innerHTML = `<meta charset="utf-8"><title>My notes</title><style>${NOTES_CSS}</style>`; d.body.innerHTML = '<div id="bar"></div><div id="main"></div><div id="foot"></div>';
+  d.addEventListener('keydown', key, true);
+  d.addEventListener('input', (e) => { const k = e.target.dataset && e.target.dataset.jot; if (!R || k == null) return; if (R.jots) R.jots.set(cardKey(R.slides[R.shown]), k, e.target.value); grow(e.target); });
+  d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !R) return; b.blur(); if (b.dataset.go) go(R.i + +b.dataset.go); else if (b.dataset.jump) go(+b.dataset.jump); else if (b.dataset.reset != null) act('clock'); else if (b.dataset.rec != null) act('rec'); else if (b.dataset.done != null) closeRecording(); });
+  notes();
+}
+const grow = (t) => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
+// the card is only redrawn when the screen changes, so a message from OBS can't interrupt his typing
+function notes() {
+  if (!R.win || R.win.closed) return;
+  const d = R.win.document; d.getElementById('bar').innerHTML = notesBar(); if (R.shown === R.i) return;
+  R.shown = R.i; const x = R.slides[R.i]; d.getElementById('main').innerHTML = notesMain(x, R.jots ? R.jots.get(cardKey(x)) : {}); d.getElementById('foot').innerHTML = notesFoot(); d.querySelectorAll('textarea').forEach(grow); R.win.scrollTo(0, 0);
+}
 function clock() { if (!R || !R.win || R.win.closed) return; const c = R.win.document.getElementById('clock'), s = secs(); if (c) c.textContent = mmss(s); }

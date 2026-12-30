@@ -38,4 +38,20 @@ export function shortCard(s) {
   if (s.channel) { font(x, 34); const w = x.measureText(s.channel).width; box(x, L, 1164, w + 40, 58, 10, 'rgba(6,32,15,.85)'); x.fillStyle = '#fff'; x.fillText(s.channel, L + 20, 1205); }
   return c;
 }
+// v112: a list of picks for a Short, top part only like the card above. p: { tag, title, rows: [{ t, text, u, hot }], total, channel }
+export function picksCard(p) {
+  const [c, x] = canvas(1080, 1920), L = 64, W = 952; green(x, 1080, 1130); x.fillStyle = G; x.fillRect(0, 0, 14, 1130);
+  font(x, 34); const tw = x.measureText(p.tag).width; box(x, L, 84, tw + 40, 60, 10, Y); x.fillStyle = '#111'; x.fillText(p.tag, L + 20, 126);
+  x.fillStyle = '#fff'; fit(x, p.title, W, 86, 800); x.fillText(p.title, L, 236);
+  const max = 7, show = p.rows.length > max ? p.rows.slice(0, max - 1) : p.rows, more = p.rows.length - show.length, h = Math.min(132, 720 / (show.length + (more ? 1 : 0))), k = h / 132; let y = 278;
+  for (const q of show) {
+    box(x, L, y, W, h - 12, 12, q.hot ? '#06200f' : '#0a2c1a', q.hot ? Y : null, 4); font(x, 46 * Math.max(k, 0.85), 800); const uw = x.measureText(q.u).width; x.fillStyle = Y; x.textAlign = 'right'; x.fillText(q.u, L + W - 22, y + h * 0.56); x.textAlign = 'left';
+    x.fillStyle = '#9ff2bb'; fit(x, q.t, W - uw - 70, 32 * Math.max(k, 0.85), 700); x.fillText(q.t, L + 22, y + h * 0.34); x.fillStyle = '#fff'; fit(x, q.text, W - uw - 70, 46 * Math.max(k, 0.8), 700, 20); x.fillText(q.text, L + 22, y + h * 0.75); y += h;
+  }
+  if (more) { x.fillStyle = '#fff'; font(x, 38, 700); x.fillText(`+ ${more} more in the full video`, L, y + h * 0.5); }
+  x.fillStyle = '#06200f'; x.fillRect(14, 1024, 1066, 106); x.fillStyle = '#fff'; fit(x, 'Full breakdown in the long video', W - 200, 44, 800); x.fillText('Full breakdown in the long video', L, 1092); x.fillStyle = Y; font(x, 48, 800); x.textAlign = 'right'; x.fillText(p.total, L + W, 1093); x.textAlign = 'left';
+  x.fillStyle = Y; x.fillRect(0, 1130, 1080, 8);
+  if (p.channel) { font(x, 34); const w = x.measureText(p.channel).width; box(x, L, 1164, w + 40, 58, 10, 'rgba(6,32,15,.85)'); x.fillStyle = '#fff'; x.fillText(p.channel, L + 20, 1205); }
+  return c;
+}
 export const png = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
