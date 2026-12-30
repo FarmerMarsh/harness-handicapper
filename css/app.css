@@ -377,6 +377,7 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
 .print-root .cc-grid { gap: 6px; }
 .print-root .cc-card { padding: 6px 8px; }
 .print-root .cc-name { font-size: 9.5pt; }
+.print-root .cc-odds { font-size: 7.5pt; margin-top: 1px; gap: 8px; } .print-root .cc-odds b { font-size: 8.5pt; }
 .print-root .cc-sub, .print-root .cc-tag, .print-root .cc-pr, .print-root .cc-badges { font-size: 6.8pt; }
 .print-root .sec-label { font-size: 8pt; margin: 8px 0 5px; padding-bottom: 3px; }
 .print-root .trip .lbl { font-size: 7.5pt; }
@@ -678,6 +679,8 @@ table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 .cc-tag { font-weight: 700; font-size: 12.5px; margin: 7px 0 4px; }
 .cc-bar-track { height: 6px; border-radius: 4px; background: rgba(0,0,0,.1); overflow: hidden; }
 .cc-bar-fill { height: 100%; background: var(--navy); border-radius: 4px; }
+.cc-odds { display: flex; gap: 14px; margin-top: 5px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cc-odds b { font-size: 16px; color: var(--ink); }
 .cc-pr { font-size: 10.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
 /* v50: the 8-pill badge grid (half of them shown as "off") was the busiest single spot on the card — flattened
    to a plain text line of just the badges that are actually on, since an absent trait already implies off. */
@@ -1117,6 +1120,12 @@ span.chip { cursor: default; display: inline-block; }
 .yr-t .l { text-align: left; }
 .yr-t td.l:not(:first-child) { white-space: normal; min-width: 150px; }
 .yr-t tr.und td { color: var(--muted); }
+.ytrisk { margin-top: 12px; }
+.ytrisk table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ytrisk th, .ytrisk td { padding: 4px 22px 4px 0; text-align: right; font-size: 14px; }
+.ytrisk th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.ytrisk th:first-child, .ytrisk td:first-child { text-align: left; }
+.ytrisk tfoot td { border-top: 1px solid var(--rule); font-weight: 700; }
 .ytsum { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 12px; }
 @media print { .ytp { display: none !important; } }
 [data-theme="dark"] .ytf .chip.on, [data-theme="dark"] .ytf .seg button.on { background: #2f6fd6; border-color: #6ea0f0; color: #fff; }

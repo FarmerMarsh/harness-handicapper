@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=101';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=102';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -463,6 +463,7 @@ export function horseMetrics(h, race, today, year) {
   m.tier_diff = m.ship ? tier(todayTrk) - tier(m.last_track) : 0;
   const pr = !m.ship && m.class_ratio ? -(m.class_ratio - 1) * 10 : 0;
   m.class_val = m.cr_diff == null && !m.class_ratio ? null : (m.cr_diff || 0) + 2.5 * m.tier_diff + pr;
+  m.wide5 = last5.filter((p) => !(p.qua || p.scratched) && (p.parked3w || (p.parked_calls || 0) >= 2)).length;
   m.tough = last5.filter((p) => !(p.qua || p.brk || p.dnf || p.scratched) &&
     (p.parked3w || (p.parked_calls || 0) >= 3) && p.finish && (p.finish <= 3 || (p.beaten ?? 99) <= 3));
   m.last_driver = real.length ? real[0].driver : '';
@@ -764,7 +765,32 @@ export function runSim(ranked, n = 40000, seed = 7) {
   return res;
 }
 
-function undercardConf(sim) {
+// v102 (Marshall, Dec 30): undercard stars now answer one question: how likely are at least two of our 2nd, 3rd and 4th
+// picks to finish in the top 3, in any order, whoever wins. On 919 graded races the five bands came in at 33%, 45%, 47%,
+// 60% and 73%. The old measure (each of picks 2-5 within one spot of where we had him) is kept as race.depth: the
+// low-confidence note and the card plan were set on it.
+const UNDER_CUTS = [0.35, 0.42, 0.49, 0.56];
+const underStars = (u) => 1 + UNDER_CUTS.filter((c) => u >= c).length;
+// Exact chances from a list of win chances, no simulation: each horse's chance of a top 3 finish, and the chance that two
+// or more of the horses ranked 2nd to 4th get there. Same 2nd and 3rd place model as the simulation. Checked on 919
+// races: horses we gave 55% hit the top 3 62% of the time, 75% -> 71%, 25% -> 25%, 15% -> 12%.
+export function top3Odds(ps) {
+  const k = ps.length, t3 = new Array(k).fill(0); let two = 0;
+  if (k < 3) return { t3: t3.fill(1), two: 0 };
+  const tot = ps.reduce((a, p) => a + Math.max(p, 0), 0) || 1, w1 = ps.map((p) => Math.max(p, 1e-9) / tot), w2 = w1.map((p) => p ** PLACE_L2), w3 = w1.map((p) => p ** PLACE_L3);
+  const s2 = w2.reduce((a, x) => a + x, 0), s3 = w3.reduce((a, x) => a + x, 0), mid = (i) => (i >= 1 && i <= 3 ? 1 : 0);
+  for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) {
+    if (b === a) continue;
+    const pb = w1[a] * (w2[b] / (s2 - w2[a])), left = s3 - w3[a] - w3[b];
+    for (let c = 0; c < k; c++) {
+      if (c === a || c === b) continue;
+      const q = pb * (w3[c] / left); t3[a] += q; t3[b] += q; t3[c] += q;
+      if (mid(a) + mid(b) + mid(c) >= 2) two += q;
+    }
+  }
+  return { t3: t3.map((x) => Math.min(1, x)), two };
+}
+function depthConf(sim) {
   const u = sim.undercard_near;
   // v55: cuts moved with the place-discounted simulation so the star mix stays the same (old 0.433/0.458/0.48/0.53)
   for (const [stars, cut] of [[1, 0.435], [2, 0.461], [3, 0.488], [4, 0.548]]) if (u < cut) return stars;
@@ -892,7 +918,7 @@ function trifectaCall(race) {
   const pg = (i) => rk[i].pgm;
   if (rk.length < 3) return { type: 'N/A', text: 'field too small', combos: 0, cost: 0, hit: 0, base, legs: null, strength: '' };
   const pc = (i) => Math.round((rk[i] ? rk[i].win_prob : 0) * 100);
-  const caution = race.confidence <= 2 && race.undercard <= 2;
+  const caution = race.confidence <= 2 && race.depth <= 2;
   if (keyWinnerExotic(race) && rk.length >= 4) {
     const second = [pg(1), pg(2)], third = [pg(1), pg(2), pg(3)];
     const legs = [[pg(0)], second, third];
@@ -946,7 +972,7 @@ function superfectaCall(race) {
 function overlayCall(race) {
   const rk = race.betRanked;   // v61: bettable interests — a coupled entry can't fill two spots on one ticket
   if (rk.length < 4) return null;
-  const candidates = rk.filter((h) => h.value === 'good' && h.rank > 3).sort((a, b) => b.value_ratio - a.value_ratio);
+  const candidates = rk.filter((h) => h.value_win === 'good' && h.rank > 3).sort((a, b) => b.win_ratio - a.win_ratio);
   if (!candidates.length) return null;
   const ov = candidates[0];
   const oi = rk.findIndex((h) => h.pgm === ov.pgm);
@@ -987,6 +1013,24 @@ export function toLine(dec) {
   return { dec: best[0] / best[1], text: `${best[0]}-${best[1]}` };
 }
 
+// v102 (Marshall, Dec 30): the value tags are for horses to use underneath a key or in a box, so they go by the top 3, not
+// the win. Our numbers alone against the odds, each turned into a top 3 chance the same way. On 360 races, against horses
+// at the same morning line and field size (about 190 races from Dec 23 on give the same picture):
+//   good  ours at least 1.25x the odds', and 25%+ to hit the top 3 with the morning line counted: 46% hit, 32% expected
+//   big   the same at 1.5x: 46% hit, 28% expected
+//   poor  ours at most 0.7x, on horses 8-1 or shorter: 36% hit, 47% expected
+// Our own top pick is never tagged; he is the one on top.
+export const UND_GOOD = 1.25, UND_BIG = 1.5, UND_MIN = 0.25, UND_POOR = 0.7, UND_ML = 8;
+// rows in ranked order: { pgm, own, mkt, dec, t3 } = our win chance alone, the odds' win chance, odds to 1, shown top 3
+export function underFlags(rows) {
+  if (rows.length < 4 || rows.some((x) => !(x.own >= 0) || x.mkt == null)) return { good: [], bad: [], info: new Map() };
+  const own = top3Odds(rows.map((x) => x.own)).t3, mk = top3Odds(rows.map((x) => x.mkt)).t3;
+  const xs = rows.map((x, i) => ({ ...x, mt3: mk[i], ratio: own[i] / Math.max(mk[i], 1e-6), i })), info = new Map(xs.map((x) => [x.pgm, x]));
+  const out = xs.filter((x) => x.i > 0 && x.dec != null);
+  return { info, good: out.filter((x) => x.ratio >= UND_GOOD && x.t3 >= UND_MIN).sort((a, b) => b.ratio - a.ratio).slice(0, 3).map((x) => x.pgm),
+    bad: out.filter((x) => x.ratio <= UND_POOR && x.dec <= UND_ML).sort((a, b) => a.ratio - b.ratio).slice(0, 2).map((x) => x.pgm) };
+}
+
 // Our line: the numbers' win chances written as a morning line (same track take as this race's ML),
 // so it reads like the program: 10-1 on the ML vs 5-1 on our line = good value.
 function valueCall(race) {
@@ -997,22 +1041,31 @@ function valueCall(race) {
     const ln = toLine(1 / ((h.own_prob ?? h.win_prob) * OR) - 1);
     h.mkt_dec = h.live_dec ?? h.ml_dec;
     h.line_dec = ln.dec; h.line = ln.text;
-    h.ml_prob = null; h.value = null; h.value_ratio = null;
+    h.ml_prob = null; h.value = null; h.value_ratio = null; h.value_win = null; h.win_ratio = null; h.ml_t3 = null; h.value_big = false;
   }
+  race.value_win = { good: [], bad: [] };
   if (!mk) return { good: [], bad: [] };
   rk.forEach((h, i) => { h.ml_prob = mk.probs[i]; });
   const has = (h) => h.mkt_dec != null;
   // good: ML at least 1.75× our line and 2+ points longer (e.g. ML 10-1, our line 5-1)
   const good = rk.filter((h) => has(h) && h.mkt_dec >= 1.75 * h.line_dec && h.mkt_dec - h.line_dec >= 2)
-    .map((h) => ((h.value_ratio = h.mkt_dec / h.line_dec), h)).sort((a, b) => b.value_ratio - a.value_ratio).slice(0, 3);
+    .map((h) => ((h.win_ratio = h.mkt_dec / h.line_dec), h)).sort((a, b) => b.win_ratio - a.win_ratio).slice(0, 3);
   // bad: our line at least 3× the ML and 2+ points longer, on horses 8-1 or shorter (e.g. ML 3-1, our line 9-1).
   // v55 (Marshall, Dec 19): 2× → 3×. At 2× the flagged horses won 16.6% against an ML-implied 18.1% — the flag
   // was mostly wrong. At 3× (on the recalibrated line) they won 12.7% against an ML-implied 20.1%.
   const bad = rk.filter((h) => has(h) && h.mkt_dec <= 8 && h.line_dec >= 3 * h.mkt_dec && h.line_dec - h.mkt_dec >= 2)
-    .map((h) => ((h.value_ratio = h.line_dec / h.mkt_dec), h)).sort((a, b) => b.value_ratio - a.value_ratio).slice(0, 2);
-  for (const h of good) h.value = 'good';
-  for (const h of bad) h.value = 'bad';
-  return { good: good.map((h) => h.pgm), bad: bad.map((h) => h.pgm) };
+    .map((h) => ((h.win_ratio = h.line_dec / h.mkt_dec), h)).sort((a, b) => b.win_ratio - a.win_ratio).slice(0, 2);
+  // the win-price flags. Nothing on the page shows them now; the favorite rating and the Pick 3/4/5 calls still use them
+  for (const h of good) h.value_win = 'good';
+  for (const h of bad) h.value_win = 'bad';
+  race.value_win = { good: good.map((h) => h.pgm), bad: bad.map((h) => h.pgm) };
+  const u = underFlags(rk.map((h) => ({ pgm: h.pgm, own: h.own_prob ?? h.win_prob, mkt: h.ml_prob, dec: h.mkt_dec, t3: h.top3 })));
+  for (const h of rk) {
+    const x = u.info.get(h.pgm); if (x) h.ml_t3 = x.mt3;
+    h.value = u.good.includes(h.pgm) ? 'good' : u.bad.includes(h.pgm) ? 'bad' : null;
+    if (h.value) { h.value_ratio = h.value === 'good' ? x.ratio : 1 / Math.max(x.ratio, 1e-6); h.value_big = h.value === 'good' && x.ratio >= UND_BIG; }
+  }
+  return { good: u.good, bad: u.bad };
 }
 
 // v34 (Marshall): "is the favorite actually good" — he saw a competitor site flag this and wanted it here too.
@@ -1034,7 +1087,7 @@ function favoriteCall(race) {
   const second = rk[1];
   const sep = isTop && second && second.win_prob > 0 ? fav.win_prob / second.win_prob : null;
   let label, why;
-  if (fav.value === 'bad') {
+  if (fav.value_win === 'bad') {
     label = 'VULNERABLE';
     why = `#${PL(fav.pgm)} is one of our bad-value horses — our own line has him around ${fav.line}, well above his ${toLine(fav.mkt_dec).text} morning line.`;
   } else if (isTop && fav.win_prob > KEY_AT && sep != null && sep >= 1.35) {
@@ -1100,7 +1153,6 @@ function coreContenders(race) {
     h.tag = isFav && h.grade !== 'A' ? 'Favorite, Not Our Top Pick'
       : badges.dominant ? 'Dominant Favorite'
       : h.rank === 1 ? 'Leading Chance'
-      : badges.value ? 'Live Value'
       : badges.fa ? 'On The Improve'
       : badges.itm ? 'Carries Form'
       : badges.sit ? 'Good Trip Shape'
@@ -1212,7 +1264,7 @@ export function buildMultiTicket(races, base, budget, fixed = {}) {
   }
   const hit = legs.reduce((a, l) => a * cover(l), 1);
   const mkt = legs.every((l) => l.sel.every((h) => h.ml_prob != null)) ? legs.reduce((a, l) => a * l.sel.reduce((x, h) => x + h.ml_prob, 0), 1) : null;
-  const valueLegs = legs.filter((l) => l.sel.length <= 2 && l.sel.some((h) => h.value === 'good')).map((l) => l.r.number);
+  const valueLegs = legs.filter((l) => l.sel.length <= 2 && l.sel.some((h) => h.value_win === 'good')).map((l) => l.r.number);
   const n = races.length;
   const minHit = PICK_MIN_HIT[n] ?? 0.03;
   const overlay = mkt ? hit / mkt : null;
@@ -1459,7 +1511,10 @@ export function scoreRace(race, { today, year, mult, driverTable, scratched = []
   race.betRanked = betInterests(ranked);
   race.coupled = race.betRanked.length !== ranked.length;
   race.sim = simulate(race.betRanked);
-  race.undercard = undercardConf(race.sim);
+  race.depth = depthConf(race.sim);
+  const t3 = top3Odds(ranked.map((h) => h.win_prob)), ub = race.coupled ? top3Odds(race.betRanked.map((h) => h.win_prob)) : t3;
+  ranked.forEach((h, i) => { h.top3 = t3.t3[i]; });
+  race.under_p = ub.two; race.undercard = race.betRanked.length >= 4 ? underStars(ub.two) : 1;
   race.trifecta = trifectaCall(race);
   race.exacta = exactaCall(race);
   race.superfecta = superfectaCall(race);
@@ -1559,6 +1614,15 @@ function tripPicture(race, ranked, leavers) {
     closing: closers.length ? { pgms: closers, paceHeat } : null };
 }
 
+// v102 (Marshall, Dec 30): the first-over con went to whichever of our top four wasn't projected to lead or sit second,
+// about half of all top picks. Now his own lines have to show it: on the outside at two or more calls, or three wide, in at
+// least two of his last five starts. Never on a horse who ranks 1st or 2nd in opening quarter.
+function racesWide(h, race) {
+  const wide = (h.m.wide5 || 0) >= 2, r1 = (x) => Math.round(x * 10) / 10, v = h.m.avg_open3;
+  if (!wide) return false;
+  return v == null || !isFinite(v) || race.ranked.filter((x) => x.m.avg_open3 != null && r1(x.m.avg_open3) < r1(v)).length >= 2;
+}
+
 function rankOf(h, hs, key, higherBetter = true) {
   const vals = hs.map((x) => x.m[key]).filter((v) => v != null);
   const v = h.m[key];
@@ -1650,7 +1714,7 @@ function prosCons(h, hs, race, year) {
   if (tp && !('lone_speed' in tags)) {
     if (m.trip_role === 'leader' && tp.shape !== 'contested' && tp.shape !== 'soft') P('Projected leader — should make the front', 2, 'Trip/Post');
     else if (m.trip_role === 'pocket' && tp.leader) P(`Projected pocket trip behind #${PL(tp.leader)}`, 2, 'Trip/Post');
-    else if (m.trip_role === 'first-over' && h.rank <= 4 && race.track_size != null && race.track_size <= 0.625) C('Likely has to come first-over — the hard trip', 1, 'Trip/Post');
+    else if (m.trip_role === 'first-over' && h.rank <= 4 && race.track_size != null && race.track_size <= 0.625 && racesWide(h, race)) C('Likely has to come first-over — the hard trip', 1, 'Trip/Post');
   }
   const dc = m.drv_change;
   if (dc) {

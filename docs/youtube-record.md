@@ -1,6 +1,14 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 100. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 102. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+
+## What changed in Version 102
+
+- **Best bets are now 2 units**, $4 to win, place and show ($12) with a $600 bankroll. Best bets marked before keep the size they had, so read `bet_size` and `cost` on each row. Never assume $6.
+- **New bet type, Across the board** (`ATB` in the ID). The same bet as a best bet at 1 unit, $2 to win, place and show ($6). It is never the Pick of the Day.
+- Both can be resized, always in whole dollars.
+- The bets file has the same 21 columns. The every-race file has one new column at the end, `top3_chance`.
+- The `.md` bets file now has a "Units risked" table (each track and the total), a Top 3 chance for each horse, and the site version it was exported with.
 
 ## The daily routine
 
@@ -68,7 +76,7 @@ A blank field is truly empty: nothing between the commas. It is never the text `
 | Refunded, Removed | 0 | 0 |
 | Not counted | blank | blank |
 
-**Partly graded.** Win, place and show are graded one at a time. If one has no price listed, it is left out completely: `cost` drops by $2, `returned` is the sum of the graded parts, and `net` is returned minus that lower cost. So a best bet with no show price has a cost of 4, not 6. `details` says which part was left out, and in the every-race file that part's column is blank. A later export can fill it in, and cost goes back to 6. The every-race results sample has one of these, in race 4.
+**Partly graded.** Win, place and show are graded one at a time. If one has no price listed, it is left out completely: `cost` drops by the amount bet on that part, `returned` is the sum of the graded parts, and `net` is returned minus that lower cost. So a $4 best bet with no show price has a cost of 8, not 12, and a $2 across the board bet has a cost of 4, not 6. `details` says which part was left out, and in the every-race file that part's column is blank. A later export can fill it in, and cost goes back up. The every-race results sample has one of these, in race 4.
 
 **Partly refunded.** When a horse underneath in a key, or one in a box, scratches, the combinations using him come out of `cost`. The rest of the bet is graded as usual.
 
@@ -90,9 +98,9 @@ If values are written as if typed in, a spreadsheet will change some text. A not
 | D | race | A race number, or `6 to 9` for a double or Pick ticket |
 | E | post_time | As printed, no AM or PM. Often blank |
 | F | pick_of_the_day | `yes` on one best bet per track |
-| G | bet | Best bet, Win, Place, Show, a key, a box, Daily Double, Pick 3 and so on |
+| G | bet | Best bet, Across the board, Win, Place, Show, a key, a box, Daily Double, Pick 3 and so on |
 | H | horses | |
-| I | bet_size | Dollars per combination |
+| I | bet_size | Dollars per combination. For a best bet or Across the board, the dollars on each of win, place and show |
 | J | cost | Dollars. The planned cost while Pending, the real cost once graded |
 | K | units | cost ÷ unit_value |
 | L | unit_value | Dollars in one unit that day. 1 unit is 1% of the bankroll |
@@ -115,7 +123,7 @@ Status:
 - **Not counted**: there is no payout to grade it with. Cost and net are blank. A later file may settle it.
 - **Removed**: taken off after the picks export. Cost and net are 0.
 
-A best bet is $2 to win, $2 to place and $2 to show on one horse, $6 in total.
+A best bet and an Across the board bet are both win, place and show on one horse. A size of 4 costs $12, a size of 2 costs $6.
 
 ## Columns in the every-race file
 
@@ -143,16 +151,17 @@ One row per race: $2 to win, $2 to place and $2 to show on the program's top pic
 | R | returned_units | |
 | S | net_units | |
 | T | details | |
+| U | top3_chance | The program's estimate that he finishes in the top 3, such as `62%`. New in Version 102 |
 
 Update it by `race_id` with the same rules as the bets. `top_pick` can differ between the picks and results files, because the program's pick is only fixed at post time and a scratch can change it. Overwrite the row and use the results file.
 
-Keep it on its own tab and never add its totals to the bets, because a best bet can be the same horse and the same $6.
+Keep it on its own tab and never add its totals to the bets, because a marked bet can be on the same horse.
 
 ## A sheet that fits
 
 **Bets** tab: the 21 columns above, headers in row 1.
 
-**Every race** tab: the 20 columns above, headers in row 1.
+**Every race** tab: the 21 columns above, headers in row 1.
 
 **Summary** tab, the one viewers see first. Units are the main numbers.
 
@@ -166,6 +175,7 @@ Keep it on its own tab and never add its totals to the bets, because a best bet 
 | Return on units bet | net units ÷ units bet |
 | Pick of the Day, net units | `=SUMIFS(Bets!R:R,Bets!F:F,"yes")` |
 | One bet type, net units | `=SUMIFS(Bets!R:R,Bets!G:G,"Best bet")` |
+| Across the board, net units | `=SUMIFS(Bets!R:R,Bets!G:G,"Across the board")` |
 | One track, net units | `=SUMIFS(Bets!R:R,Bets!C:C,"Dayton Raceway")` |
 
 Show units to two decimals, but do not round what is stored. Always show the number of bets beside a result, and show losing days the same way as winning ones.

@@ -6,28 +6,34 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=101';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=101';
-import { wagerBase, high5Base, countCombos } from './engine.js?v=101';
+import { pgmLabel, betNum } from './parse.js?v=102';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=102';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=102';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
 //   kind  best | win | place | show | exacta | trifecta | superfecta     shape  one | key | box
 //   o     the horses: for a key the first is on top and the rest go underneath
-export const YT_TYPES = [['best', 'one', 'Best bet'], ['win', 'one', 'Win'], ['place', 'one', 'Place'], ['show', 'one', 'Show'],
+export const YT_TYPES = [['best', 'one', 'Best bet'], ['atb', 'one', 'Across the board'], ['win', 'one', 'Win'], ['place', 'one', 'Place'], ['show', 'one', 'Show'],
   ['exacta', 'key', 'Exacta key'], ['exacta', 'box', 'Exacta box'], ['trifecta', 'key', 'Trifecta key'], ['trifecta', 'box', 'Trifecta box'],
   ['superfecta', 'key', 'Superfecta key'], ['superfecta', 'box', 'Superfecta box'], ['high5', 'key', 'Super High Five key'], ['high5', 'box', 'Super High Five box']];
-export const YT_QUICK = [['best', 'Best bet'], ['exacta', 'Exacta key'], ['trifecta', 'Trifecta key'], ['superfecta', 'Superfecta key']];
+export const YT_QUICK = [['best', 'Best bet'], ['atb', 'Across the board'], ['exacta', 'Exacta key'], ['trifecta', 'Trifecta key'], ['superfecta', 'Superfecta key']];
 export const betName = (m) => (m.races ? m.name : YT_TYPES.find(([k, s]) => k === m.kind && s === m.shape)[2]);
-const SPOTS = { exacta: 2, trifecta: 3, superfecta: 4, high5: 5 }, DEEP = { best: 1, exacta: 3, trifecta: 4, superfecta: 4 };
+const SPOTS = { exacta: 2, trifecta: 3, superfecta: 4, high5: 5 }, DEEP = { best: 1, atb: 1, exacta: 3, trifecta: 4, superfecta: 4 };
 const PRINTED = { exacta: ['EXACTA'], trifecta: ['TRIFECTA', 'TRIPLE'], superfecta: ['SUPERFECTA'] };
 const cents = (x) => Math.round(x * 100) / 100;
+// v102 (Marshall, Dec 30): a best bet and an across the board bet are the same bet, win, place and show on one horse, at
+// different sizes: 2 units and 1 unit. The bet size is the amount on each of the three, in whole dollars, $2 at least.
+// With a $600 bankroll that is $4 across ($12) and $2 across ($6). Best bets marked before v102 keep their $2.
+const ACROSS = { best: 2, atb: 1 };
+export const isAcross = (m) => !!ACROSS[m.kind] && !m.races;
+export const acrossBase = (kind, unit = 6) => Math.max(2, Math.round((ACROSS[kind] * unit) / 3));
 export const usd = (x) => `${x < 0 ? '−' : ''}$${Math.abs(x).toFixed(2)}`;
 // a race's bets. v91 and v92 kept one of each kind in an object, always on our own picks
 export function ytList(st, n) {
   const v = (st.yt || {})[n];
   if (!v) return [];
-  return Array.isArray(v) ? v : YT_QUICK.filter(([k]) => v[k]).map(([k]) => ({ id: k, kind: k, shape: k === 'best' ? 'one' : 'key', quick: true, ...v[k] }));
+  return Array.isArray(v) ? v : YT_QUICK.filter(([k]) => v[k]).map(([k]) => ({ id: k, kind: k, shape: k === 'best' ? 'one' : 'key', quick: true, base: 2, ...v[k] }));
 }
 export const ytCount = (st) => Object.keys(st.yt || {}).reduce((a, n) => a + ytList(st, n).length, 0) + (st.ytm || []).length;
 
@@ -51,16 +57,16 @@ export const betNeeds = (kind) => SPOTS[kind] || 1;
 let SEQ = 0;
 export const newId = () => `${Date.now().toString(36)}${(SEQ++).toString(36)}`;
 // null until the bet is complete, or when the race doesn't offer it
-export function makeBet(race, kind, shape, horses, nameOf, now = Date.now()) {
+export function makeBet(race, kind, shape, horses, nameOf, unit = 6, now = Date.now()) {
   const o = interests(horses);
   if (shape === 'one' ? o.length !== 1 : o.length < betNeeds(kind)) return null;
-  const nm = Object.fromEntries(o.map((p) => [p, nameOf(p) || ''])), m = { id: newId(), kind, shape, o, nm, base: 2, at: now };
+  const nm = Object.fromEntries(o.map((p) => [p, nameOf(p) || ''])), m = { id: newId(), kind, shape, o, nm, base: ACROSS[kind] ? acrossBase(kind, unit) : 2, at: now };
   if (shape === 'one') return m;
   const b = trackBase(race, kind);
   return b && { ...m, base: b.base, printed: b.printed };
 }
 // our own picks: top pick best bet, 1 over 2-3, 1 over 2-3-4
-export const quickBet = (race, kind, order, nameOf) => { const o = interests(order).slice(0, DEEP[kind]); return o.length < DEEP[kind] ? null : makeBet(race, kind, kind === 'best' ? 'one' : 'key', o, nameOf); };
+export const quickBet = (race, kind, order, nameOf, unit = 6) => { const o = interests(order).slice(0, DEEP[kind]); return o.length < DEEP[kind] ? null : makeBet(race, kind, DEEP[kind] === 1 ? 'one' : 'key', o, nameOf, unit); };
 export function sameBet(a, b) {
   if (a.races || b.races) return !!a.races && !!b.races && a.name === b.name && a.legs.length === b.legs.length && a.legs.every((l, i) => l.n === b.legs[i].n && [...l.sel].sort().join() === [...b.legs[i].sel].sort().join());
   const k = (m) => [m.kind, m.shape, m.shape === 'key' ? m.o[0] : '', [...m.o].sort((x, y) => x - y).join()].join('|');
@@ -74,7 +80,7 @@ const u4 = (x, unit) => Math.round((x / unit) * 1e4) / 1e4;   // files for the s
 export const uText = (x) => `${x < 0 ? '−' : ''}${Math.abs(x)}u`;
 // Every exported bet gets a permanent number within its race and type, so the record can match the picks file with the
 // results file. st.ytSeq remembers the last one used; a removed bet's number is never handed out again.
-const CODE = { best: 'BEST', win: 'WIN', place: 'PLACE', show: 'SHOW', exacta: 'EX', trifecta: 'TRI', superfecta: 'SUPER', high5: 'HIGH5' };
+const CODE = { best: 'BEST', atb: 'ATB', win: 'WIN', place: 'PLACE', show: 'SHOW', exacta: 'EX', trifecta: 'TRI', superfecta: 'SUPER', high5: 'HIGH5' };
 const codeOf = (m, n) => `R${n}-${m.races ? (/Double/.test(m.name) ? 'DOUBLE' : m.name.toUpperCase().replace(/[^A-Z0-9]/g, '')) : CODE[m.kind] + (m.shape === 'one' ? '' : m.shape === 'key' ? 'KEY' : 'BOX')}`;
 export const allBets = (st) => [...Object.keys(st.yt || {}).map(Number).sort((a, b) => a - b).flatMap((n) => ytList(st, n).map((m) => [n, m])), ...(st.ytm || []).map((m) => [m.races[0], m])];
 export function stampBets(st) {
@@ -102,7 +108,7 @@ export function mintIds(st, base, fresh = true) {
 export function podOf(st) { const xs = allBets(st).filter(([, m]) => m.kind === 'best').map(([, m]) => m); return xs.find((m) => m.id === st.ytPod) || xs.sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null; }
 // what changed since the picks export
 export const changeOf = (st, m) => (m.lock ? (m.lock.base !== m.base ? `bet size changed from ${usd(m.lock.base)} to ${usd(m.base)} after the picks export` : '') : m.out ? 'first exported after its post time' : st.ytLockAt ? 'added after the picks export' : '');
-export const betCost = (m) => (m.races ? cents(m.legs.reduce((a, l) => a * l.sel.length, 1) * m.base) : m.kind === 'best' ? 6 : m.shape === 'one' ? 2 : cents(countCombos(betLegs(m)) * m.base));
+export const betCost = (m) => (m.races ? cents(m.legs.reduce((a, l) => a * l.sel.length, 1) * m.base) : isAcross(m) ? cents(3 * (m.base || 2)) : m.shape === 'one' ? 2 : cents(countCombos(betLegs(m)) * m.base));
 export function betText(m, names = false) {
   if (m.races) return m.legs.map((l) => `R${l.n} ${l.sel.map((p) => `#${pgmLabel(p)}${names && l.nm && l.nm[p] ? ' ' + l.nm[p] : ''}`).join(', ')}`).join(' / ');
   const p = m.o.map((x) => `#${pgmLabel(x)}${names && m.nm[x] ? ' ' + m.nm[x] : ''}`);
@@ -112,16 +118,16 @@ export const betWhere = (m, n) => (m.races ? `${m.races[0]}–${m.races[m.races.
 
 // ---------------- grading ----------------
 const POOL = { win: 1, place: 2, show: 3 };
-// one $2 win, place or show bet. status: 'paid' | 'lost' | 'refund' | 'noprice'
-function straight(pgm, pool, fin, pay, out) {
+// one win, place or show bet, $2 unless the stake says otherwise (pages list what $2 paid). status: 'paid' | 'lost' | 'refund' | 'noprice'
+function straight(pgm, pool, fin, pay, out, stake = 2) {
   if (out.has(betNum(pgm))) return { cost: 0, back: 0, status: 'refund' };
   const i = POOL[pool], rows = pay.wps || [];
   if (!rows.some((w) => w[i] != null)) return { cost: 0, back: 0, status: 'noprice' };   // nobody was paid in this pool: not offered or not listed
   const w = rows.filter((x) => betNum(x[0]) === betNum(pgm) && x[i] != null);
-  if (w.length) return { cost: 2, back: Math.max(...w.map((x) => x[i])), status: 'paid' };
+  if (w.length) return { cost: stake, back: cents((Math.max(...w.map((x) => x[i])) * stake) / 2), status: 'paid' };
   const at = fin.findIndex((x) => betNum(x) === betNum(pgm));
   // finished where this bet pays but no price listed: the page left it out, so don't call it a loss
-  return at >= 0 && at < i ? { cost: 0, back: 0, status: 'noprice' } : { cost: 2, back: 0, status: 'lost' };
+  return at >= 0 && at < i ? { cost: 0, back: 0, status: 'noprice' } : { cost: stake, back: 0, status: 'lost' };
 }
 function exoticBet(m, fin, pay, out) {
   const kind = m.kind;
@@ -168,11 +174,13 @@ const finText = (p, fin) => { const i = fin.findIndex((x) => betNum(x) === betNu
 const esc = (s) => String(s).replace(/\|/g, '/');
 const money = (r) => (r.status === 'refund' ? 'refunded' : r.status === 'noprice' ? 'no price' : usd(r.back));
 
+// top 3 chances of a saved pick. Picks from before v102 didn't keep them, but they follow from the win chances that are there
+export function snapTop3(snap) { if (!snap) return []; if (snap.t3) return snap.t3; const w = snap.wp || []; if (w.length < 3) return []; const t = top3Odds(w.map(([, x]) => x)).t3; return w.map(([p], i) => [p, t[i]]); }
 const snapOf = (st, n) => (st.snaps || {})[n] || ((st.locks || {})[n] || {}).snap;
 // morning line and the win % the site shows, from the saved pick
 function info(snap, p) {
-  const get = (k) => ((snap || {})[k] || []).find(([x]) => x === p), ml = get('ml'), w = get('wpc');
-  return { ml: ml && ml[1] ? mlText(ml[1]) : '', win: w ? `${Math.round(w[1] * 100)}%` : '' };
+  const get = (k) => ((snap || {})[k] || []).find(([x]) => x === p), ml = get('ml'), w = get('wpc'), t = get('t3') || snapTop3(snap).find(([x]) => x === p);
+  return { ml: ml && ml[1] ? mlText(ml[1]) : '', win: w ? `${Math.round(w[1] * 100)}%` : '', top3: t ? `${Math.round(t[1] * 100)}%` : '' };
 }
 const mlText = (d) => { const x = +(+d).toFixed(2);   // saved as odds to 1: 4.5 is 9-2
   if (Number.isInteger(x)) return `${x}-1`; for (const q of [2, 5]) if (Math.abs(x * q - Math.round(x * q)) < 0.02) return `${Math.round(x * q)}-${q}`; return `${x}-1`; };
@@ -189,12 +197,12 @@ export function gradeTrack(t) {
       const b = { n, m, fin, state, status: state, cost: 0, back: 0, notes: [], post: race ? race.post_time || '' : '' };
       if (state === 'ok') {
         if (m.shape === 'one') {
-          const w = (m.kind === 'best' ? ['win', 'place', 'show'] : [m.kind]).map((p) => [p, straight(m.o[0], p, fin, pay, out)]);
+          const w = (isAcross(m) ? ['win', 'place', 'show'] : [m.kind]).map((p) => [p, straight(m.o[0], p, fin, pay, out, isAcross(m) ? m.base || 2 : 2)]);
           b.cost = w.reduce((a, [, x]) => a + x.cost, 0); b.back = cents(w.reduce((a, [, x]) => a + x.back, 0));
           b.status = w.every(([, x]) => x.status === 'refund') ? 'refund' : w.every(([, x]) => x.status === 'noprice') ? 'noprice' : b.back > 0 ? 'paid' : 'lost';
           const paid = w.filter(([, x]) => x.status === 'paid').map(([p, x]) => `${p} ${usd(x.back)}`), none = w.filter(([, x]) => x.status === 'noprice').map(([p]) => p);
-          if (paid.length && m.kind === 'best') b.notes.push(paid.join(', '));
-          if (none.length && none.length < w.length) b.notes.push(`no ${none.join(' or ')} price listed, so that $2 is left out`);
+          if (paid.length && isAcross(m)) b.notes.push(paid.join(', '));
+          if (none.length && none.length < w.length) b.notes.push(`no ${none.join(' or ')} price listed, so that ${dol(m.base || 2)} is left out`);
         } else {
           const x = exoticBet(m, fin, pay, out); Object.assign(b, { cost: x.cost, back: x.back, status: x.status });
           if (x.cut.length) b.notes.push(`${x.cut.map((p) => `#${pgmLabel(p)}`).join(', ')} scratched${x.status === 'refund' ? '' : ', those combinations refunded'}`);
@@ -235,17 +243,22 @@ const STAGE = {
   results: 'Stage: RESULTS, with payouts.',
 };
 const LEAVE = (ts) => (stageOf(ts) === 'picks' ? 'A results file for this date will follow. It uses the same bet IDs.' : 'If a bet ID is already in the record, update that row. Only add a row for an ID that is not there yet.');
-const head = (title, date, ts, lines) => [`# ${title}`, '', `- Date: ${date}`, `- Tracks: ${ts.map((t) => t.track).join(', ')}`, `- ${STAGE[stageOf(ts)]}`, ...lines.map((l) => `- ${l}`), ''];
+const head = (title, date, ts, lines) => [`# ${title}`, '', `- Date: ${date}`, `- Tracks: ${ts.map((t) => t.track).join(', ')}`, `- ${STAGE[stageOf(ts)]}`, ...(VER ? [`- Exported with site Version ${VER}.`] : []), ...lines.map((l) => `- ${l}`), ''];
 
 const order = (m) => (m.races ? 100 + m.races.length : YT_TYPES.findIndex(([k, x]) => k === m.kind && x === m.shape));
 const kindLabel = (m) => (m.races && /Double/.test(m.name) ? 'Doubles' : betName(m));
 const statusOf = (b) => (counted(b) ? (b.back > 0 ? 'Cashed' : 'Lost') : { noresult: 'Pending', refund: 'Refunded' }[b.status] || 'Not counted');
 const label = (b) => `${betName(b.m)}${b.pod ? ', Pick of the Day' : ''}`;
 const unitLine = (ts) => { const u = [...new Set(ts.map((t) => t.unit))]; return [u.length === 1 ? `1 unit is ${usd(u[0])}, 1% of a ${usd(u[0] * 100).replace('.00', '')} bankroll.` : `1 unit is 1% of the bankroll: ${ts.map((t) => `${usd(t.unit)} at ${t.track}`).join(', ')}.`]; };
+const dol = (x) => usd(x).replace('.00', '');
+export const VER = (() => { try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch { return ''; } })();
+// v102 (Marshall, Dec 30): units risked, by track and in total. What was graded counts at its graded cost, what hasn't run
+// at its planned cost, and a refunded bet at nothing
+export function risked(bets) { const xs = bets.map((b) => [b, b.status === 'refund' ? 0 : counted(b) ? b.cost : betCost(b.m)]); return { n: bets.length, cost: cents(xs.reduce((a, [, c]) => a + c, 0)), u: Math.round(xs.reduce((a, [b, c]) => a + c / (b.unit || unitFor()), 0) * 100) / 100 }; }
 const cell = (x) => esc(String(x ?? '').replace(/\s+/g, ' ').trim());
 export function betsFile(date, tracks) {
   const all = tracks.flatMap((t) => t.bets), stage = stageOf(tracks), L = head('YouTube bets', date, tracks, [
-    'Best bet: $2 to win, $2 to place and $2 to show on one horse, $6 in total. Win, Place and Show are $2 each.',
+    'Best bet and Across the board are both win, place and show on one horse, and the bet size is the amount on each: $4 costs $12. A best bet is normally 2 units and Across the board 1 unit. Win, Place and Show are $2 each.',
     'Key: the first horse must win, with the others underneath in any order. Box: the horses can finish in any order. Each is priced at the bet size shown.',
     ...(all.some((b) => b.m.races) ? ['Doubles and Pick 3 to 6: one winner is needed from the horses listed in every race.'] : []),
     ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']),
@@ -257,8 +270,9 @@ export function betsFile(date, tracks) {
   };
   // Marshall opens every video with these
   L.push('## Pick of the Day, by track', '', '| Track | Race | Post | Horse | Bet | Cost | Units | Result | Net | Net units | Bet ID |', '|---|---|---|---|---|---|---|---|---|---|---|');
-  for (const t of tracks) { const b = t.bets.find((x) => x.pod); L.push(b ? `| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | $2 win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${counted(b) ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${b.id} |` : `| ${t.track} | — | — | No best bet marked | — | — | — | — | — | — | — |`); }
-  L.push('');
+  for (const t of tracks) { const b = t.bets.find((x) => x.pod); L.push(b ? `| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | ${dol(b.m.base || 2)} win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${counted(b) ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${b.id} |` : `| ${t.track} | — | — | No best bet marked | — | — | — | — | — | — | — |`); }
+  const rk = tracks.map((t) => [t.track, risked(t.bets)]), rt = risked(all), rr = (l, r) => `| ${l} | ${r.n} | ${usd(r.cost)} | ${uText(r.u)} |`;
+  L.push('', '## Units risked', '', '| Track | Bets | Cost | Units |', '|---|---|---|---|', ...rk.map(([l, r]) => rr(l, r)), rr('**Total**', rt), '');
   if (stage !== 'picks') L.push('## All tracks', '', ...by(all), '');
   for (const t of tracks) {
     L.push(`## ${t.track}`, '');
@@ -267,11 +281,11 @@ export function betsFile(date, tracks) {
     if (!t.ran) {
       L.push('| Bet ID | Race | Post | Bet | Horses | Bet size | Cost | Units | Marshall\'s note | Watch |', '|---|---|---|---|---|---|---|---|---|---|');
       for (const b of t.bets) L.push(`| ${b.id} | ${betWhere(b.m, b.n)} | ${b.post || '—'} | ${label(b)} | ${cell(betText(b.m, true))} | ${usd(b.m.base)} | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${cell(b.m.note)} | ${[...b.notes, b.changed].filter(Boolean).join('; ')} |`);
-      L.push('', `Total to play at ${t.track}: ${usd(cents(t.bets.reduce((a, b) => a + betCost(b.m), 0)))}`, '');
+      L.push('', `Total to play at ${t.track}: ${usd(cents(t.bets.reduce((a, b) => a + betCost(b.m), 0)))} (${uText(risked(t.bets).u)})`, '');
       if (t.details && t.details.length) {
         L.push(`### ${t.track}: the horses`, '', 'Ranks are within the race, 1st is fastest. Finishes read newest, second, oldest.', '',
-          '| Race | Horse | Used as | Morning line | Win chance | Opening quarter rank | Closing quarter rank | Adjusted average mile rank | Last three finishes | Pros | Cons |', '|---|---|---|---|---|---|---|---|---|---|---|');
-        for (const h of t.details) L.push(`| ${h.n} | #${pgmLabel(h.p)} ${cell(h.name)} | ${h.role} | ${h.ml || '—'} | ${h.win || '—'} | ${h.open || '—'} | ${h.close || '—'} | ${h.mile || '—'} | ${h.last3 || '—'} | ${cell(h.pros.join('; '))} | ${cell(h.cons.join('; '))} |`);
+          '| Race | Horse | Used as | Morning line | Win chance | Top 3 chance | Opening quarter rank | Closing quarter rank | Adjusted average mile rank | Last three finishes | Pros | Cons |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+        for (const h of t.details) L.push(`| ${h.n} | #${pgmLabel(h.p)} ${cell(h.name)} | ${h.role} | ${h.ml || '—'} | ${h.win || '—'} | ${h.top3 || '—'} | ${h.open || '—'} | ${h.close || '—'} | ${h.mile || '—'} | ${h.last3 || '—'} | ${cell(h.pros.join('; '))} | ${cell(h.cons.join('; '))} |`);
         L.push('');
       }
       continue;
@@ -303,8 +317,8 @@ export function picksFile(date, tracks) {
     L.push(`## ${t.track}`, '');
     if (!t.picks.length) { L.push('No saved picks at this track.', ''); continue; }
     if (!t.ran) {
-      L.push('| Race ID | Race | Post | Top pick, $2 across | Morning line | Win chance | 2nd pick (no bet) | 3rd pick (no bet) |', '|---|---|---|---|---|---|---|---|');
-      for (const r of t.picks) L.push(`| ${r.id} | ${r.n} | ${r.post || '—'} | ${who(r, r.o[0])} | ${r.info[0].ml || '—'} | ${r.info[0].win || '—'} | ${who(r, r.o[1])} | ${who(r, r.o[2])} |`);
+      L.push('| Race ID | Race | Post | Top pick, $2 across | Morning line | Win chance | Top 3 chance | 2nd pick (no bet) | 3rd pick (no bet) |', '|---|---|---|---|---|---|---|---|---|');
+      for (const r of t.picks) L.push(`| ${r.id} | ${r.n} | ${r.post || '—'} | ${who(r, r.o[0])} | ${r.info[0].ml || '—'} | ${r.info[0].win || '—'} | ${r.info[0].top3 || '—'} | ${who(r, r.o[1])} | ${who(r, r.o[2])} |`);
       L.push('', `Total to play at ${t.track}: ${usd(6 * t.picks.length)}`, ''); continue;
     }
     L.push('| Race ID | Race | Finish | Top pick | He finished | Win | Place | Show | Cost | Returned | Net | Units returned | Net units | Notes |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
@@ -369,11 +383,11 @@ export function betsCsv(date, tracks) {
   return csv(rows);
 }
 export function picksCsv(date, tracks) {
-  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'unit_value', 'returned', 'net', 'returned_units', 'net_units', 'details']];
+  const rows = [['race_id', 'date', 'track', 'race', 'post_time', 'top_pick', 'win_chance', 'status', 'finish', 'win_returned', 'place_returned', 'show_returned', 'cost', 'units', 'unit_value', 'returned', 'net', 'returned_units', 'net_units', 'details', 'top3_chance']];
   for (const t of tracks) for (const r of t.picks) {
     const ok = r.legs.some(counted), zero = r.legs.every((x) => x.status === 'refund'), cost = ok ? r.cost : zero ? 0 : r.state === 'noresult' ? 6 : null;
     rows.push([r.id, iso(date), t.track, r.n, r.post || '', `#${pgmLabel(r.o[0])}${r.names.get(r.o[0]) ? ' ' + r.names.get(r.o[0]) : ''}`, r.info[0].win, ok ? (r.back > 0 ? 'Cashed' : 'Lost') : zero ? 'Refunded' : r.state === 'noresult' ? 'Pending' : 'Not counted', nums(r.fin),
-      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], ok && r.legs.some((x) => x.status === 'noprice') ? `no ${r.legs.filter((x) => x.status === 'noprice').map((x) => x.pool).join(' or ')} price listed, so that $2 is left out` : '', r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; ')]);
+      ...r.legs.map((x) => (counted(x) ? x.back : null)), cost, cost == null ? null : u4(cost, r.unit), r.unit, ok ? r.back : zero ? 0 : null, ok ? cents(r.back - r.cost) : zero ? 0 : null, ok ? u4(r.back, r.unit) : zero ? 0 : null, ok ? u4(r.back - r.cost, r.unit) : zero ? 0 : null, [WHY[r.state], ok && r.legs.some((x) => x.status === 'noprice') ? `no ${r.legs.filter((x) => x.status === 'noprice').map((x) => x.pool).join(' or ')} price listed, so that $2 is left out` : '', r.late ? 'program was first opened after this race went off' : ''].filter((x) => x && r.state !== 'noresult').join('; '), r.info[0].top3]);
   }
   return csv(rows);
 }
