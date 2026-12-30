@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=110';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=111';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,13 +8,15 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=110';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=110';
-import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=110';
-import { pagesToPdf } from './pdf.js?v=110';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=110';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=110';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=110';
+} from './engine.js?v=111';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=111';
+import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=111';
+import { obsConnect, obsScenes } from './obs.js?v=111';
+import { thumbnail, shortCard, png } from './thumb.js?v=111';
+import { pagesToPdf } from './pdf.js?v=111';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=111';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=111';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=111';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -116,7 +118,7 @@ function applyTheme() {
 const S = {
   key: null, base: null, card: null, st: null,
   mult: { ...DEFAULT_MULT, ...LS.get(MULT_KEY, {}) },
-  tuneOpen: false, hOpen: {}, dirty: false, pasted: null, suggestion: null, cmp: null,
+  wtOpen: false, hOpen: {}, dirty: false, pasted: null, suggestion: null, cmp: null,
   prefs: { sort: 'pgm', view: 'auto', pickBudget: 5, emailTo: '', ...LS.get(PREF_KEY, {}) },
   driverTable: [], today: null, year: null, bets: [],
 };
@@ -222,7 +224,7 @@ function baseHtml() {
     <label class="row note"><input type="checkbox" data-act="toggle-season" ${S.prefs.season !== false ? 'checked' : ''}> Cold-weather adjust (Dec–Mar: a little less early speed, a little more closing)</label>
     <p class="note" id="tuneDiff">${diffText()}</p></div>`;
 }
-function tuneHtml(compact = false) {
+function tuneHtml() {
   const pk = presetName();
   const row = (id, label, help, val, min, max, step, txt, data) => `<div class="w"><label for="m-${id}">${esc(label)}</label><output id="mo-${id}" class="${val == null ? '' : (data === 'g-pace' ? val > 0 : val > 1) ? 'up' : (data === 'g-pace' ? val < 0 : val < 1) ? 'down' : ''}">${txt}</output>
       <input type="range" id="m-${id}" min="${min}" max="${max}" step="${step}" value="${val ?? (data === 'g-pace' ? 0 : 1)}" ${data.startsWith('g-') ? `data-g="${data.slice(2)}"` : `data-m="${id}"`}>
@@ -238,7 +240,7 @@ function tuneHtml(compact = false) {
     <h3>Main weights</h3><div class="weights">${main}</div>
     <details class="adv" ${S.advOpen ? 'open' : ''}><summary data-act="adv">Advanced — every factor</summary>
       ${group('weight', 'Ranking factors')}${group('adj', 'Race-shape bonuses')}${group('pen', 'Penalties')}</details>
-    <p class="note">Normal = the track normal above. 2× counts a factor twice as much, 0.5× half as much, Off ignores it. Your settings multiply on top of the track normal and stay in this browser${compact ? ' and apply to every race' : ''}.</p>
+    <p class="note">Normal = the track normal above. 2× counts a factor twice as much, 0.5× half as much, Off ignores it. Your settings multiply on top of the track normal and stay in this browser.</p>
   </div>`;
 }
 // how many top picks your weights change vs the plain track normal
@@ -1623,7 +1625,7 @@ function newsParse(txt) {
 }
 function newsPaste(txt) {
   const got = newsParse(txt); if (!got.length) return false;
-  let n = 0; newsEdit((xs) => { for (const x of got) { const i = xs.findIndex((y) => (x.url && y.url === x.url) || (y.h === x.h && (!x.url || !y.url))); if (i >= 0) xs[i] = x; else xs.push(x); n++; } });
+  let n = 0; newsEdit((xs) => { for (const x of got) { const i = xs.findIndex((y) => y.h === x.h && (!x.url || !y.url || y.url === x.url)); if (i >= 0) xs[i] = x; else xs.push(x); n++; } });
   render(); const el = $('#vnMsg'), miss = got.filter((x) => !x.url).length;
   if (el) el.textContent = `${n} stor${n === 1 ? 'y' : 'ies'} added.${miss ? ` ${miss} still need${miss === 1 ? 's' : ''} an article link.` : ''}`;
   return true;
@@ -1648,16 +1650,73 @@ function chapHtml() {
     ${chapGood(xs) ? '' : '<p class="note vneed">YouTube needs at least 3 chapters, the first at 0:00, and 10 seconds or more in each. These stay out of the description until then.</p>'}
     <div class="row"><label class="note">Cut or added time at the start? Move the rest by <input class="txt num" type="number" step="1" id="chapBy" value="0"> seconds</label><button type="button" class="btn small" data-act="ch-shift">Move</button><button type="button" class="btn small" data-act="ch-del">Clear</button></div>`;
 }
+// ---- how the last picks did (v111): the most recent earlier day with graded bets, at most a week back ----
+function vidRecap() {
+  const now = cardDate({ date: S.card.date }), ev = ytEvenings().find(([d, ts]) => cardDate({ date: d }) < now && ts.some((t) => ytCount(t.st)));
+  if (!ev || now - cardDate({ date: ev[0] }) > 7.5 * 864e5) return null;
+  const g = ev[1].filter((t) => ytCount(t.st)).map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: getCard(t.key), tidy: tc })), all = g.flatMap((t) => t.bets), s = sumBets(all); if (!s.n) return null;
+  const sg = (u) => `${u > 0 ? '+' : ''}${uText(u)}`, wait = all.filter((b) => ['noresult', 'nopay'].includes(b.status)).length;
+  const row = (b, track) => ({ title: `${track ? `${shortTrack(track)} ` : ''}R${betWhere(b.m, b.n)} ${b.m.races ? b.m.name : track ? '' : betName(b.m)}`.trim(), text: betText(b.m, b.m.shape === 'one'), units: counted(b) ? sg(units(b.back - b.cost, b.unit)) : '',
+    res: b.status === 'paid' ? `Paid ${dollars(b.back)}` : { lost: 'Lost', refund: 'Refunded', noprice: 'No price listed' }[b.status] || 'No result yet', c: b.status === 'paid' ? 'win' : '' });
+  const day = new Date(ev[0]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return { date: ev[0], day, line: `${s.hit} of ${s.n} bets cashed,`, net: sg(s.u), wait: wait ? `${wait} still without a result.` : '', pods: g.flatMap((t) => t.bets.filter((b) => b.pod).map((b) => row(b, t.track))),
+    tracks: g.map((t) => ({ track: t.track, rows: t.bets.filter((b) => !b.pod).map((b) => row(b)) })).filter((t) => t.rows.length) };
+}
+// ---- title, thumbnail and Shorts (v111) ----
+const vidDay = () => new Date(S.card.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const vidMarked = () => dayCards().map(([k]) => [k, k === S.key ? S.st : LS.peek(stateKey(k), {})]).filter(([, st]) => ytCount(st));
+const titleKey = () => `hh:title:${S.card.date}`;
+function vidTitle() {
+  const mine = LS.get(titleKey(), ''); if (mine) return mine;
+  const ts = vidMarked().map(([k]) => shortTrack(k.split('|')[0])), list = ts.length > 1 ? `${ts.slice(0, -1).join(', ')} & ${ts[ts.length - 1]}` : ts[0] || '', news = newsReady().length;
+  const head = `${news ? `Harness Racing News${ts.length ? ' & Picks' : ''}` : 'Harness Racing Picks'}, ${new Date(S.card.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, full = list ? `${head}: ${list}` : head;
+  return full.length <= 100 ? full : `${head}: ${ts.length} Tracks`;
+}
+const vidPods = () => vidMarked().map(([k, st]) => { const m = podOf(st); if (!m) return null; const hit = Object.keys(st.yt || {}).find((n) => ytList(st, n).some((x) => x.id === m.id)); return { k, track: k.split('|')[0], n: +hit, num: PL(m.o[0]), horse: (m.nm || {})[m.o[0]] || '' }; }).filter(Boolean);
+function vidShow(c, note) { const el = $('#vidPrev'); if (!el) return; el.innerHTML = `<p class="note" role="status">${esc(note)}</p>`; c.className = 'vprev'; el.appendChild(c); }
+async function vidThumb() {
+  const pods = vidPods(), v = ($('#thPod') || {}).value, p = v === '' ? null : pods.find((x) => x.k === v) || null, day = ymd(cardDate({ date: S.card.date }));
+  const c = thumbnail({ day: vidDay(), channel: S.prefs.ytChan || '', news: newsReady().length > 0, tracks: vidMarked().map(([k]) => shortTrack(k.split('|')[0])), pod: p && { num: p.num, horse: p.horse, where: `Pick of the Day, ${shortTrack(p.track)} race ${p.n}` } });
+  const path = await saveBlob(await png(c), `thumbnail-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
+}
+async function vidShortSave(key) {
+  const t = vidTracks().find((x) => x.key === key), r = t && t.races.find((x) => x.pod); if (!r) return;
+  const st = (k) => r.stats.find((x) => x.k === k) || {}, b = r.bets[0], day = ymd(cardDate({ date: S.card.date }));
+  const c = shortCard({ track: t.track, n: r.n, num: r.num, horse: r.horse, channel: S.prefs.ytChan || '', sub: r.scratched ? 'Scratched' : [st('ml').v ? `${st('ml').v} morning line` : '', st('win').v ? `${st('win').v} to win` : ''].filter(Boolean).join('  ·  '),
+    tiles: r.stats.filter((x) => r.sel.s.includes(x.k) && !['ml', 'win', 'top3'].includes(x.k) && x.v), pros: [...(r.sel.own ? [r.sel.own] : []), ...r.sel.p.map(say)], cons: r.sel.c.map(say), bet: `${b.title}: ${b.text}`, units: b.units });
+  const path = await saveBlob(await png(c), `short-${shortTrack(t.track).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads. The bottom is see-through so your camera shows behind it.');
+}
+// ---- OBS settings (v111): kept under their own name so they are never part of an export ----
+const OBS_KEY = 'hh:obs', obsCfg = () => LS.get(OBS_KEY, null);
+async function obsSet(btn) {
+  const port = +$('#obsPort').value || 4455, pw = $('#obsPw').value || (obsCfg() || {}).pw || '', out = $('#obsMsg'); btn.disabled = true; out.textContent = 'Connecting. If Chrome asks about apps on this device, allow it.';
+  try {
+    const o = await obsConnect({ port, pw }), scenes = await obsScenes(o); o.close(); const old = obsCfg() || {}, keep = (k, re) => (old[k] != null && (old[k] === '' || scenes.includes(old[k])) ? old[k] : scenes.find((x) => re.test(x)) || '');
+    LS.set(OBS_KEY, { port, pw, scenes, open: keep('open', /full/i), card: keep('card', /small/i), plain: keep('plain', /no cam/i) }); render(); $('#obsMsg').textContent = 'Connected. Check the three scenes below.';
+  } catch (e) { out.textContent = e.message; btn.disabled = false; }
+}
+function obsHtml() {
+  const c = obsCfg(), pick = (k, l) => `<label class="note">${l} <select data-obs="${k}"><option value="">Don't switch</option>${c.scenes.map((x) => `<option ${c[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+  return `<h4>OBS</h4><p class="note">Lets the recording view start OBS, run the clock and switch scenes with the cards. In OBS, open Tools, then WebSocket Server Settings, and turn the server on.</p>
+    <div class="row"><label class="note">Port <input class="txt num" id="obsPort" type="number" value="${c ? c.port : 4455}"></label><label class="note">Password <input class="txt" id="obsPw" type="password" autocomplete="off" placeholder="${c && c.pw ? 'Saved in this browser' : 'From that OBS window'}"></label><button type="button" class="btn small" data-act="obs-set">${c ? 'Reconnect' : 'Connect'}</button>${c ? '<button type="button" class="btn small" data-act="obs-off">Stop using OBS</button>' : ''}</div><p class="note" id="obsMsg" role="status"></p>
+    ${c ? `<div class="obsc">${pick('open', 'Opening screen')}${pick('card', 'Screens with the camera box')}${pick('plain', 'Screens without it')}</div>` : ''}`;
+}
 // everything about the video that isn't a pick, folded away so the picks stay near the top
 function vidSetupHtml() {
-  const n = newsAll().length;
-  return `<details class="panel vset" ${S.prefs.vsetOpen ? 'open' : ''}><summary><b>Video setup</b> <span class="muted">look, news${n ? ` (${n} stor${n === 1 ? 'y' : 'ies'})` : ''}, chapters and description</span></summary>
+  const n = newsAll().length, rc = vidRecap(), pods = vidPods(), any = vidMarked().length || newsReady().length;
+  return `<details class="panel vset" ${S.prefs.vsetOpen ? 'open' : ''}><summary><b>Video setup</b> <span class="muted">news${n ? ` (${n} stor${n === 1 ? 'y' : 'ies'})` : ''}, results, title, thumbnail, chapters and description</span></summary>
+    ${newsHtml()}
+    <h3>Results from the last picks</h3>${rc ? `<label class="row note"><input type="checkbox" data-vrecap ${S.prefs.vidRecap === false ? '' : 'checked'}> Show ${esc(rc.date)}: ${esc(rc.line)} ${esc(rc.net)}${rc.wait ? `. ${esc(rc.wait)}` : ''}</label>` : '<p class="note">Nothing to show yet. Once results are in for an earlier day with marked bets, that day goes in the video after the news.</p>'}
+    ${any ? `<h3>Title and pictures</h3><label class="note" for="vidTitle">Title</label><div class="row"><input class="txt vtitle" id="vidTitle" maxlength="100" value="${esc(vidTitle())}" data-vtitle><button type="button" class="btn small" data-act="vt-copy">Copy title</button></div>
+    <div class="row">${pods.length ? `<label class="note">Thumbnail shows <select id="thPod">${pods.map((p) => `<option value="${esc(p.k)}">#${esc(p.num)} ${esc(p.horse)}, ${esc(shortTrack(p.track))}</option>`).join('')}<option value="">no pick</option></select></label>` : ''}<button type="button" class="btn small" data-act="vt-thumb">Save thumbnail</button></div>
+    ${pods.length ? `<div class="row"><span class="note">Card for a Short</span>${pods.map((p) => `<button type="button" class="btn small" data-act="vt-short" data-k="${esc(p.k)}">${esc(shortTrack(p.track))}</button>`).join('')}</div>` : ''}<div id="vidPrev"></div>` : ''}
+    ${chapHtml()}
+    <h3>Description</h3><button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span>
+    <h3>Set once</h3>
     <div class="ytchan"><label>Channel name <input class="txt" type="text" maxlength="40" value="${esc(S.prefs.ytChan || '')}" data-ytchan placeholder="Shown before the picks"></label></div>
     <div class="ytchan"><label>Background <select data-rvlook>${[['green', 'Green'], ['light', 'Light'], ['dark', 'Black']].map(([k, l]) => `<option value="${k}" ${(S.prefs.rvLook || 'green') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    ${newsHtml()}
-    ${chapHtml()}
-    <h3>Description</h3><label class="note" for="ytLinks">Links for every video, such as your Google Sheet. One on each line.</label><textarea class="vlinks" id="ytLinks" data-ytlinks>${esc(S.prefs.ytLinks || '')}</textarea>
-    <button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span></details>`;
+    <label class="note" for="ytLinks">Links for every video's description, such as your Google Sheet. One on each line.</label><textarea class="vlinks" id="ytLinks" data-ytlinks>${esc(S.prefs.ytLinks || '')}</textarea>
+    ${obsHtml()}</details>`;
 }
 function newsEdit(fn) { const xs = newsAll(); LS.set(newsKey(), fn(xs) || xs); }
 // the text for the video's description: his standing links, the stories with their links, and every bet
@@ -1665,7 +1724,7 @@ function vidDescription() {
   const ts = vidTracks(), news = newsReady().filter((x) => x.url), L = [`Harness racing picks for ${S.card.date}`, ''];
   if (S.prefs.ytLinks) L.push(S.prefs.ytLinks.trim(), '');
   const ch = chapList(); if (chapGood(ch)) L.push('Chapters:', chapText(ch), '');
-  if (news.length) { L.push('Articles we talked about:'); for (const x of news) L.push(`${x.h}${x.src ? ` (${x.src})` : ''}`, x.url); L.push(''); }
+  if (news.length) { L.push('Articles we talked about:'); for (const x of news.filter((y, i) => news.findIndex((z) => z.url === y.url) === i)) L.push(`${x.h}${x.src ? ` (${x.src})` : ''}`, x.url); L.push(''); }
   for (const t of ts) { L.push(`${t.track}, ${t.units}`); for (const k of ['s', 'x']) for (const r of t.rows.filter((y) => y.k === k)) L.push(`${r.title}: ${r.text}, ${r.units}`); L.push(''); }
   if (ts.length) L.push(`Total: ${vidTotal(ts)}. 1 unit is 1% of the bankroll.`);
   L.push('These are opinions, not guarantees. Please bet responsibly.');
@@ -1673,8 +1732,8 @@ function vidDescription() {
 }
 function vidOpen(key = null, n = null) {
   const ts = vidTracks(), news = newsReady(); if (!ts.length && !news.length) return;
-  const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), news }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
-  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: chapSave });
+  const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), news, recap: S.prefs.vidRecap === false ? null : vidRecap() }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
+  openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: chapSave, obs: obsCfg() });
 }
 
 // v98: marked bets for this date, to load on another computer
@@ -1766,7 +1825,7 @@ function renderCard() {
   const nScr = Object.values(S.st.scratches).reduce((a, b) => a + b.length, 0);
   return `
   <div class="cardhead">
-    <div><h1>${esc(c.track)}</h1><div class="sub">${esc(c.date)} · ${c.races.length} races${nScr ? ` · ${nScr} scratched` : ''} · ${weightsBadge()}</div></div>
+    <div><h1>${esc(c.track)}</h1><div class="sub">${esc(c.date)} · ${c.races.length} races${nScr ? ` · ${nScr} scratched` : ''} ${wtChanged().length ? ` · <a class="pill key" href="#/settings">Changed weights</a>` : ''}</div></div>
     <div class="row">
       <a class="btn small primary" href="#/results">Enter results</a></div>
   </div>
@@ -2563,8 +2622,6 @@ function renderRace(n) {
   <nav class="jumps" aria-label="Jump to">${jumpsHtml()}</nav>
   ${tonightHtml()}
   <div id="raceTop">${raceTopHtml(r)}</div>
-  <div class="tunebar"><button class="btn small ${S.tuneOpen ? 'primary' : ''}" data-act="tune" aria-expanded="${S.tuneOpen}">${S.tuneOpen ? 'Hide weights' : 'Tune weights'}</button><span id="wbadge">${weightsBadge()}</span>${r.base_parts && r.base_parts.length ? `<span class="note">Normal here: ${esc(r.base_parts.join(' · '))}</span>` : ''}</div>
-  ${S.tuneOpen ? tuneHtml(true) : ''}
   <div class="notes" data-sec="result">
     <div class="panel"><h3>Notes — Race ${n}</h3><textarea data-notes="${n}" placeholder="Your notes for this race…">${esc(S.st.notes[n] || '')}</textarea></div>
     <div class="panel"><h3>Official order</h3><div class="order">
@@ -3399,20 +3456,38 @@ function methodHtml() {
   <p><b>Opening speed</b> combines average position at the first quarter with the estimated opening-quarter time. Season and lifetime marks are shown but no longer scored — recent races say more.</p>
   <p><b>Default weights</b>: ${wt}. Your settings multiply these (2× doubles a weight, Off sets it to zero); the race-shape bonuses and penalties scale the same way. <b>Bold</b> pros and cons are each horse's 1–2 biggest factors.</p></details>`;
 }
-function renderSettings() {
-  return `<div class="cardhead"><div><h1>Settings</h1><div class="sub">Put more or less weight on what you trust. Every race re-ranks with your settings. They stay in this browser, and every other browser opens on Normal. <span id="wbadge2">${weightsBadge()}</span></div></div>
-    <div class="row"><button class="btn small" data-act="reset-weights">Back to normal</button></div></div>
-  <div class="panel" style="margin-top:12px"><h3>Look</h3>
-    <div class="row"><div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']].map(([v, l]) => `<button data-themeset="${v}" class="${(S.prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <p class="note">Auto follows your phone or computer's own light/dark setting — handy for checking picks at the track after dark.</p></div>
+// v111 (Marshall, Dec 30): anything that changes the picks sits behind Unlock, so it can't be moved by accident. It locks
+// again on leaving Settings. This lists what isn't on its default.
+function wtChanged() {
+  const out = [], pk = presetName();
+  if (pk !== 'normal') out.push(pk ? `the ${PRESETS[pk].label} preset` : customList().map(([l, x]) => `${l} ${multText(x)}`).join(', '));
+  if ((S.prefs.mlBlend ?? ML_BLEND * 100) !== ML_BLEND * 100) out.push(`morning line at ${S.prefs.mlBlend}%`);
+  if (S.prefs.baseAuto === false) out.push('no track-size adjustment'); if (S.prefs.season === false) out.push('no cold-weather adjustment');
+  if (S.prefs.liveDrift === false) out.push('live-odds movement off');
+  return out;
+}
+function weightsHtml() {
+  const ch = wtChanged();
+  if (!S.wtOpen) return `<div class="panel wtlock" style="margin-top:12px"><h3>Weights</h3><p>${ch.length ? `Changed from the defaults: <b>${esc(ch.join('; '))}</b>.` : 'Everything is on its default.'}</p>
+    <button class="btn small" data-act="wt-unlock">Unlock to change</button><p class="note">Locked so the picks can't change by accident.</p></div>`;
+  return `<div class="panel wtlock open" style="margin-top:12px"><h3>Weights, unlocked</h3><p>Changes re-rank every race right away, in this browser only. This locks again when you leave Settings. <span id="wbadge2">${weightsBadge()}</span></p>
+    <div class="row"><button class="btn small primary" data-act="wt-lock">Lock</button><button class="btn small" data-act="reset-weights">Back to defaults</button></div></div>
   ${tuneHtml()}
-  <div class="panel" style="margin-top:12px"><h3>Email</h3>
-    <div class="row"><label class="note" for="emailTo">Send-to address(es) for Email PDF — separate with commas (used when your browser opens an email draft)</label></div>
-    <div class="row"><input id="emailTo" class="txt" type="email" multiple value="${esc(S.prefs.emailTo)}" placeholder="you@example.com, friend@example.com"><button class="btn" data-act="save-email">Save</button><span class="note" id="emailSaved"></span></div></div>
   <div class="panel" style="margin-top:12px"><h3>Morning line in the pick</h3>
     <div class="row"><div class="seg" role="group" aria-label="Morning line blend">${[[0, 'Off'], [25, 'Light'], [50, 'Normal'], [65, 'Heavy']].map(([v, l]) => `<button data-blend="${v}" class="${(S.prefs.mlBlend ?? ML_BLEND * 100) === v ? 'on' : ''}">${l}${v ? ` ${v}%` : ''}</button>`).join('')}</div></div>
     <p class="note">The line-maker sees things the past lines don't, so the ranking blends our numbers with the morning line. <b>Our line</b> and the good and poor value tags always compare our numbers alone — that's what makes them a second opinion.</p>
     <label class="row note" style="margin-top:10px"><input type="checkbox" data-act="toggle-livedrift" ${S.prefs.liveDrift === false ? '' : 'checked'}> Flag live-odds movement as a pro/con — once you've typed live odds in twice for a horse, a real drift from the first reading to the latest shows up as "Drifting" or "Taking money". Only shows up for a race once you've actually entered live odds there.</label></div>
+`;
+}
+function renderSettings() {
+  return `<div class="cardhead"><div><h1>Settings</h1></div></div>
+  <div class="panel" style="margin-top:12px"><h3>Look</h3>
+    <div class="row"><div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']].map(([v, l]) => `<button data-themeset="${v}" class="${(S.prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <p class="note">Auto follows your phone or computer's own light/dark setting — handy for checking picks at the track after dark.</p></div>
+  <div class="panel" style="margin-top:12px"><h3>Email</h3>
+    <div class="row"><label class="note" for="emailTo">Send-to address(es) for Email PDF — separate with commas (used when your browser opens an email draft)</label></div>
+    <div class="row"><input id="emailTo" class="txt" type="email" multiple value="${esc(S.prefs.emailTo)}" placeholder="you@example.com, friend@example.com"><button class="btn" data-act="save-email">Save</button><span class="note" id="emailSaved"></span></div></div>
+  ${weightsHtml()}
   <div style="margin-top:12px">${methodHtml()}</div>`;
 }
 
@@ -3787,6 +3862,11 @@ document.addEventListener('click', (e) => {
   if (t.dataset.vd) { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') !== 'true'); vidSave(t.closest('.vd')); return; }
   if (t.dataset.vdf) { const box = t.closest('.vd'), n = +box.dataset.vdn; ytEdit(ytKeyOf(box), (st) => { st.ytv = { ...(st.ytv || {}), [n]: { f: +t.dataset.vdf } }; }); ytRefresh(); return; }
   if (act === 'vd-open') { vidOpen(); return; }
+  if (act === 'vt-copy') { navigator.clipboard.writeText($('#vidTitle').value.trim()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy title'; }, 1500); }).catch(() => $('#vidTitle').select()); return; }
+  if (act === 'vt-thumb') { vidThumb(); return; }
+  if (act === 'vt-short') { vidShortSave(t.dataset.k); return; }
+  if (act === 'obs-set') { obsSet(t); return; }
+  if (act === 'obs-off') { LS.del(OBS_KEY); render(); return; }
   if (act === 'ch-del') { LS.del(chapKey()); render(); return; }
   if (act === 'ch-shift') { const by = Math.round(+$('#chapBy').value || 0), c = LS.get(chapKey(), null); if (c && by) { LS.set(chapKey(), { ...c, text: chapText(chapList().map(([s, n], i) => [i ? s + by : 0, n]).filter((x, i) => !i || x[0] > 0)) }); render(); } return; }
   if (act === 'vn-add') { newsEdit((xs) => [...xs, {}]); render(); const l = [...document.querySelectorAll('[data-vnk="h"]')].pop(); if (l) l.focus(); return; }
@@ -3869,11 +3949,14 @@ document.addEventListener('click', (e) => {
   } else if (act === 'new') {
     const f = $('[data-act="addfiles"]'); if (f) { f.value = ''; f.click(); } else { $('#file').value = ''; $('#file').click(); }
   } else if (act === 'reset-weights') {
+    for (const k of ['mlBlend', 'baseAuto', 'season', 'liveDrift']) delete S.prefs[k]; LS.set(PREF_KEY, S.prefs);
     applyMult({ ...DEFAULT_MULT });
   } else if (t.dataset.preset) {
     applyMult({ ...DEFAULT_MULT, ...PRESETS[t.dataset.preset].mult });
-  } else if (act === 'tune') {
-    S.tuneOpen = !S.tuneOpen; render();
+  } else if (act === 'wt-unlock') {
+    S.wtOpen = true; render();
+  } else if (act === 'wt-lock') {
+    S.wtOpen = false; render();
   } else if (act === 'pdf') {
     closeExport(); downloadPdf();
   } else if (act === 'copytext') {
@@ -3970,6 +4053,9 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.ytdsize != null) { if (S._ytd) S._ytd.base = +t.value; ytPanelDraw(); return; }
   if (t.dataset.ytnote) return;
   if (t.dataset.vnk) { const i = +t.closest('[data-vn]').dataset.vn, k = t.dataset.vnk; newsEdit((xs) => { xs[i] = { ...xs[i], [k]: k === 'url' ? newsUrl(t.value.trim()) : t.value.trim() }; return xs; }); if (k === 'url') { t.value = newsAll()[i].url; t.closest('.vn').querySelector('[data-vnk="src"]').placeholder = newsSrc(t.value) || 'Source'; } return; }
+  if (t.dataset.vrecap != null) { S.prefs.vidRecap = t.checked; LS.set(PREF_KEY, S.prefs); return; }
+  if (t.dataset.vtitle != null) { const v = t.value.trim(); LS.del(titleKey()); if (v && v !== vidTitle()) LS.set(titleKey(), v); t.value = vidTitle(); return; }
+  if (t.dataset.obs) { LS.set(OBS_KEY, { ...obsCfg(), [t.dataset.obs]: t.value }); return; }
   if (t.dataset.rvlook != null) { S.prefs.rvLook = t.value; LS.set(PREF_KEY, S.prefs); return; }
   if (t.dataset.chap != null) { LS.set(chapKey(), { ...LS.get(chapKey(), {}), text: t.value.trim() }); render(); return; }
   if (t.dataset.vnpaste != null) { const v = t.value.trim(); t.value = ''; if (v && !newsPaste(v)) $('#vnMsg').textContent = "That doesn't look like a news card. It needs a line that starts with Headline:"; return; }
@@ -4076,7 +4162,7 @@ document.addEventListener('input', (e) => {
     S._wt = setTimeout(() => {
       if (!S.key) return;
       const r = curRace() && raceOf(curRace());
-      if (r) { scoreOne(r); $('#raceTop').innerHTML = raceTopHtml(r); $('#raceBody').innerHTML = raceBodyHtml(r); $('#wbadge').innerHTML = weightsBadge(); }
+      if (r) { scoreOne(r); $('#raceTop').innerHTML = raceTopHtml(r); $('#raceBody').innerHTML = raceBodyHtml(r); }
       // full re-rank in the background for the "how many picks change" line
       clearTimeout(S._wt2);
       S._wt2 = setTimeout(() => { rescoreAll(); S.dirty = false; const d = $('#tuneDiff'); if (d) d.innerHTML = diffText(); }, 250);
@@ -4093,7 +4179,7 @@ document.addEventListener('dragover', (e) => { if (S.key && [...(e.dataTransfer?
 document.addEventListener('drop', (e) => { if (S.key && e.dataTransfer?.files?.length && !e.target.closest('#drop')) { e.preventDefault(); loadFiles(e.dataTransfer.files); } });
 
 window.addEventListener('beforeprint', () => { if (S.key) buildPrint(); });
-window.addEventListener('hashchange', () => { S._ytMsg = ''; const d = $('#horseDlg'); if (d && d.open) d.close(); if (S.dirty && S.key) { rescoreAll(); S.dirty = false; } render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { S._ytMsg = ''; S.wtOpen = false; const d = $('#horseDlg'); if (d && d.open) d.close(); if (S.dirty && S.key) { rescoreAll(); S.dirty = false; } render(); window.scrollTo(0, 0); });
 
 function saveMult() {
   LS.set(MULT_KEY, Object.fromEntries(Object.entries(S.mult).filter(([, v]) => v !== 1)));
