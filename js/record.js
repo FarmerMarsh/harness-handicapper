@@ -44,8 +44,12 @@ export function chosen(o, saved) {
 }
 
 // ts: [{ track, first, units, races: [race card], tickets: [ticket card], rows: [closing row] }] in the order they are covered
-export function buildSlides(ts, { date, channel = '', total }) {
-  const out = [{ t: 'start', name: 'Opening', date, channel, total, tracks: ts }];
+// news (v109, Marshall, Dec 30): [{ h, src, url, pts }] for the opening part, told in his own words with the article linked in
+// the description. The article itself is never shown: DRF's terms don't allow republishing any part of it.
+export function buildSlides(ts, { date, channel = '', total, news = [] }) {
+  const out = news.map((x, i) => ({ t: 'news', name: `News ${i + 1}`, ...x }));
+  if (!ts.length) return out;
+  out.push({ t: 'start', name: "Today's tracks", date, channel, total, tracks: ts });
   for (const t of ts) for (const r of t.races) if (r.pod) out.push({ t: 'race', name: `${t.track}, Pick of the Day`, ...r });
   for (const t of ts) {
     for (const r of [...t.races].sort((a, b) => a.n - b.n)) if (!r.pod) out.push({ t: 'race', name: `${t.track} Race ${r.n}`, ...r });
@@ -59,7 +63,9 @@ export function buildSlides(ts, { date, channel = '', total }) {
 
 const betRow = (b) => `<li><div><b>${esc(b.title)}</b><span>${esc(b.text)}</span></div><em>${esc(b.units)}</em></li>`;
 function slideHtml(x, i, n) {
-  const foot = (l) => `<div class="rv-foot"><span>${esc(l)}</span><span>${i} of ${n - 1}</span></div>`;
+  const foot = (l) => `<div class="rv-foot"><span>${esc(l)}</span><span>${i + 1} of ${n}</span></div>`;
+  if (x.t === 'news') return `<div class="rv-top"><span>Harness racing news</span></div><div class="rv-news"><h1>${esc(x.h)}</h1>${x.src ? `<p>${esc(x.src)}${x.url ? ', link in the description' : ''}</p>` : ''}</div>
+    <div class="rv-body"><ul class="rv-pts">${x.pts.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>${foot('')}`;
   if (x.t === 'start') return `<div class="rv-start"><p class="rv-ch">${esc(x.channel)}</p><h1>Today's picks</h1><p class="rv-date">${esc(x.date)}</p>
     <ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b><span>${t.first ? `First post ${esc(t.first)}` : ''}</span><em>${esc(t.units)}</em></li>`).join('')}</ul></div>`;
   if (x.t === 'race') {
@@ -88,13 +94,14 @@ function notesHtml(x, next, i, n, secs, slides) {
     <h2>The numbers</h2><p class="nums">${x.stats.filter((y) => y.v).map((y) => `<span class="${x.sel.s.includes(y.k) ? 'on' : ''}">${esc(y.l)} <b>${esc(y.v)}</b>${y.rk ? ` ${esc(y.rk)}` : ''}</span>`).join('')}</p>
     <h2>The bets</h2><ul>${x.bets.map((b) => `<li><b>${esc(b.title)}</b> ${esc(b.text)}, ${esc(b.units)}</li>`).join('')}</ul>`;
   else if (x.t === 'ticket') body = `<h1>${esc(x.title)}</h1><p class="sub">${esc(x.track)}, ${esc(x.cost)}</p>${x.notes.length ? `<div class="mine"><b>Your notes</b>${x.notes.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}<ul>${x.legs.map((l) => `<li><b>Race ${l.n}</b> ${esc(l.text)}</li>`).join('')}</ul>`;
-  else if (x.t === 'start') body = `<h1>Opening</h1><p class="sub">News, the tracks, and how the last picks did</p><ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}</li>`).join('')}</ul>`;
+  else if (x.t === 'news') body = `<h1>${esc(x.h)}</h1><p class="sub">${esc(x.src)}</p>${x.url ? `<p><a href="${esc(x.url)}" target="_blank" rel="noopener">Open the article</a> to read from it here. Keep this window off the recording.</p>` : ''}<ul>${x.pts.map((t) => `<li class="on">${esc(t)}</li>`).join('')}</ul>${x.note ? `<div class="mine"><b>Your notes</b><p>${esc(x.note)}</p></div>` : ''}`;
+  else if (x.t === 'start') body = `<h1>Today's tracks</h1><p class="sub">Introduce the tracks before the picks</p><ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}</li>`).join('')}</ul>`;
   else body = `<h1>${esc(x.name)}</h1><p class="sub">Leave this up for a few seconds so people can pause on it.</p><p>Total risked today: <b>${esc(x.total)}</b></p>`;
   const mm = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  return `<div class="bar"><button data-go="-1">← Back</button><button data-go="1">Next →</button><span>${i} of ${n - 1}</span><span class="clock" id="clock">${mm}</span><button data-reset>Restart clock</button></div>${body}<p class="next">${next ? `Next: <b>${esc(next.name)}${next.t === 'race' ? `, #${esc(next.num)} ${esc(next.horse)}` : ''}</b>` : 'That was the last screen.'}</p>
+  return `<div class="bar"><button data-go="-1">← Back</button><button data-go="1">Next →</button><span>${i + 1} of ${n}</span><span class="clock" id="clock">${mm}</span><button data-reset>Restart clock</button></div>${body}<p class="next">${next ? `Next: <b>${esc(next.name)}${next.t === 'race' ? `, #${esc(next.num)} ${esc(next.horse)}` : next.t === 'news' ? `, ${esc(next.h)}` : ''}</b>` : 'That was the last screen.'}</p>
     <div class="jump">${slides.map((s, k) => `<button data-jump="${k}" class="${k === i ? 'on' : ''}">${esc(s.name)}</button>`).join('')}</div>`;
 }
-const NOTES_CSS = `body{margin:0;padding:18px 24px;background:#0c100c;color:#f3f6f0;font:18px/1.5 system-ui,sans-serif}h1{font-size:30px;margin:14px 0 0}h2{font-size:15px;color:#ffd42a;margin:18px 0 4px}.sub{color:#aab7a8;margin:0}ul{margin:0;padding-left:20px}li{margin:3px 0;color:#c4cec1}li.on,li b{color:#fff}small{color:#5fdc86}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}.mine{border-left:4px solid #ffd42a;padding:4px 14px;margin:14px 0;font-size:21px}.mine b{font-size:14px;color:#ffd42a}.mine p{margin:2px 0}.nums{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;color:#aab7a8;font-size:16px}.nums .on{color:#5fdc86}.bar{display:flex;gap:10px;align-items:center}.clock{margin-left:auto;font-size:30px;font-variant-numeric:tabular-nums}button{font:inherit;font-size:15px;background:#1b241b;color:#f3f6f0;border:1px solid #3a4a3a;border-radius:6px;padding:6px 14px;cursor:pointer}.next{margin:22px 0 10px;padding-top:12px;border-top:1px solid #2c382c;font-size:19px}.jump{display:flex;flex-wrap:wrap;gap:6px}.jump button{font-size:13px;padding:4px 10px}.jump .on{background:#2fbf5b;color:#06120a;border-color:#2fbf5b}`;
+const NOTES_CSS = `body{margin:0;padding:18px 24px;background:#0c100c;color:#f3f6f0;font:18px/1.5 system-ui,sans-serif}h1{font-size:30px;margin:14px 0 0}h2{font-size:15px;color:#ffd42a;margin:18px 0 4px}.sub{color:#aab7a8;margin:0}ul{margin:0;padding-left:20px}li{margin:3px 0;color:#c4cec1}li.on,li b{color:#fff}small{color:#5fdc86}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}.mine{border-left:4px solid #ffd42a;padding:4px 14px;margin:14px 0;font-size:21px}.mine b{font-size:14px;color:#ffd42a}.mine p{margin:2px 0}.nums{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;color:#aab7a8;font-size:16px}.nums .on{color:#5fdc86}.bar{display:flex;gap:10px;align-items:center}.clock{margin-left:auto;font-size:30px;font-variant-numeric:tabular-nums}a{color:#5fdc86}button{font:inherit;font-size:15px;background:#1b241b;color:#f3f6f0;border:1px solid #3a4a3a;border-radius:6px;padding:6px 14px;cursor:pointer}.next{margin:22px 0 10px;padding-top:12px;border-top:1px solid #2c382c;font-size:19px}.jump{display:flex;flex-wrap:wrap;gap:6px}.jump button{font-size:13px;padding:4px 10px}.jump .on{background:#2fbf5b;color:#06120a;border-color:#2fbf5b}`;
 
 let R = null;
 export const recording = () => !!R;
