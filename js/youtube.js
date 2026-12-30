@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=102';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=102';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=102';
+import { pgmLabel, betNum } from './parse.js?v=103';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=103';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=103';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }

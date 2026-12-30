@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=102';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=103';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -178,6 +178,15 @@ export function upgradeBase(b, size) {
     for (const [k, v] of Object.entries({ early: 1.75, pace: 1.5, close: 0.6, late: 0.6 })) o[k] = (o[k] ?? 1) / v;
   }
   return withCal(o);
+}
+
+// v103 (Marshall, Dec 30): what a saved pick was really scored with, read from the multipliers kept beside its horses. Each
+// track size gives the tough-trip credit its own multiplier (only the ⅝ leaves it alone, and lifts early speed), and only
+// trotters get one on form. The gait read this way matches all 862 races that also saved it. null when nothing was kept.
+export function scoredWith(b) {
+  if (!b) return { size: null, gait: null };
+  const trot = (b.form ?? 1) > 1.05, t = (b.tough_trip ?? 1) / (b._v >= BASE_V ? CAL.tough_trip : 1), hit = [[1.25, 0.5], [0.9, 0.875], [0.75, 1]].find(([v]) => Math.abs(t - v) < 0.02);
+  return { gait: trot ? 'TROT' : 'PACE', size: hit ? hit[1] : Math.abs(t - 1) < 0.02 && (b.early ?? 1) / (trot ? GAIT_MULT.TROT.early || 1 : 1) > 0.9 && (b.early ?? 1) > 1.05 ? 0.625 : null };
 }
 
 // Everything a user can turn up or down. Multiplier 1 = normal.

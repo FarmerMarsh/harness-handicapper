@@ -1,19 +1,19 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=102';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=103';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
 import {
   scoreRace, cardDate, cardDriverTable, DEFAULT_WEIGHTS, WEIGHT_LABELS, ADJ, FACTORS, DEFAULT_MULT, PRESETS,
-  multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, legsHit, legsText, TEMP,
+  multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=102';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=102';
-import { pagesToPdf } from './pdf.js?v=102';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=102';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=102';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=102';
+} from './engine.js?v=103';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=103';
+import { pagesToPdf } from './pdf.js?v=103';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=103';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=103';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=103';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -323,7 +323,15 @@ function repairSizes() {
     let hit = false;
     for (const s of [...Object.values(st.snaps || {}), ...Object.values(st.locks || {}).map((l) => l && l.snap)]) {
       if (!s || !s.feat) continue;
-      if (!s.meta) { s.meta = { track: name, size, code: trackCodeOf(name), size_was: null }; hit = true; continue; }   // picks saved before track details were kept
+      // Picks saved before track details were kept (Nov 2026). They were scored with a size and a gait, just not labelled:
+      // size_filled marks them, size_scored is the size their weights show (null if no weights were kept), size_was is only
+      // filled when that size was wrong. Version 101 had already labelled some with nothing but size_was: null.
+      if (!s.meta || (s.meta.size_was === null && !s.meta.size_filled)) {
+        const u = scoredWith((((s.feat[0] || [])[1]) || {}).b);
+        s.meta = { ...(s.meta || {}), track: name, size, code: trackCodeOf(name), size_filled: true, size_scored: u.size, size_was: u.size != null && u.size !== size ? u.size : null };
+        if (!s.meta.gait && u.gait) { s.meta.gait = u.gait; s.meta.gait_from = 'weights'; }
+        hit = true; continue;
+      }
       if (s.meta.size === size) continue;
       if (!('size_was' in s.meta)) { s.meta.size_was = s.meta.size ?? null; if (s.meta.size != null) { s.meta.code_was = s.meta.code ?? null; s.meta.code = trackCodeOf(name, s.meta.code); } }
       s.meta.size = size; hit = true;
@@ -659,7 +667,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=102', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=103', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1172,6 +1180,8 @@ function snapshot(r) {
     order: r.ranked.map((h) => h.pgm), conf: r.confidence, under: r.undercard,
     plays: { exacta: playOf(r.exacta), trifecta: playOf(r.trifecta), superfecta: playOf(r.superfecta) },
     // v102 (Marshall, Dec 30): value goes by the top 3 now (vv 2). vw keeps the old win-price flags for studies.
+    // the morning line's share of the pick and the win % sharpening it was made with (v103), so eras can be told apart
+    blend: r.blend ?? null, sharpen: CAL_GAMMA,
     vv: 2, value: { good: [...(r.value?.good || [])], bad: [...(r.value?.bad || [])] }, vw: { good: [...(r.value_win?.good || [])], bad: [...(r.value_win?.bad || [])] },
     // every horse's chance to finish in the top 3: [number, ours as shown, what the odds alone say]; and the chance that two
     // of our 2nd, 3rd and 4th picks do, which is what the undercard stars show
