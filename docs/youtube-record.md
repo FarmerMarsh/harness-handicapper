@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 117. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 118. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 

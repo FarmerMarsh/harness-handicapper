@@ -1,7 +1,7 @@
 // v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
 // a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
 // track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
-import { obsConnect } from './obs.js?v=117';
+import { obsConnect } from './obs.js?v=118';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // the program's pros and cons, said the way you'd say them to a camera
@@ -52,7 +52,7 @@ export function chosen(o, saved) {
 // ts: [{ track, first, units, races: [race card], tickets: [ticket card], rows: [closing row] }] in the order they are covered
 // news (v109, Marshall, Dec 30): [{ h, src, url, pts }] for the opening part, told in his own words with the article linked in
 // the description. The article itself is never shown: DRF's terms don't allow republishing any part of it.
-export function buildSlides(ts, { date, channel = '', total, news = [], recap = null }) {
+export function buildSlides(ts, { date, channel = '', total, news = [], recap = null, made = '', off = [] }) {
   // sec (v110) is the YouTube chapter a screen belongs to
   const out = news.length || recap ? [{ t: 'open', name: 'Opening', sec: 'Intro', date, channel, news: news.length, tracks: ts }] : [];
   news.forEach((x, i) => out.push({ t: 'news', name: `News ${i + 1}`, sec: `News: ${x.h}`, ...x }));
@@ -63,7 +63,9 @@ export function buildSlides(ts, { date, channel = '', total, news = [], recap = 
     for (const t of recap.tracks) add(t.track, t.rows);
   }
   if (!ts.length) return out;
-  out.push({ t: 'start', name: "Today's tracks", sec: out.length ? "Today's tracks" : "Intro and today's tracks", date, channel, total, tracks: ts });
+  out.push({ t: 'start', name: "Today's tracks", sec: out.length ? "Today's tracks" : "Intro and today's tracks", date, channel, total, made, tracks: ts });
+  // v118 (Marshall, Dec 30): a quick card for picks that scratched, before the ones that are still on
+  if (off.length) out.push({ t: 'scr', name: 'Scratched', sec: "Today's tracks", rows: [...off].sort((a, b) => !!b.pod - !!a.pod).slice(0, 7), more: Math.max(0, off.length - 7) });
   for (const t of ts) for (const r of t.races) if (r.pod) out.push({ t: 'race', name: `${t.track}, Pick of the Day`, sec: `${t.track}: Pick of the Day`, ...r });
   for (const t of ts) {
     for (const r of [...t.races].sort((a, b) => a.n - b.n)) if (!r.pod) out.push({ t: 'race', name: `${t.track} Race ${r.n}`, sec: `${t.track}: all other picks`, ...r });
@@ -95,8 +97,9 @@ function slideHtml(x, i, n) {
   if (x.t === 'recap') return `<div class="rv-news"><mark>Results</mark><h1>${esc(x.date)}</h1><p>${esc(x.line)} <b>${esc(x.net)}</b> for the day.${x.wait ? ` ${esc(x.wait)}` : ''}</p></div>
     <div class="rv-body"><h2>${esc(x.title)}</h2><ul class="rv-bets rv-res">${x.rows.map((r) => `<li><div><b>${esc(r.title)}</b><span>${esc(r.text)}</span></div><i class="${r.c}">${esc(r.res)}</i><em>${esc(r.units)}</em></li>`).join('')}</ul></div>${foot('1 unit is 1% of the bankroll.')}`;
   if (x.t === 'open') return `<div class="rv-start"><p class="rv-ch">${esc(x.channel)}</p><h1>Harness racing ${x.news ? `news${x.tracks.length ? ' and picks' : ''}` : 'picks'}</h1><p class="rv-date">${esc(x.date)}</p>${x.tracks.length ? `<p class="rv-at">${x.tracks.map((t) => esc(t.track)).join('  ·  ')}</p>` : ''}</div>`;
-  if (x.t === 'start') return `<div class="rv-start"><p class="rv-ch">${esc(x.channel)}</p><h1>Today's picks</h1><p class="rv-date">${esc(x.date)}</p>
+  if (x.t === 'start') return `<div class="rv-start"><p class="rv-ch">${esc(x.channel)}</p><h1>Today's picks</h1><p class="rv-date">${esc(x.date)}</p>${x.made ? `<p class="rv-made">Picks locked in ${esc(x.made)}</p>` : ''}
     <ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b><span>${t.first ? `First post ${esc(t.first)}` : ''}</span><em>${esc(t.units)}</em></li>`).join('')}</ul></div>`;
+  if (x.t === 'scr') return `<div class="rv-top"><span>Late change</span></div><div class="rv-body"><h1 class="rv-scr">Scratched</h1><ul class="rv-bets rv-res">${x.rows.map((r) => `<li><div><b>${esc(r.track.replace(/\s+(Raceway|Downs|Park|Racetrack|Racing|& Casino|Casino)\b.*$/i, ''))} ${esc(r.where)} ${esc(r.title)}</b><span>${esc(r.text)}</span></div><em>${r.pod ? 'Pick of the Day' : ''}</em></li>`).join('')}</ul>${x.more ? `<p>and ${x.more} more</p>` : ''}<p class="rv-off">These bets are off and count as refunds.</p></div>${foot('')}`;
   if (x.t === 'race') {
     const on = (k) => x.sel.s.includes(k), st = (k) => x.stats.find((y) => y.k === k), sub = [on('ml') && st('ml') && st('ml').v ? `${st('ml').v} morning line` : '', on('win') && st('win') && st('win').v ? `${st('win').v} to win` : '', on('top3') && st('top3') && st('top3').v ? `${st('top3').v} to finish top 3` : ''].filter(Boolean).join('  ·  ');
     const tiles = x.stats.filter((y) => on(y.k) && !['ml', 'win', 'top3'].includes(y.k) && y.v), pros = [...(x.sel.own ? [x.sel.own] : []), ...x.sel.p.map(say)];
@@ -133,6 +136,7 @@ function notesMain(x, J) {
       + (offP.length || offC.length || offS.length ? `<div class="off"><h2>Not on screen</h2>${offP.length || offC.length ? `<ul>${offP.map((t) => `<li>${esc(say(t))}</li>`).join('')}${offC.map((t) => `<li class="risk">${esc(say(t))}</li>`).join('')}</ul>` : ''}<p class="nums">${offS.map(num).join('')}</p></div>` : '');
   } else if (x.t === 'ticket') out = card('', esc(x.title), `${esc(x.track)}, ${esc(x.cost)}`, `${mine(x.notes)}<ul>${x.legs.map((l) => pt(`l:${l.n}`, `<b>Race ${l.n}</b> ${esc(l.text)}`)).join('')}</ul>`);
   else if (x.t === 'recap') out = card('Results', esc(x.title), `${esc(x.date)}. ${esc(x.line)} ${esc(x.net)} for the day.`, `<ul>${x.rows.map((q) => pt(q.title, `<b>${esc(q.title)}</b> ${esc(q.text)}, ${esc(q.res)}${q.units ? `, ${esc(q.units)}` : ''}`)).join('')}</ul>`);
+  else if (x.t === 'scr') out = card('Late change', 'Scratched', 'Say these are off, then move on', `<ul>${x.rows.map((q) => pt(`${q.track} ${q.where} ${q.title}`, `<b>${esc(q.track)} ${esc(q.where)} ${esc(q.title)}</b> ${esc(q.text)}${q.pod ? ', Pick of the Day' : ''}`)).join('')}</ul>`);
   else if (x.t === 'start') out = card('', "Today's tracks", 'Introduce the tracks before the picks', `<ul>${x.tracks.map((t) => pt(t.track, `<b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}`)).join('')}</ul>`);
   else if (x.t === 'open') out = card('', 'Opening', 'Say hello here. Move to the next screen when you start.', '');
   else out = card('', esc(x.name), 'Leave this up for a few seconds so people can pause on it.', `<p>Total risked today: <b>${esc(x.total)}</b></p>`);
@@ -234,7 +238,7 @@ function wake() { if (!R) return; R.el.classList.remove('idle'); clearTimeout(R.
 function draw() {
   if (R.prep) { notes(); return; }
   if (R.end == null && (!R.runs.length || R.runs[R.runs.length - 1][1] !== R.i)) R.runs.push([secs(), R.i]);
-  const { slides, i, el } = R, x = slides[i], cam = R.cam && !['open', 'start', 'close'].includes(x.t);
+  const { slides, i, el } = R, x = slides[i], cam = R.cam && !['open', 'start', 'scr', 'close'].includes(x.t);
   if (R.end == null && (!R.log.length || R.log[R.log.length - 1][1] !== x.sec)) R.log.push([secs(), x.sec]);
   el.classList.toggle('nocam', !cam);
   el.querySelector('.rv-in').className = `rv-in ${x.t}`; el.querySelector('.rv-in').innerHTML = slideHtml(x, i, slides.length);

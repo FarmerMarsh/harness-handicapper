@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=117';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=118';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,17 +8,17 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=117';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=117';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=117';
-import { zip } from './kit.js?v=117';
-import { obsConnect, obsScenes } from './obs.js?v=117';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=117';
-import { cardCalls } from './calls.js?v=117';
-import { pagesToPdf } from './pdf.js?v=117';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=117';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=117';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=117';
+} from './engine.js?v=118';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=118';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=118';
+import { zip } from './kit.js?v=118';
+import { obsConnect, obsScenes } from './obs.js?v=118';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=118';
+import { cardCalls } from './calls.js?v=118';
+import { pagesToPdf } from './pdf.js?v=118';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=118';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=118';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=118';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -316,6 +316,20 @@ function mergeState(a, b) {
   for (const k of ['results', 'snaps', 'payouts', 'played', 'tix', 'locks', 'scratches', 'notes', 'picks', 'drivers', 'live', 'liveOpen', 'yt']) if (a[k] || b[k]) out[k] = { ...a[k], ...b[k] };
   if (a.ytm || b.ytm) out.ytm = ytmMerge(a.ytm, b.ytm);
   return { ...out, ...ytExtras(a, b) };
+}
+// v118 (Marshall, Dec 30): bringing in the record from his other computer. Race by race, what is already here wins and the
+// file fills in the rest. Scratches from both are kept: they used to be taken from here only, so a card opened here first
+// lost the ones he marked at work and a refunded bet would have counted as a loss
+function addSaved(cur, inc) {
+  const ran = (f) => (f || []).some(Boolean), fresh = Object.entries(inc.results || {}).filter(([n, f]) => ran(f) && !ran(((cur || {}).results || {})[n])).map(([n]) => n);
+  if (!cur) return { st: inc, added: fresh.length, clash: [] };
+  const st = { ...inc, ...cur };
+  for (const k of ['results', 'snaps', 'payouts', 'played', 'tix', 'locks', 'notes', 'picks', 'drivers', 'live', 'liveOpen', 'yt']) if (inc[k] || cur[k]) st[k] = { ...inc[k], ...cur[k] };
+  for (const n of fresh) { st.results[n] = inc.results[n]; if ((inc.snaps || {})[n]) st.snaps[n] = inc.snaps[n]; if ((inc.payouts || {})[n]) st.payouts[n] = inc.payouts[n]; }
+  st.scratches = Object.fromEntries([...new Set([...Object.keys(inc.scratches || {}), ...Object.keys(cur.scratches || {})])].map((n) => [n, [...new Set([...((cur.scratches || {})[n] || []), ...((inc.scratches || {})[n] || [])])]]));
+  if (inc.ytm || cur.ytm) st.ytm = ytmMerge(inc.ytm, cur.ytm);
+  const three = (f) => (f || []).filter(Boolean).slice(0, 3).join('-'), clash = Object.keys(inc.results || {}).filter((n) => ran(inc.results[n]) && ran((cur.results || {})[n]) && three(inc.results[n]) !== three(cur.results[n])).map((n) => `${n}: here ${three(cur.results[n])}, file ${three(inc.results[n])}`);
+  return { st: { ...st, ...ytExtras(inc, cur) }, added: fresh.length, clash };
 }
 // v95: removed bets stay listed, and the bet numbers never go backwards
 const ytExtras = (a, b) => ({ ...(a.ytGone || b.ytGone ? { ytGone: ytmMerge(a.ytGone, b.ytGone) } : {}),
@@ -1662,6 +1676,9 @@ function vidTrack() {
   return { key: S.key, track, first: (S.card.races[0] || {}).post_time || '', at: Math.min(...Object.values(S.postAt || {}).filter(ok), 9e15), u: rk.u, units: total, races, tickets, rows };
 }
 const vidTracks = () => dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {}))).map((k) => (k === S.key ? vidTrack() : withCard(k, () => { lockPicks(); return vidTrack(); }))).filter((t) => t && t.rows.some((x) => !x.off)).sort((a, b) => a.at - b.at);
+// v118: when tonight's picks were locked in by an export, blank unless every bet has been, and the bets that are off
+const vidMade = () => { const at = dayCards().flatMap(([k]) => allBets(k === S.key ? S.st : LS.peek(stateKey(k), {})).map(([, m]) => calledAt(m))); return at.length && at.every(Boolean) ? new Date(Math.max(...at)).toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : ''; };
+const vidOff = () => dayCards().flatMap(([k]) => { const st = k === S.key ? S.st : LS.peek(stateKey(k), {}); return ytCount(st) ? dayBets(k, st).filter((b) => b.dead).map((b) => ({ track: k.split('|')[0], where: b.m.races ? `R${betWhere(b.m)}` : `R${b.n}`, title: betName(b.m), text: betText(b.m, b.m.shape === 'one'), pod: b.pod })) : []; });
 const vidTotal = (ts) => uText(Math.round(ts.reduce((a, t) => a + t.u, 0) * 100) / 100);
 // v109 (Marshall, Dec 30): news stories for the first part of the video, kept by date
 const newsKey = (d = S.card.date) => `hh:news:${d}`, newsAll = () => LS.get(newsKey(), []);
@@ -1871,7 +1888,7 @@ async function vidKitSave() {
 function vidOpen(key = null, n = null, prep = false) {
   if (newsAll().some((x) => !x.id)) newsEdit((xs) => xs);
   const ts = vidTracks(), news = newsReady(); if (!ts.length && !news.length) return;
-  const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), news, recap: S.prefs.vidRecap === false ? null : vidRecap() }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
+  const slides = buildSlides(ts, { date: S.card.date, channel: S.prefs.ytChan || '', total: vidTotal(ts), made: vidMade(), off: vidOff(), news, recap: S.prefs.vidRecap === false ? null : vidRecap() }), track = n != null ? (ts.find((t) => t.key === key) || {}).track : null;
   openRecording(slides, n != null ? Math.max(0, slides.findIndex((x) => x.t === 'race' && x.track === track && x.n === n)) : 0, { desk: !!DESK, look: S.prefs.rvLook || 'green', done: prep ? null : chapSave, obs: obsCfg(), jots, prep });
 }
 
@@ -4306,14 +4323,16 @@ document.addEventListener('change', async (e) => {
     try {
       const data = JSON.parse(await t.files[0].text());
       if (data.kind === 'marked-bets') { alert(ytLoad(data)); render(); return; }
+      const sum = { races: 0, cards: 0, clash: [] };
       for (const [k, v] of Object.entries(data.cards || {})) {
-        const cur = LS.get(stateKey(k), null);
-        LS.set(stateKey(k), cur ? { ...v.state, ...cur, results: { ...v.state.results, ...cur.results }, snaps: { ...v.state.snaps, ...cur.snaps }, payouts: { ...v.state.payouts, ...cur.payouts }, played: { ...v.state.played, ...cur.played }, tix: { ...v.state.tix, ...cur.tix }, yt: { ...v.state.yt, ...cur.yt }, ytm: ytmMerge(v.state.ytm, cur.ytm), ...ytExtras(v.state, cur) } : v.state);
+        const cur = LS.get(stateKey(k), null), got = addSaved(cur, v.state || {}); LS.set(stateKey(k), got.st);
+        sum.races += got.added; if (got.added && !cur) sum.cards++; for (const x of got.clash) sum.clash.push(`${k.split('|')[0]}, ${k.split('|')[1]}, race ${x}`);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
       repairDates(); repairSizes();
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
       render(); schedulePool(300);
+      alert(`${sum.races ? `Added ${sum.races} graded race${sum.races === 1 ? '' : 's'}${sum.cards ? `, including ${sum.cards} card${sum.cards === 1 ? '' : 's'} this computer didn't have` : ''}.` : 'No new results in that file. Everything in it was already here.'}${sum.clash.length ? `\n\nDifferent finish in the file. This computer's was kept:\n${sum.clash.slice(0, 12).join('\n')}` : ''}`);
     } catch { alert("That file isn't a Harness Handicapper record."); }
   }
 });
