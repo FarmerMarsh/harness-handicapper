@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=107';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=107';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=107';
+import { pgmLabel, betNum } from './parse.js?v=108';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=108';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=108';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -335,7 +335,7 @@ export function picksFile(date, tracks) {
 // ---------------- moving marked bets to another computer ----------------
 // v98 (Marshall, Dec 29): bets marked on his work computer go home in a small file. Only the marks travel; results, notes
 // and weights stay where they are.
-export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit', 'ytBase'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
+export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit', 'ytBase', 'ytv'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
 const isBet = (m) => !!m && m.id != null && +m.base > 0 && (m.races ? Array.isArray(m.races) && Array.isArray(m.legs) && m.legs.every((l) => l && Array.isArray(l.sel)) : Array.isArray(m.o) && m.o.length > 0 && !!CODE[m.kind]);
 // Adds the file's bets to the ones already here. The same bet is never doubled: the newer size and note win unless it is
 // locked here. A bet taken off here after an export stays off.
@@ -358,6 +358,7 @@ export function mergeMarks(st, inc) {
   if (inc.ytSeq) { st.ytSeq = { ...(st.ytSeq || {}) }; for (const [k, v] of Object.entries(inc.ytSeq)) st.ytSeq[k] = Math.max(st.ytSeq[k] || 0, +v || 0); }
   if (!st.ytPod && inc.ytPod) st.ytPod = inc.ytPod;
   if (!st.ytBase && inc.ytBase) st.ytBase = inc.ytBase;
+  if (inc.ytv && typeof inc.ytv === 'object') st.ytv = { ...inc.ytv, ...(st.ytv || {}) };   // what each video card shows; choices made here win
   if (inc.ytLockAt) st.ytLockAt = Math.max(st.ytLockAt || 0, inc.ytLockAt);
   if (!st.ytUnit && inc.ytUnit) st.ytUnit = inc.ytUnit;
   return { added, had };

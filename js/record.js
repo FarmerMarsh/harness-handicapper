@@ -1,0 +1,160 @@
+// v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
+// a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
+// track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// the program's pros and cons, said the way you'd say them to a camera
+const SAY = [
+  [/^Top speed figures in field.*$/, 'Best speed figures in the field'],
+  [/^2nd-best speed figures.*$/, '2nd-best speed figures in the field'],
+  [/^Fastest avg mile in field \((.*?) adj\)$/, 'Fastest average mile in the field ($1)'],
+  [/^Best closer: last 1\/4 avg ([\d.]+).*$/, 'Best closer in the field, last quarter averages $1'],
+  [/^Strong closer: last 1\/4 avg ([\d.]+).*$/, 'Strong closer, last quarter averages $1'],
+  [/^Gate speed: 1st.3rd at the 1\/4 in (\d+) of last (\d+).*$/, 'Leaves well: top 3 at the quarter in $1 of the last $2'],
+  [/^Weakest finisher: last 1\/4 avg ([\d.]+).*$/, 'Weakest finisher, last quarter averages $1'],
+  [/^Speed figures near the bottom.*$/, 'Speed figures near the bottom of the field'],
+  [/^Good post: PP(\d+) .* on (an? .*)$/, 'Good draw: post $1 on $2'],
+  [/^Tough post: PP(\d+) .* on (an? .*)$/, 'Tough draw: post $1 on $2'],
+  [/^Projected leader — should make the front$/, 'Should make the front'],
+  [/^Tough-trip credit: parked\/first-over (\S+) and still (.*)$/, 'Raced on the outside $1 and still $2'],
+  [/^Opens slow: avg .* \(opens in ([\d.]+)\).*$/, 'Slow starter, opening quarter around $1'],
+  [/^No win in last 3 \((.*)\)$/, 'No win in the last 3 ($1)'],
+  [/^Broke stride in (\d+) of last (\d+)$/, 'Broke stride in $1 of the last $2'],
+];
+export function say(t) {
+  for (const [re, to] of SAY) if (re.test(t)) return t.replace(re, to);
+  return t.replace(/ \((?:UDR|UTR|avg SR) [\d.]+\)/g, '').replace(/ \(0\.\d+\)/g, '').replace(/ — behind .*$/, '').replace(/last 1\/4/g, 'last quarter').replace(/\bavg\b/g, 'average');
+}
+
+// what a card shows before he changes anything: the three numbers the horse ranks best on, two reasons the numbers don't
+// already say, and the biggest knock
+const AUTO = ['mile', 'close', 'open', 'sr', 'data'];
+const SAME = { mile: /avg mile/, close: /closer|finisher/i, open: /Gate speed|Opens slow/, sr: /^(Top|2nd-best) speed/, last3: /last 3/ };
+export function suggested(o) {
+  const best = AUTO.map((k) => o.stats.find((x) => x.k === k)).filter((x) => x && x.v && x.r && x.r <= 3).sort((a, b) => a.r - b.r).slice(0, 3).map((x) => x.k);
+  const s = ['ml', 'win', ...(best.length ? best : ['last3'])], said = (t) => s.some((k) => SAME[k] && SAME[k].test(t));
+  const p = [...o.pros.filter((t) => !said(t)), ...o.pros.filter(said)].slice(0, 2), minor = (t) => /^Broke stride in 1 of/.test(t);
+  return { s, p, c: [...o.cons.filter((t) => !minor(t)), ...o.cons.filter(minor)].slice(0, 1) };
+}
+// his saved choices, minus anything that no longer applies (a scratch can change a horse's pros and cons)
+export function chosen(o, saved) {
+  const d = suggested(o), v = saved && saved.f === o.p ? saved : {};
+  const keep = (xs, all, dflt) => { if (!xs) return dflt; const y = xs.filter((t) => all.includes(t)); return xs.length && !y.length ? dflt : y; };
+  return { s: v.s ? v.s.filter((k) => o.stats.some((x) => x.k === k)) : d.s, p: keep(v.p, o.pros, d.p), c: keep(v.c, o.cons, d.c), own: v.own || '' };
+}
+
+// ts: [{ track, first, units, races: [race card], tickets: [ticket card], rows: [closing row] }] in the order they are covered
+export function buildSlides(ts, { date, channel = '', total }) {
+  const out = [{ t: 'start', name: 'Opening', date, channel, total, tracks: ts }];
+  for (const t of ts) for (const r of t.races) if (r.pod) out.push({ t: 'race', name: `${t.track}, Pick of the Day`, ...r });
+  for (const t of ts) {
+    for (const r of [...t.races].sort((a, b) => a.n - b.n)) if (!r.pod) out.push({ t: 'race', name: `${t.track} Race ${r.n}`, ...r });
+    for (const m of t.tickets) out.push({ t: 'ticket', name: `${t.track} ${m.title}`, ...m });
+  }
+  // closing: everything on one page when it fits, otherwise a page for each track
+  const all = ts.reduce((a, t) => a + t.rows.length, 0), pages = all <= 12 || ts.length === 1 ? [ts] : ts.map((t) => [t]);
+  pages.forEach((p, i) => out.push({ t: 'close', name: pages.length > 1 ? `All bets, ${p[0].track}` : 'All bets', tracks: p, total, last: i === pages.length - 1 }));
+  return out;
+}
+
+const betRow = (b) => `<li><div><b>${esc(b.title)}</b><span>${esc(b.text)}</span></div><em>${esc(b.units)}</em></li>`;
+function slideHtml(x, i, n) {
+  const foot = (l) => `<div class="rv-foot"><span>${esc(l)}</span><span>${i} of ${n - 1}</span></div>`;
+  if (x.t === 'start') return `<div class="rv-start"><p class="rv-ch">${esc(x.channel)}</p><h1>Today's picks</h1><p class="rv-date">${esc(x.date)}</p>
+    <ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b><span>${t.first ? `First post ${esc(t.first)}` : ''}</span><em>${esc(t.units)}</em></li>`).join('')}</ul></div>`;
+  if (x.t === 'race') {
+    const on = (k) => x.sel.s.includes(k), st = (k) => x.stats.find((y) => y.k === k), sub = [on('ml') && st('ml') && st('ml').v ? `${st('ml').v} morning line` : '', on('win') && st('win') && st('win').v ? `${st('win').v} to win` : '', on('top3') && st('top3') && st('top3').v ? `${st('top3').v} to finish top 3` : ''].filter(Boolean).join('  ·  ');
+    const tiles = x.stats.filter((y) => on(y.k) && !['ml', 'win', 'top3'].includes(y.k) && y.v), pros = [...(x.sel.own ? [x.sel.own] : []), ...x.sel.p.map(say)];
+    return `<div class="rv-top"><span>${esc(x.track)}  ·  Race ${x.n}${x.post ? `  ·  Post ${esc(x.post)}` : ''}</span>${x.pod ? '<mark>Pick of the Day</mark>' : ''}</div>
+      <div class="rv-name"><i>${esc(x.num)}</i><h1>${esc(x.horse)}</h1></div>
+      <p class="rv-sub">${x.scratched ? 'Scratched' : esc(sub)}</p>
+      ${tiles.length ? `<div class="rv-tiles">${tiles.map((y) => `<div><span>${esc(y.l)}</span><b class="${y.v.length > 11 && tiles.length > 3 ? 'long' : ''}">${esc(y.v)}</b>${y.rk ? `<em class="${y.r === 1 ? 'one' : ''}">${esc(y.rk)}</em>` : ''}</div>`).join('')}</div>` : ''}
+      <div class="rv-body">${pros.length ? `<h2>The case</h2><ul class="rv-pro">${pros.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      ${x.sel.c.length ? `<h2 class="risk">What could beat us</h2><ul class="rv-con">${x.sel.c.map((t) => `<li>${esc(say(t))}</li>`).join('')}</ul>` : ''}
+      <h2>The bet${x.bets.length > 1 ? 's' : ''}</h2><ul class="rv-bets">${x.bets.map(betRow).join('')}</ul></div>${foot(`${x.track}: ${x.total} today`)}`;
+  }
+  if (x.t === 'ticket') return `<div class="rv-top"><span>${esc(x.track)}</span></div><div class="rv-name"><h1>${esc(x.title)}</h1></div><p class="rv-sub">${esc(x.cost)}</p>
+    <div class="rv-body"><ul class="rv-legs">${x.legs.map((l) => `<li><b>Race ${l.n}</b><span>${esc(l.text)}</span></li>`).join('')}</ul></div>${foot(`${x.track}: ${x.total} today`)}`;
+  const col = (t, k, h) => { const rs = t.rows.filter((r) => r.k === k); return `<div><h2>${h}</h2>${rs.length ? `<ul class="rv-bets">${rs.map(betRow).join('')}</ul>` : '<p class="rv-none">None today</p>'}</div>`; };
+  return `<div class="rv-top"><span>Every bet today</span></div>${x.tracks.map((t) => `<div class="rv-trk"><h1>${esc(t.track)}<em>${esc(t.units)}</em></h1><div class="rv-cols">${col(t, 's', 'Straight bets')}${col(t, 'x', 'Exotics')}</div></div>`).join('')}
+    ${x.last ? `<p class="rv-total">Total risked today: <b>${esc(x.total)}</b></p>` : ''}${foot('1 unit is 1% of the bankroll. Bet responsibly.')}`;
+}
+function notesHtml(x, next, i, n, secs, slides) {
+  const li = (xs, on) => xs.map((t) => `<li class="${on.includes(t) ? 'on' : ''}">${esc(say(t))}${on.includes(t) ? ' <small>on screen</small>' : ''}</li>`).join('');
+  let body = '';
+  if (x.t === 'race') body = `<h1>#${esc(x.num)} ${esc(x.horse)}</h1><p class="sub">${esc(x.track)} Race ${x.n}${x.post ? `, post ${esc(x.post)}` : ''}${x.pod ? ', Pick of the Day' : ''}</p>
+    ${x.notes.length ? `<div class="mine"><b>Your notes</b>${x.notes.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+    <div class="cols"><div><h2>The case</h2><ul>${x.sel.own ? `<li class="on">${esc(x.sel.own)} <small>on screen</small></li>` : ''}${li(x.pros, x.sel.p) || '<li>No pros listed</li>'}</ul></div><div><h2>What could beat us</h2><ul>${li(x.cons, x.sel.c) || '<li>Nothing stands out in the numbers</li>'}</ul></div></div>
+    <h2>The numbers</h2><p class="nums">${x.stats.filter((y) => y.v).map((y) => `<span class="${x.sel.s.includes(y.k) ? 'on' : ''}">${esc(y.l)} <b>${esc(y.v)}</b>${y.rk ? ` ${esc(y.rk)}` : ''}</span>`).join('')}</p>
+    <h2>The bets</h2><ul>${x.bets.map((b) => `<li><b>${esc(b.title)}</b> ${esc(b.text)}, ${esc(b.units)}</li>`).join('')}</ul>`;
+  else if (x.t === 'ticket') body = `<h1>${esc(x.title)}</h1><p class="sub">${esc(x.track)}, ${esc(x.cost)}</p>${x.notes.length ? `<div class="mine"><b>Your notes</b>${x.notes.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}<ul>${x.legs.map((l) => `<li><b>Race ${l.n}</b> ${esc(l.text)}</li>`).join('')}</ul>`;
+  else if (x.t === 'start') body = `<h1>Opening</h1><p class="sub">News, the tracks, and how the last picks did</p><ul>${x.tracks.map((t) => `<li><b>${esc(t.track)}</b> ${t.first ? `first post ${esc(t.first)}, ` : ''}${t.rows.length} bet${t.rows.length === 1 ? '' : 's'}, ${esc(t.units)}</li>`).join('')}</ul>`;
+  else body = `<h1>${esc(x.name)}</h1><p class="sub">Leave this up for a few seconds so people can pause on it.</p><p>Total risked today: <b>${esc(x.total)}</b></p>`;
+  const mm = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  return `<div class="bar"><button data-go="-1">← Back</button><button data-go="1">Next →</button><span>${i} of ${n - 1}</span><span class="clock" id="clock">${mm}</span><button data-reset>Restart clock</button></div>${body}<p class="next">${next ? `Next: <b>${esc(next.name)}${next.t === 'race' ? `, #${esc(next.num)} ${esc(next.horse)}` : ''}</b>` : 'That was the last screen.'}</p>
+    <div class="jump">${slides.map((s, k) => `<button data-jump="${k}" class="${k === i ? 'on' : ''}">${esc(s.name)}</button>`).join('')}</div>`;
+}
+const NOTES_CSS = `body{margin:0;padding:18px 24px;background:#0c100c;color:#f3f6f0;font:18px/1.5 system-ui,sans-serif}h1{font-size:30px;margin:14px 0 0}h2{font-size:15px;color:#ffd42a;margin:18px 0 4px}.sub{color:#aab7a8;margin:0}ul{margin:0;padding-left:20px}li{margin:3px 0;color:#c4cec1}li.on,li b{color:#fff}small{color:#5fdc86}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}.mine{border-left:4px solid #ffd42a;padding:4px 14px;margin:14px 0;font-size:21px}.mine b{font-size:14px;color:#ffd42a}.mine p{margin:2px 0}.nums{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;color:#aab7a8;font-size:16px}.nums .on{color:#5fdc86}.bar{display:flex;gap:10px;align-items:center}.clock{margin-left:auto;font-size:30px;font-variant-numeric:tabular-nums}button{font:inherit;font-size:15px;background:#1b241b;color:#f3f6f0;border:1px solid #3a4a3a;border-radius:6px;padding:6px 14px;cursor:pointer}.next{margin:22px 0 10px;padding-top:12px;border-top:1px solid #2c382c;font-size:19px}.jump{display:flex;flex-wrap:wrap;gap:6px}.jump button{font-size:13px;padding:4px 10px}.jump .on{background:#2fbf5b;color:#06120a;border-color:#2fbf5b}`;
+
+let R = null;
+export const recording = () => !!R;
+export function openRecording(slides, at = 0, { desk = false } = {}) {
+  closeRecording();
+  const el = document.createElement('div'); el.className = 'rv'; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Recording view');
+  el.innerHTML = `<div class="rv-stage"><div class="rv-in"></div><div class="rv-cam" aria-hidden="true"></div></div>
+    <div class="rv-ctl"><button data-rv="prev">← Back</button><button data-rv="next">Next →</button><button data-rv="notes">Open my notes</button><button data-rv="cam">Camera space on or off (C)</button><button data-rv="full">Full screen (F)</button><button data-rv="close">Close</button><span class="rv-msg" role="status"></span></div>`;
+  document.body.appendChild(el); document.body.style.overflow = 'hidden';
+  R = { el, slides, i: Math.max(0, Math.min(at, slides.length - 1)), cam: true, t0: Date.now(), win: null, desk };
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-rv]'); if (b) act(b.dataset.rv); });
+  el.addEventListener('mousemove', wake); document.addEventListener('keydown', key, true); addEventListener('resize', fit); addEventListener('pagehide', closeRecording);
+  R.tick = setInterval(clock, 500); draw(); wake(); el.focus();
+}
+export function closeRecording() {
+  if (!R) return;
+  clearInterval(R.tick); clearTimeout(R.idle); document.removeEventListener('keydown', key, true); removeEventListener('resize', fit); removeEventListener('pagehide', closeRecording);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (R.win && !R.win.closed) R.win.close();
+  R.el.remove(); document.body.style.overflow = ''; R = null;
+}
+const secs = () => Math.max(0, Math.round((Date.now() - R.t0) / 1000));
+function go(k) { const j = Math.max(0, Math.min(k, R.slides.length - 1)); if (j !== R.i) { R.i = j; draw(); } }
+function key(e) {
+  if (!R || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (['ArrowRight', 'PageDown', ' '].includes(k)) go(R.i + 1); else if (['ArrowLeft', 'PageUp'].includes(k)) go(R.i - 1);
+  else if (k === 'Home') go(0); else if (k === 'End') go(R.slides.length - 1); else if (/^f$/i.test(k)) act('full'); else if (/^c$/i.test(k)) act('cam');
+  else if (k === 'Escape' && !document.fullscreenElement) act('close'); else return;
+  e.preventDefault(); e.stopPropagation();
+}
+function act(a) {
+  if (a === 'prev') go(R.i - 1); else if (a === 'next') go(R.i + 1); else if (a === 'close') closeRecording();
+  else if (a === 'cam') { R.cam = !R.cam; draw(); }
+  else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else R.el.requestFullscreen().catch(() => msg('Full screen was blocked. Press F11 instead.')); }
+  else if (a === 'notes') openNotes();
+}
+const msg = (t) => { R.el.querySelector('.rv-msg').textContent = t; };
+// the controls and the mouse pointer go away after a moment so they aren't in the recording
+function wake() { if (!R) return; R.el.classList.remove('idle'); clearTimeout(R.idle); R.idle = setTimeout(() => R && R.el.classList.add('idle'), 2500); }
+function draw() {
+  const { slides, i, el } = R, x = slides[i], cam = R.cam && x.t !== 'start' && x.t !== 'close';
+  el.classList.toggle('nocam', !cam);
+  el.querySelector('.rv-in').className = `rv-in ${x.t}`; el.querySelector('.rv-in').innerHTML = slideHtml(x, i, slides.length);
+  fit(); notes();
+}
+// long cards shrink a step at a time until everything fits above the footer and clear of the camera
+function fit() {
+  if (!R) return;
+  const box = R.el.querySelector('.rv-in'); let k = 1; box.style.setProperty('--k', k);
+  while (box.scrollHeight > box.clientHeight + 1 && k > 0.5) { k -= 0.04; box.style.setProperty('--k', k.toFixed(2)); }
+}
+function openNotes() {
+  if (R.win && !R.win.closed) { R.win.focus(); return; }
+  let w = null; try { w = window.open('', 'hh-notes', 'width=980,height=820'); } catch { w = null; }
+  if (!w || !w.document) { msg(R.desk ? "The Windows app can't open a second window. Use the website in Chrome to record." : 'Your browser blocked the notes window. Allow pop-ups for this site, then try again.'); return; }
+  R.win = w; w.document.title = 'My notes'; w.document.head.innerHTML = `<meta charset="utf-8"><title>My notes</title><style>${NOTES_CSS}</style>`;
+  w.document.addEventListener('keydown', key, true);
+  w.document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !R) return; if (b.dataset.go) go(R.i + +b.dataset.go); else if (b.dataset.jump) go(+b.dataset.jump); else if (b.dataset.reset != null) { R.t0 = Date.now(); clock(); } b.blur(); });
+  msg(''); notes();
+}
+function notes() { if (R.win && !R.win.closed) { R.win.document.body.innerHTML = notesHtml(R.slides[R.i], R.slides[R.i + 1], R.i, R.slides.length, secs(), R.slides); R.win.scrollTo(0, 0); } }
+function clock() { if (!R || !R.win || R.win.closed) return; const c = R.win.document.getElementById('clock'), s = secs(); if (c) c.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }

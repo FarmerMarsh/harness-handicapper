@@ -1151,3 +1151,38 @@ span.chip { cursor: default; display: inline-block; }
 .trkh summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .trkh table { width: auto; margin: 6px 0; }
 .trkh table td, .trkh table th { padding-right: 22px; }
+
+/* v108: recording view for the picks video. Sizes are in cqw (1% of the stage width) so it looks the same on any monitor. */
+.rv { position: fixed; inset: 0; z-index: 9999; background: #000; display: grid; place-items: center; outline: none; }
+.rv.idle { cursor: none; }
+.rv-stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; background: #0b0f0b; color: #f6f8f4; container-type: inline-size; overflow: hidden; font-family: var(--font-body, system-ui, sans-serif); }
+.rv-stage::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: .7cqw; background: #2fbf5b; }
+.rv-in { --k: 1; position: absolute; inset: 0; padding: 2.4cqw 3cqw 4.4cqw 3.8cqw; box-sizing: border-box; overflow: hidden; font-size: calc(1.9cqw * var(--k)); line-height: 1.35; }
+.rv-in h1, .rv-in h2, .rv-in p, .rv-in ul { margin: 0; padding: 0; } .rv-in ul { list-style: none; }
+.rv-in h1 { font-family: var(--font-head); font-weight: 600; line-height: 1.1; }
+.rv-top { display: flex; justify-content: space-between; align-items: center; font-size: 1.7cqw; color: #b4c0b1; min-height: 3cqw; white-space: pre-wrap; }
+.rv-top mark { background: #ffd42a; color: #111; font-weight: 700; font-size: 1.6cqw; padding: .4cqw 1.2cqw; border-radius: .4cqw; }
+.rv-name { display: flex; align-items: center; gap: 1.4cqw; margin: 1cqw 0 .5cqw; } .rv-name h1 { font-size: 4.8cqw; }
+.rv-name i { font-style: normal; font-weight: 800; font-size: 3.4cqw; background: #ffd42a; color: #111; min-width: 5cqw; height: 5cqw; display: grid; place-items: center; border-radius: .6cqw; }
+.rv-sub { font-size: 2.1cqw; color: #dbe3d8; white-space: pre-wrap; min-height: 2.6cqw; }
+.rv-tiles { display: flex; gap: 1cqw; margin: 1.1cqw 0 0; } .rv-tiles div { flex: 1 1 0; min-width: 0; max-width: 30cqw; box-sizing: border-box; background: #162016; border-radius: .6cqw; padding: .8cqw 1.1cqw; }
+.rv-tiles span { display: block; font-size: 1.3cqw; color: #b4c0b1; white-space: nowrap; } .rv-tiles b { display: block; font-size: 2.6cqw; line-height: 1.2; white-space: nowrap; } .rv-tiles b.long { font-size: 1.8cqw; line-height: 1.7; overflow: hidden; text-overflow: ellipsis; } .rv-tiles em { font-style: normal; font-size: 1.35cqw; color: #b4c0b1; } .rv-tiles em.one { color: #5fe08a; font-weight: 700; }
+.rv-body { width: 60cqw; } .nocam .rv-body { width: auto; }
+.rv-in h2 { font-size: .74em; font-weight: 700; color: #5fe08a; margin-top: .75em; } .rv-in h2.risk { color: #ffd42a; }
+.rv-pro li, .rv-con li { font-size: 1.02em; }
+.rv-bets li { display: flex; justify-content: space-between; align-items: center; gap: 1.4cqw; border-top: 1px solid #2b382b; padding: .28em 0; } .rv-bets li b { margin-right: .7em; } .rv-bets li span { color: #dbe3d8; } .rv-bets em { font-style: normal; font-weight: 700; color: #ffd42a; white-space: nowrap; }
+.rv-cam { position: absolute; right: 1.6cqw; bottom: 3.8cqw; width: 30cqw; aspect-ratio: 16 / 9; background: #000; border: .25cqw solid #2fbf5b; border-radius: .6cqw; box-sizing: border-box; } .nocam .rv-cam { display: none; }
+.rv-foot { position: absolute; left: 3.8cqw; right: 3cqw; bottom: 1.2cqw; display: flex; justify-content: space-between; font-size: 1.25cqw; color: #93a090; }
+.rv-start { padding-top: 5cqw; } .rv-start .rv-ch { font-size: 2.4cqw; color: #5fe08a; font-weight: 700; min-height: 3.2cqw; } .rv-start h1 { font-size: 7.4cqw; color: #ffd42a; } .rv-start .rv-date { font-size: 2.4cqw; margin-bottom: 2.4cqw; }
+.rv-start li { display: grid; grid-template-columns: 30cqw 1fr auto; align-items: baseline; font-size: 1.25em; border-top: 1px solid #2b382b; padding: .45em 0; } .rv-start li span { color: #b4c0b1; } .rv-start li em { font-style: normal; font-weight: 700; color: #ffd42a; }
+.rv-legs li { display: grid; grid-template-columns: 9cqw 1fr; border-top: 1px solid #2b382b; padding: .4em 0; font-size: 1.1em; } .rv-legs b { color: #5fe08a; }
+.rv-trk { margin-top: .6em; } .rv-trk h1 { font-size: 1.5em; } .rv-trk h1 em { font-style: normal; font-size: .72em; color: #ffd42a; margin-left: .8em; } .rv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3cqw; } .rv-cols .rv-bets { font-size: .92em; } .rv-none { color: #93a090; }
+.rv-total { margin-top: .9em !important; font-size: 1.15em; } .rv-total b { color: #ffd42a; }
+.rv-ctl { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; background: rgba(0, 0, 0, .86); border: 1px solid #3a4a3a; border-radius: 10px; padding: 8px 12px; transition: opacity .2s; } .rv.idle .rv-ctl { opacity: 0; pointer-events: none; }
+.rv-ctl button { font: inherit; font-size: 14px; color: #f3f6f0; background: #1b241b; border: 1px solid #3a4a3a; border-radius: 6px; padding: 6px 12px; cursor: pointer; } .rv-msg:empty { display: none; } .rv-msg { color: #ffd42a; font-size: 14px; align-self: center; }
+/* choosing what goes on each card */
+.vd { margin: 8px 0 2px; border-top: 1px solid var(--rule); padding-top: 8px; } .vd summary { cursor: pointer; font-size: 13.5px; } .vd summary span { color: var(--muted); }
+.vd h4 { font-size: 12.5px; color: var(--muted); font-weight: 600; margin: 12px 0 5px; } .vd .vchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.vchip { font: inherit; font-size: 13px; text-align: left; border: 1px solid var(--rule); background: var(--card); color: var(--muted); border-radius: 7px; padding: 5px 10px; cursor: pointer; } .vchip[aria-pressed="true"] { border-color: var(--green); color: var(--green-ink); background: var(--pill-green-l, #e2f3e9); font-weight: 600; } .vchip small { font-weight: 400; color: var(--muted); }
+.vd .txt { width: 100%; max-width: 560px; } .vd .row { margin-top: 12px; }
+.ytchan { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 10px; font-size: 14px; }
