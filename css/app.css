@@ -378,7 +378,7 @@ table.rec th { font-size: 12px; color: var(--muted); text-transform: uppercase; 
 .print-root .cc-card { padding: 6px 8px; }
 .print-root .cc-name { font-size: 9.5pt; }
 .print-root .cc-odds { font-size: 7.5pt; margin-top: 1px; gap: 8px; } .print-root .cc-odds b { font-size: 8.5pt; }
-.print-root .cc-sub, .print-root .cc-tag, .print-root .cc-pr, .print-root .cc-badges { font-size: 6.8pt; }
+.print-root .cc-sub, .print-root .cc-tag, .print-root .cc-badges { font-size: 6.8pt; }
 .print-root .sec-label { font-size: 8pt; margin: 8px 0 5px; padding-bottom: 3px; }
 .print-root .trip .lbl { font-size: 7.5pt; }
 .print-root .trip, .print-root .tp, .print-root .phase-txt { font-size: 6.8pt; }
@@ -672,21 +672,17 @@ table.rec tr.tot td { font-weight: 700; border-top: 2px solid var(--rule); }
 .cc-pgm { width: 30px; height: 30px; border-radius: 50%; background: var(--navy); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
 .cc-name { font-family: var(--font-head); font-weight: 600; font-size: 15.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-sub { font-size: 11.5px; color: var(--muted); }
-.cc-grade { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; color: #fff; }
-.grade-A .cc-grade { background: var(--green); }
-.grade-B .cc-grade { background: var(--blue); }
-.grade-C .cc-grade { background: #a3790f; }
 .cc-tag { font-weight: 700; font-size: 12.5px; margin: 7px 0 4px; }
 .cc-bar-track { height: 6px; border-radius: 4px; background: rgba(0,0,0,.1); overflow: hidden; }
 .cc-bar-fill { height: 100%; background: var(--navy); border-radius: 4px; }
 .cc-odds { display: flex; gap: 14px; margin-top: 5px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cc-odds b { font-size: 16px; color: var(--ink); }
-.cc-pr { font-size: 10.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.cc-odds span { white-space: nowrap; }
+.cc-val { margin-top: 5px; }
 /* v50: the 8-pill badge grid (half of them shown as "off") was the busiest single spot on the card — flattened
    to a plain text line of just the badges that are actually on, since an absent trait already implies off. */
 .cc-badges { font-size: 11.5px; color: var(--green-ink); margin-top: 8px; line-height: 1.4; }
 .cc-badges.none { color: var(--faint); font-style: italic; }
-.cc-dropped { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .grid-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-top: 4px; }
 table.frg { border-collapse: collapse; width: 100%; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.frg th { text-align: left; padding: 6px 8px; background: var(--panel2); font-family: var(--font-head); font-size: 10.5px; font-weight: 600; letter-spacing: .4px; color: var(--muted); }
@@ -995,7 +991,7 @@ table.frg.pin3 th:nth-child(3), table.frg.pin3 td:nth-child(3) { left: 72px; }
 .picksum .ps-n { font-size: 13pt; } .picksum .ps-bar { width: 90px; height: 5px; border-radius: 3px; background: var(--rule); overflow: hidden; margin-top: 3px; } .picksum .ps-bar i { display: block; height: 100%; background: #5a7bb0; }
 .picksum .stars { color: #c8860a; font-size: 9pt; } .picksum .offfav { font-size: 6.8pt; padding: 0 5px; }
 /* labels that kept their screen size on the printed page */
-.print-root .frg-tag { font-size: 5.4pt; padding: 0 3px; border-radius: 3px; } .print-root table.frg .pcol li .cat { font-size: 5pt; } .print-root .phase-lbl { font-size: 6.6pt; } .print-root .cc-dropped { font-size: 6.6pt; margin-top: 4px; }
+.print-root .frg-tag { font-size: 5.4pt; padding: 0 3px; border-radius: 3px; } .print-root table.frg .pcol li .cat { font-size: 5pt; } .print-root .phase-lbl { font-size: 6.6pt; } .print-root .cc-val { margin-top: 1px;} .print-root .cc-dropped { font-size: 6.6pt; margin-top: 4px; }
 .print-root .hv { border-radius: 3px; } .print-root .offfav, .print-root .locknote { font-size: 6.8pt; }
 
 /* ---------- v88: big pools and payouts ---------- */

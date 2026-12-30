@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=104';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=105';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=104';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=104';
-import { pagesToPdf } from './pdf.js?v=104';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=104';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=104';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=104';
+} from './engine.js?v=105';
+import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=105';
+import { pagesToPdf } from './pdf.js?v=105';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=105';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=105';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=105';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -238,8 +238,7 @@ function tuneHtml(compact = false) {
   }).join('');
   const group = (g, title) => `<h3>${title}</h3><div class="weights">${FACTORS.filter((f) => f.group === g).map((f) => { const x = S.mult[f.key] ?? 1; return row(f.key, f.label, f.help, x, 0, 3, 0.25, multText(x), f.key); }).join('')}</div>`;
   return `<div class="panel tune">
-    <div class="presets"><span class="note">Start from:</span>${Object.entries(PRESETS).map(([k, p]) => `<button class="btn small ${pk === k ? 'primary' : ''}" data-preset="${k}">${esc(p.label)}</button>`).join('')}
-      <button class="btn small" data-act="share">Share my settings</button></div>
+    <div class="presets"><span class="note">Start from:</span>${Object.entries(PRESETS).map(([k, p]) => `<button class="btn small ${pk === k ? 'primary' : ''}" data-preset="${k}">${esc(p.label)}</button>`).join('')}</div>
     ${baseHtml()}
     <h3>Main weights</h3><div class="weights">${main}</div>
     <details class="adv" ${S.advOpen ? 'open' : ''}><summary data-act="adv">Advanced — every factor</summary>
@@ -667,7 +666,7 @@ function scheduleCardRescore() {
 let LW = null;
 function learnWorker() {
   if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=104', import.meta.url), { type: 'module' }); } catch { LW = false; }
+  try { LW = new Worker(new URL('./learnworker.js?v=105', import.meta.url), { type: 'module' }); } catch { LW = false; }
   return LW;
 }
 // re-learn a moment after results change (debounced so live entry doesn't thrash)
@@ -1725,7 +1724,7 @@ function renderCard() {
   <div class="cardhead">
     <div><h1>${esc(c.track)}</h1><div class="sub">${esc(c.date)} · ${c.races.length} races${nScr ? ` · ${nScr} scratched` : ''} · ${weightsBadge()}</div></div>
     <div class="row">
-      ${S.bets.length ? '<a class="btn small" href="#/picks">Doubles &amp; Pick 3/4/5</a>' : ''}<a class="btn small primary" href="#/results">Enter results</a></div>
+      <a class="btn small primary" href="#/results">Enter results</a></div>
   </div>
   <div class="condbar"><span class="note">Track today:</span><div class="seg" role="group" aria-label="Track condition">
     <button data-cond="fast" class="${(S.st.cond || 'fast') === 'fast' ? 'on' : ''}">Fast</button><button data-cond="off" class="${S.st.cond === 'off' ? 'on' : ''}">Off (good / sloppy / muddy)</button></div>
@@ -1827,11 +1826,8 @@ function picksTableHtml() {
       <span class="pk-m">${i ? '' : '<span class="pk-crown">Best pick</span>'}<b>#${PL(h.pgm)} ${esc(tc(h.name))}</b>${res}<span class="pk-s">ML ${esc(h.ml)} · our line ${esc(h.line)}${nt}${offFavHtml(r, true)}</span></span>
       <span class="pk-w"><b>${wpct(h)}%</b><span class="pk-bar"><i style="width:${Math.max(5, Math.round((100 * wpct(h)) / max))}%"></i></span><span class="stars">${stars(r.confidence)}</span></span></a>`;
   };
-  const flagged = (k) => rs.flatMap((r) => r.value[k].map((p) => ({ r, h: horseOf(r, p) }))).sort((a, b) => b.h.value_ratio - a.h.value_ratio).slice(0, 6), good = flagged('good'), bad = flagged('bad');
-  const footList = (xs) => xs.map(({ r, h }) => `<a href="#/race/${r.number}">R${r.number} #${PL(h.pgm)} ${esc(tc(h.name))}</a> <span class="muted" style="white-space:nowrap">${esc(h.ml)}, ${t3pct(h)}% top 3</span>`).join(' · ');
   return `<section class="panel plays" aria-label="Tonight's picks"><div class="sum-head"><h2>Tonight's Picks</h2><span class="note">strongest first · ${esc(weightsText(effMult()))}</span></div>
-    <div class="pks">${rs.map(row).join('')}</div>
-    ${good.length ? `<p class="pk-foot"><b>Good value in boxes and under a key:</b> ${footList(good)}</p>` : ''}${bad.length ? `<p class="pk-foot"><b>Poor value in boxes and under a key:</b> ${footList(bad)}</p>` : ''}</section>`;
+    <div class="pks">${rs.map(row).join('')}</div></section>`;
 }
 function playsHtml() {
   if (PICKS_ONLY) return picksTableHtml();
@@ -1956,20 +1952,15 @@ function reasonOver(h, riv) {
   const hm = h.m, rm = riv.m;
   if (hm && rm && hm.avg_fin3 != null && rm.avg_fin3 != null && hm.avg_fin3 < rm.avg_fin3 - 0.3) return `sharper recent form (avg fin ${hm.avg_fin3.toFixed(1)} vs ${rm.avg_fin3.toFixed(1)})`;
   if (hm && rm && hm.life_win != null && rm.life_win != null && hm.life_win > rm.life_win + 0.04) return `wins more often lifetime (${pctP(hm.life_win, 0)} vs ${pctP(rm.life_win, 0)})`;
-  return `${(h.pick - riv.pick).toFixed(1)} pts back on our line`;
+  return `${(h.pick - riv.pick).toFixed(1)} points ahead on our numbers`;
 }
+// v105 (Marshall, Dec 30): only what the page doesn't say elsewhere: the edge over our 2nd pick and whether the line moved the pick
 function whyHtml(r) {
-  const h = r.ranked[0], h2 = r.ranked[1], h3 = r.ranked[2];
+  const h = r.ranked[0], h2 = r.ranked[1];
   if (!h || !h2) return '';
-  const pros = h.pros.slice(0, 2).map((p) => p[0]).join('; ') || 'best overall profile';
-  const risk = h.cons.length ? h.cons[0][0] : 'no major red flags';
-  const gap = h.pick - h2.pick;
-  const edge = gap >= 10 ? 'clear edge' : gap < 4 ? 'narrow edge' : 'solid edge';
-  const t = r.trip;
-  const pace = t ? `${t.text.charAt(0).toLowerCase() + t.text.slice(1)}${t.leader != null ? ` (leader #${PL(t.leader)}${t.pocket != null ? `, pocket #${PL(t.pocket)}` : ''}${t.firstOver != null ? `, first-over #${PL(t.firstOver)}` : ''})` : ''}` : 'not enough lines to project the trip';
-  const moved = h.own_rank > 1 ? ` <b>Public:</b> our numbers alone had #${PL(r.ranked.find((x) => x.own_rank === 1).pgm)} on top — the ${r.live ? 'live odds' : 'morning line'} tipped it to #${PL(h.pgm)}.` : '';
-  const over3 = h3 ? ` <b>Over #${PL(h3.pgm)}:</b> ${esc(reasonOver(h, h3))}.` : '';
-  return `<b>Why #${PL(h.pgm)} ${esc(tc(h.name))}:</b> ${esc(pros)}. <b>Risk:</b> ${esc(risk)}. <b>Edge over #${PL(h2.pgm)}:</b> ${edge} (${gap.toFixed(1)} pts) — ${esc(reasonOver(h, h2))}.${over3} <b>Pace:</b> ${esc(pace)}.${moved}`;
+  const gap = h.pick - h2.pick, edge = gap >= 10 ? 'clear edge' : gap < 4 ? 'narrow edge' : 'solid edge';
+  const own = h.own_rank > 1 ? r.ranked.find((x) => x.own_rank === 1) : null, odds = r.live ? 'live odds' : 'morning line';
+  return `<b>#${PL(h.pgm)} ${esc(tc(h.name))} over #${PL(h2.pgm)} ${esc(tc(h2.name))}:</b> ${edge}. ${h2.cons && h2.cons.length ? `#${PL(h2.pgm)}: ` : `#${PL(h.pgm)}: `}${esc(reasonOver(h, h2))}.${own ? ` <b>The ${odds} moved this pick:</b> our numbers alone had #${PL(own.pgm)} ${esc(tc(own.name))} on top.` : ''}`;
 }
 
 // v47 (Marshall, Dec 14): "How We See It Playing Out" removed — the expanded Who Gets The Trip section
@@ -2159,28 +2150,28 @@ function coupledNoteHtml(r) {
   }).join('; ');
   return `<div class="coupled-note"><b>Coupled entry.</b> ${txt}. They're rated as separate horses, but a bet on one covers both, so exactas and trifectas can't use them as two spots.</div>`;
 }
+// v105 (Marshall, Dec 30): the card's letter and Power Rating are gone. They came from our score and the grid's Data Rtg from
+// raw data only, so one horse could be a B here and a C there. The bar is now his win chance next to our top pick's.
 function coreContendersHtml(r) {
   const rk = r.ranked.filter((h) => h.grade);
   if (!rk.length) return '';
-  const topPower = Math.max(1, ...rk.map((h) => h.power));
+  const topWin = Math.max(1, ...rk.map((h) => wpct(h)));
   const card = (h) => {
-    const pct = Math.max(4, Math.round((h.power / topPower) * 100));
+    const pct = Math.max(4, Math.round((wpct(h) / topWin) * 100));
     const isFav = r.fav && r.fav.pgm === h.pgm;
     // v50 (Marshall, Dec 14): plain text line of just the "on" traits — showing all 8 (half of them "off")
     // as bordered pills made this the busiest spot on the card; absence already implies off.
     const onLabels = BADGE_DEFS.filter(([k]) => h.badges[k]).map(([, label]) => label);
     const badges = onLabels.length ? `✓ ${onLabels.map(esc).join(' · ')}` : 'No standout traits';
     return `<div class="cc-card grade-${h.grade}">
-      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${PL(h.pgm)}</div><div style="min-width:0"><div class="cc-name">${hname(r, h)}${finChip(r, h.pgm)}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div><div class="cc-grade">${h.grade}</div></div>
+      <div class="cc-top"><div class="cc-id"><div class="cc-pgm">${PL(h.pgm)}</div><div style="min-width:0"><div class="cc-name">${hname(r, h)}${finChip(r, h.pgm)}</div><div class="cc-sub">ML: ${esc(h.ml)}${isFav ? ' (favorite)' : ''}</div></div></div></div>
       ${h.tag ? `<div class="cc-tag">${esc(h.tag)}</div>` : ''}
       <div class="cc-bar-track"><div class="cc-bar-fill" style="width:${pct}%"></div></div>
-      <div class="cc-odds"><span><b>${wpct(h)}%</b> win</span>${h.top3 != null ? `<span><b>${t3pct(h)}%</b> top 3</span>` : ''}${h.value ? valueTag(h) : ''}</div>
-      <div class="cc-pr">Power Rating ${h.power} · Rank ${h.rank}</div>
+      <div class="cc-odds"><span><b>${wpct(h)}%</b> win</span>${h.top3 != null ? `<span><b>${t3pct(h)}%</b> top 3</span>` : ''}</div>${h.value ? `
+      <div class="cc-val">${valueTag(h)}</div>` : ''}
       <div class="cc-badges${onLabels.length ? '' : ' none'}">${badges}</div></div>`;
   };
-  const dropped = r.ranked.filter((h) => !h.grade);
-  const droppedNote = dropped.length ? `<div class="cc-dropped">${dropped.map((h) => `#${PL(h.pgm)} ${esc(tc(h.name))} (rank ${h.rank})`).join(' and ')} dropped from Core Contenders — bottom of the field doesn't get a card. ${dropped.length > 1 ? 'They still get' : 'It still gets'} full pros/cons in the ML vs Our Line table below, same as always.</div>` : '';
-  return `<div class="sec-label" data-sec="contenders">Core Contenders</div><div class="cc-grid">${rk.map(card).join('')}</div>${droppedNote}`;
+  return `<div class="sec-label" data-sec="contenders">Core Contenders</div><div class="cc-grid">${rk.map(card).join('')}</div>`;
 }
 
 // Same ahead-count/tie-aware algorithm as the site's own highlights() (app.js) — best=bright green,
@@ -2205,7 +2196,7 @@ function tripTag(trip, pgm) {
   if (trip.leader === pgm) return 'Leader';
   if (trip.pocket === pgm) return 'Pocket';
   if (trip.firstOver === pgm) return '1st-Over';
-  if (trip.cover === pgm) return 'Closer';
+  if (trip.closing && trip.closing.pgms.includes(pgm)) return 'Closer';
   return '';
 }
 // v72 (Marshall, Dec 21): head-to-head. Tick 2 or 3 horses in the Full Race Grid and this shows the races they
@@ -2466,14 +2457,13 @@ function fullRaceGridHtml(r) {
       `<td>${c(bands.days, i, h.m.days_real != null ? `${h.m.days_real}d` : '—')}</td>` +
       `<td>${c(bands.post, i, h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—')}</td>` +
       `<td>${c(bands.beaten5, i, h.m.beaten5 != null ? h.m.beaten5.toFixed(1) : '—')}</td>` +
-      `<td>${trendCell(h)}</td>` +
-      `<td>${h.rank}</td></tr>`;
+      `<td>${trendCell(h)}</td></tr>`;
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span><span class="slidetip">Slide sideways for more columns →</span></div>`;
   return `<div class="sec-label" data-sec="grid">Full Race Grid</div>${compareHtml(r)}${legend}<div class="slidebox"><div class="grid-wrap slide"><table class="frg pin3">
-    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Time L3<span class="s">new → old</span></th><th>Post<span class="s">last 3</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Last 5 Fin<span class="s">new → old</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Trend</th><th>Rank</th></tr></thead>
+    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Time L3<span class="s">new → old</span></th><th>Post<span class="s">last 3</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Last 5 Fin<span class="s">new → old</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Trend</th></tr></thead>
     <tbody>${rows}</tbody></table></div></div>
-    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Post</b> is the post he left from in each of those starts (not shaded, since the best post depends on the track). Read across one line and it is one race: post, opening ¼, position at the ¼, middle, position at the ¾, closing ¼; a dash means the program didn't print that number. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved — so it's a different number from the Power Rating on the Core Contenders cards (the model's rating). Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
+    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Post</b> is the post he left from in each of those starts (not shaded, since the best post depends on the track). Read across one line and it is one race: post, opening ¼, position at the ¼, middle, position at the ¾, closing ¼; a dash means the program didn't print that number. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved. Horses are listed in our ranked order. Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
@@ -2547,13 +2537,15 @@ function renderRace(n) {
 // closer behind a real speed fight gets named alongside others who could also benefit from tired leaders; a
 // race with no real pace pressure gets just the one horse who clearly stands out, with that context said
 // plainly rather than implied.
+// v105 (Marshall, Dec 30): the CLOSER WITH COVER box is gone. It could name a different horse than the Closing ¼ line under
+// it; that line, which allows for the pace, is the one closer read now, and the grid's Closer tag follows it.
 function tripHtml(r) {
   const t = r.trip;
   if (!t) return '';
   const nm = (p) => { const h = horseOf(r, p); return h ? `<b>#${PL(p)}</b> ${esc(tc(h.name))}` : ''; };
   const list = (pgms) => pgms.map((p) => nm(p)).join(pgms.length > 1 ? ', ' : '');
   const cell = (lbl, p, hint) => (p == null ? '' : `<div class="tp"><span class="lbl">${lbl}</span><span class="who">${nm(p)}</span><span class="hint">${hint}</span></div>`);
-  const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'races on the outside often, may have to move first')}${cell('CLOSER WITH COVER', t.cover, 'best late kick behind the movers')}</div>`;
+  const roleGrid = `<div class="trip-g">${cell('LEADER', t.leader, t.shape === 'soft' ? 'best guess for the front' : 'projected on the front')}${cell('POCKET', t.pocket, 'sits second, saves ground')}${cell('FIRST-OVER', t.firstOver, 'races on the outside often, may have to move first')}</div>`;
 
   const openLine = t.open && t.open.leader != null ? `<div class="phase-row"><div class="phase-lbl">Opening ¼</div><div class="phase-txt">${nm(t.open.leader)} ${t.shape === 'soft' ? 'is the best guess for the front' : 'should make the front'}${t.open.press.length ? ` — ${list(t.open.press)} ${t.open.press.length > 1 ? 'have' : 'has'} quick opening quarters and will press` : ''}.</div></div>` : '';
   const midLine = t.mid ? `<div class="phase-row"><div class="phase-lbl">Mid Race</div><div class="phase-txt">${list(t.mid.pgms)} ${t.mid.pgms.length > 1 ? 'are' : 'is'} making a move, picking up ground from off the pace.</div></div>`
@@ -3357,7 +3349,7 @@ function methodHtml() {
   <p><b>Suggested stake</b>: a $ amount next to each ticket, scaled by that ticket's own star rating ($1/$2/$3/$4/$6 for 1–5 stars) — independent of the ticket's own combos×base cost, which is untouched. This sits alongside the $50 card plan, not in place of it; it's "how much would I actually put on this."</p>
   <p><b>Good and poor value</b> are about using a horse in a box or under a key, not about him winning. They compare his chance to finish in the top 3 on our numbers with what his odds alone say. <span class="gv">Good value under</span> = at least 1.25 times what his odds say, and 25% or better to hit the top 3. <b>Big value</b> = at least 1.5 times. <span class="bv">Poor value under</span> = 0.7 times or less, on a horse 8-1 or shorter. Our top pick is never tagged. In 360 graded races, good value horses hit the top 3 46% of the time, where horses at the same odds hit it 32%. Poor value horses hit it 36% against 47%.</p>
   <p><b>Best bet of the night, best exacta, best trifecta &amp; best Pick N</b>: one headline play of each kind, at the top of the card — the strongest win pick, the strongest exacta call, the strongest trifecta call, and (when tonight's program actually offers a Pick 2/3/4/5 or a Double) whichever one of those grades out best — plus two more straight win bets you'd like under the best bet. Picked from different races where the numbers allow it.</p>
-  <p><b>Grade (A/B/C)</b>: A = our top pick, B = ranks 2–3, C = ranks 4–6 — checked against 207 of your graded races (Nov 29): real in-the-money rate is 65.7% / 55.1% / 30.8% for those three bands, with the sharpest break in the data landing right at the B/C line. <b>Power Rating</b> is our score ×10 — compare it within a race, not race to race. The 7 badges (Top 3, Dominant, FA+, Sit+, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
+  <p><b>Core Contenders</b> are our top six. The bar is each horse's win chance next to our top pick's. The 7 badges (Top 3, Dominant, FA+, Sit+, Post+, Driver+, ITM+) are on/off reads of fields already shown elsewhere on the page (trend, pace setup, post/driver/trainer edge, lifetime ITM rate) — nothing new is being scored.</p>
   <p><b>Multi-race tickets</b> single a horse when he's 5/5 and 35%+ (or clears the style's coverage alone) and otherwise add horses in projected order until the leg covers 45% (tight), 60% (balanced) or 75% (wide) of the model's win chance.</p>
   <p><b>Opening speed</b> combines average position at the first quarter with the estimated opening-quarter time. Season and lifetime marks are shown but no longer scored — recent races say more.</p>
   <p><b>Default weights</b>: ${wt}. Your settings multiply these (2× doubles a weight, Off sets it to zero); the race-shape bonuses and penalties scale the same way. <b>Bold</b> pros and cons are each horse's 1–2 biggest factors.</p></details>`;
@@ -3730,7 +3722,7 @@ function render() {
   const route = hash.replace(/^#\/?/, '');
   const show = (html, navKey) => {
     upload.hidden = true; view.hidden = false;
-    view.innerHTML = sharedBanner() + html;
+    view.innerHTML = (navKey === 'card' || navKey === 'record' ? sharedBanner() : shareBar()) + html;
     if (navKey) nav.querySelector(`[data-nav="${navKey}"]`)?.classList.add('on');
     if (S._floatHeadBar) { S._floatHeadBar.classList.remove('show'); S._floatHeadBar.dataset.src = ''; }
     if (S._miniBar) { S._miniBar.classList.remove('show'); S._miniBar.dataset.src = ''; }
