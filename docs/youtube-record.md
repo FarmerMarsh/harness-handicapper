@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 119. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 120. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
@@ -113,6 +113,10 @@ Copy `called_at` from the file into the sheet's `called_at` column. Don't use th
 - `post_time` has no AM or PM, so a quick look by a person is still the check that `called_at` came first. A card's races run in order, which settles most cases.
 
 The times come from the clock on Marshall's computer. They show viewers when each pick was made, but they are his own record. The stronger proof is the picks being in the public sheet, or in a video, before the race.
+
+## Import the .csv files, never the .md files
+
+Every YouTube export makes both. The `.csv` files are the only ones to import. They have the exact column names in this guide, one row per bet with `called_at` and `exported_at`, real zeros on refunded rows, and a plain minus sign. The `.md` files are for people to read: their headings are shorter, a dash stands for "nothing at risk", and the minus sign is a typographic one. Use an `.md` file only to compare the totals after an import. If only an `.md` file was sent, ask Marshall for the `.csv` files.
 
 ## The test record
 

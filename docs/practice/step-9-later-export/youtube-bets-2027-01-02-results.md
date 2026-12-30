@@ -25,10 +25,10 @@
 
 | Track | Bets | Cost | Units |
 |---|---|---|---|
-| Practice Raceway | 15 | $57.60 | 9.6u |
+| Practice Raceway | 13 | $57.60 | 9.6u |
 | Example Downs | 3 | $14.60 | 2.43u |
 | Invented Park | 0 | $0.00 | 0u |
-| **Total** | 18 | $72.20 | 12.03u |
+| **Total** | 16 | $72.20 | 12.03u |
 
 ## All tracks
 

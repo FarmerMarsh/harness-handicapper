@@ -1,7 +1,7 @@
 // v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
 // a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
 // track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
-import { obsConnect } from './obs.js?v=119';
+import { obsConnect } from './obs.js?v=120';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // the program's pros and cons, said the way you'd say them to a camera
@@ -179,7 +179,7 @@ export function closeRecording() {
   R.el.remove(); document.body.style.overflow = ''; R = null;
 }
 const secs = () => (R.end ?? R.hold ?? Math.max(0, Math.round((Date.now() - R.t0) / 1000)));
-const finish = () => { if (R.done && R.slides.length > 1) R.done({ log: R.log, end: secs(), started: R.on, cuts: cutsOf() }); };
+const finish = () => { if (R.done && R.slides.length > 1) R.done({ log: R.log, end: secs(), started: R.on, cuts: cutsOf(), rec: R.rec1 || null }); };
 // when each screen was up, for cutting Shorts out of the long video (v112)
 const cutsOf = () => R.runs.map(([a, i], k) => { const x = R.slides[i]; return { name: x.name, kind: x.t, track: x.track || '', race: x.n || null, pick_of_the_day: !!x.pod, start: a, end: k + 1 < R.runs.length ? R.runs[k + 1][0] : secs() }; }).filter((c) => c.end - c.start >= 8);
 const zero = (ms = 0) => { R.t0 = Date.now() - ms; R.on = true; R.end = null; R.hold = null; R.log = [[0, R.slides[R.i].sec]]; R.runs = [[0, R.i]]; };
@@ -188,7 +188,7 @@ const tell = (t) => { if (R) { R.note = t; msg(t); notes(); } };
 async function link() {
   const me = R; tell('Connecting to OBS. If Chrome asks about apps on this device, allow it.');
   let o; try {
-    o = await obsConnect(me.cfg, { state: () => { if (R === me) { me.obs = null; me.el.querySelector('[data-rv="rec"]').hidden = true; tell('Lost the connection to OBS. If it was recording it may still be going, so check OBS and switch scenes there.'); } }, record: (s) => { if (R === me) recorded(s); } });
+    o = await obsConnect(me.cfg, { state: () => { if (R === me) { me.obs = null; me.el.querySelector('[data-rv="rec"]').hidden = true; tell('Lost the connection to OBS. If it was recording it may still be going, so check OBS and switch scenes there.'); } }, record: (s, file) => { if (R !== me) return; if (s === 'started') me.rec1 = { started_at: Date.now() }; if (me.rec1 && file) me.rec1.file = file; if (me.rec1 && s === 'stopped') me.rec1.stopped_at = Date.now(); recorded(s); } });
   } catch (e) { if (R === me) tell(e.message); return; }
   if (R !== me) { o.close(); return; }
   me.obs = o; me.el.querySelector('[data-rv="rec"]').hidden = false;

@@ -1,12 +1,12 @@
 # Working together: the rules both Claude projects follow
 
-Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 119, on December 30, 2026.
+Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 120, on December 30, 2026.
 
 ## Who does what
 
 | | Program chat (claude.ai project) | Claude Code (home PC) |
 |---|---|---|
-| Owns | This repo and the live site: handicapping, picks, cards, the recording view, export files, everything in `docs/` | The Google Sheets, OBS, folders and backups on the PC, video and Shorts editing, file names after download |
+| Owns | This repo and the live site: handicapping, picks, cards, the recording view, export files, everything in `docs/` | The Google Sheets, OBS, folders and backups on the PC, video and Shorts editing, file names after download, the YouTube connection, the check that every number in a script or description has something behind it, and the post-time deadline clock |
 | Never touches | The Google Sheets, OBS, files on the PC | The code or docs in this repo, picks, weights |
 
 - **Only the program chat pushes to this repo.** Claude Code can read and clone it. If it sees something to fix, it goes on the site requests list below, and Marshall passes it on.
@@ -19,12 +19,12 @@ Everything on the site is saved inside one browser on one computer. Nothing move
 
 - **The home PC is the main record.** The work PC is a helper.
 - Use the same Chrome profile every time on each computer.
-- Before moving a file, check that both computers show the same version at the bottom of the page. If one is behind, refresh it with Ctrl+F5.
+- Before moving a file, check that both computers show the same version at the bottom of the page. If one is behind, refresh it with Ctrl+F5. From Version 120 the page also tells you when a newer version is out.
 
 | Moving | How |
 |---|---|
 | Marked bets, news and video notes | YT Picks > Save marked bets, then Load marked bets on the other computer. Bet IDs, locks and called times go with them |
-| Results, scratches, payouts and saved picks | Record > Export > Full export, then import that file on the Record page of the other computer |
+| Results, scratches, payouts and saved picks | Record > Full export, then import that file on the Record page of the other computer |
 | Programs (the PDFs) | Load the PDF on each computer |
 
 - Importing the same file twice is safe. What is already on the computer wins, the file fills in the rest, and scratches from both are kept. The site says how many races it added and lists any race where the two finishes differ.
@@ -69,5 +69,6 @@ If a handoff and this page disagree, stop and ask Marshall.
 | 117 | Faster track changes. Scratched picks leave the video. "Before you record" check. Video kit zip |
 | 118 | Joining the records of two computers. A quick "Scratched" card. The video shows when picks were locked in |
 | 119 | Full export says what it saved, and offers a place to save it if the download doesn't arrive. The file is about half the size |
+| 120 | Full export and YouTube export are plain buttons on the Record page. Errors show on screen. The page says when a newer version is out. The video kit names the OBS recording |
 
 More detail on the export files: [youtube-record.md](youtube-record.md). Practice files with answers: [practice](practice/README.md).

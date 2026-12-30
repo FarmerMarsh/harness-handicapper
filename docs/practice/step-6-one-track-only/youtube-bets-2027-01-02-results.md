@@ -23,8 +23,8 @@
 
 | Track | Bets | Cost | Units |
 |---|---|---|---|
-| Practice Raceway | 15 | $57.60 | 9.6u |
-| **Total** | 15 | $57.60 | 9.6u |
+| Practice Raceway | 13 | $57.60 | 9.6u |
+| **Total** | 13 | $57.60 | 9.6u |
 
 ## All tracks
 

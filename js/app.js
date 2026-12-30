@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=119';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=120';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,17 +8,17 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=119';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=119';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=119';
-import { zip } from './kit.js?v=119';
-import { obsConnect, obsScenes } from './obs.js?v=119';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=119';
-import { cardCalls } from './calls.js?v=119';
-import { pagesToPdf } from './pdf.js?v=119';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=119';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=119';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=119';
+} from './engine.js?v=120';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=120';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=120';
+import { zip } from './kit.js?v=120';
+import { obsConnect, obsScenes } from './obs.js?v=120';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=120';
+import { cardCalls } from './calls.js?v=120';
+import { pagesToPdf } from './pdf.js?v=120';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=120';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=120';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=120';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1748,11 +1748,11 @@ const chapText = (xs) => xs.map(([s, n]) => `${chapTime(s)} ${n}`).join('\n');
 const chapList = () => ((LS.get(chapKey(), {}) || {}).text || '').split('\n').map(chapLine).filter(Boolean);
 const chapGood = (xs) => xs.length >= 3 && xs[0][0] === 0 && xs.every((x, i) => !i || x[0] - xs[i - 1][0] >= 10);
 const cutKey = () => `hh:cuts:${S.card.date}`;
-function chapSave({ log, end, started, cuts = [] }) {
+function chapSave({ log, end, started, cuts = [], rec = null }) {
   const old = LS.get(chapKey(), null), xs = chaptersFrom(log, end).map(([s, n]) => [s, n.length > 90 ? `${n.slice(0, 89).trim()}…` : n]);
   // looking through the cards later doesn't replace the times from a real recording
   if (xs.length < 2 || end < 60 || (old && old.started && !started)) return;
-  LS.set(chapKey(), { text: chapText(xs), started }); LS.set(cutKey(), { started, cuts }); S.prefs.vsetOpen = true; render();
+  LS.set(chapKey(), { text: chapText(xs), started }); LS.set(cutKey(), { started, cuts, ...(rec ? { rec } : {}) }); S.prefs.vsetOpen = true; render();
 }
 function chapHtml() {
   const c = LS.get(chapKey(), null), xs = chapList();
@@ -1893,6 +1893,7 @@ function readyHtml(ts) {
   return `<section class="panel ytready"><h3>${cut && cut.started ? 'Your video' : 'Before you record'}</h3>${out.length ? `<ul>${out.join('')}</ul>` : `<p class="note">All set: ${live.length} bet${live.length === 1 ? '' : 's'}, ${newsReady().length || 'no'} news stor${newsReady().length === 1 ? 'y' : 'ies'}.</p>`}</section>`;
 }
 // everything the video needs after recording, in one file (js/kit.js)
+const timeSec = (ms) => (ms ? `${timeText(ms)}:${two2(new Date(ms).getSeconds())}` : null);
 async function vidKitSave() {
   const el = $('#vidPrev'), say2 = (x) => { if (el) el.innerHTML = `<p class="note" role="status">${esc(x)}</p>`; }; say2('Making the kit...');
   const ts = vidTracks(), day = dayYmd(), q = LS.get(cutKey(), null), pods = vidPods(), v = ($('#thPod') || {}).value, p = v === '' ? null : pods.find((x) => x.k === v) || pods[0] || null, ch = chapList(), files = [], news = newsReady();
@@ -1901,7 +1902,7 @@ async function vidKitSave() {
   if (ts.length) files.push([`shorts/short-end-${day}.png`, await png(endFor(ts))]);
   const title = vidTitle(), desc = vidDescription();
   files.push(['title.txt', title], ['description.txt', desc]); if (ch.length) files.push(['chapters.txt', chapText(ch)]); if (q) files.push(['clip-times.json', cutsBlob(q)]);
-  files.unshift(['kit.json', JSON.stringify({ kind: 'video-kit', kit: 1, site_version: APP_VER, date: day, made_at: timeText(Date.now()), channel: S.prefs.ytChan || '', title, recorded: !!(q && q.started), times: 'seconds from the start of the recording',
+  files.unshift(['kit.json', JSON.stringify({ kind: 'video-kit', kit: 1, site_version: APP_VER, date: day, made_at: timeText(Date.now()), channel: S.prefs.ytChan || '', title, recorded: !!(q && q.started), recording: q && q.rec ? { file: q.rec.file || null, started_at: timeSec(q.rec.started_at), stopped_at: timeSec(q.rec.stopped_at) } : null, times: 'seconds from the start of the recording',
     chapters: ch.map(([s, name]) => ({ start: s, name })), chapters_ok_for_youtube: chapGood(ch), shorts, screens: q ? q.cuts : [], news: news.map((x) => ({ headline: x.h, source: x.src, link: x.url })), files: files.map(([n]) => n) }, null, 1)]);
   const path = await saveBlob(await zip(files), `video-kit-${day}.zip`, 'export');
   say2(`${DESK ? `Saved: ${path}` : `Saved video-kit-${day}.zip to your downloads`}. ${files.length} files.${q && q.started ? '' : q ? " The clip times count from when you opened the recording view, because the clock wasn't started with the recording." : ' Record first and save it again to include the clip times and chapters.'}`);
@@ -3559,7 +3560,7 @@ function renderRecord() {
   const rows = tab === 'card' ? cur : all;
   return `
   <div class="cardhead"><div><h1>Record</h1><div class="sub">Graded from the official orders you enter. Kept in this browser${S.prefs.bkAt ? ` · last downloaded ${new Date(S.prefs.bkAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}.</div></div>
-    <div class="row">${S.key ? '<a class="btn small primary" href="#/results">Enter results</a>' : ''}<details class="exportmenu"><summary class="btn small">Export ▾</summary><div class="menu" role="menu"><button type="button" role="menuitem" data-act="export">Full export<small>Everything, for backup and weight reviews</small></button><button type="button" role="menuitem" data-act="yt-open">YouTube export<small>Marked bets and every-race tracking</small></button></div></details><label class="btn small">Import<input type="file" accept=".json,application/json" data-act="import" hidden></label></div></div>
+    <div class="row">${S.key ? '<a class="btn small primary" href="#/results">Enter results</a>' : ''}<button type="button" class="btn small" data-act="export" title="Everything, for backup and weight reviews">Full export</button><button type="button" class="btn small" data-act="yt-open" title="Marked bets and every-race tracking">YouTube export</button><label class="btn small">Import<input type="file" accept=".json,application/json" data-act="import" hidden></label></div></div>
   <div class="toolbar"><div class="seg" role="group" aria-label="Which results">${S.key ? `<button data-rectab="card" class="${tab === 'card' ? 'on' : ''}">This card · ${cur.length}</button>` : ''}<button data-rectab="all" class="${tab === 'all' ? 'on' : ''}">All cards · ${all.length}</button></div>
     <div class="seg" role="group" aria-label="Which bets"><button data-recplayed="0" class="${op ? '' : 'on'}">Every suggested bet</button><button data-recplayed="1" class="${op ? 'on' : ''}">Only bets I played</button></div></div>
   ${op ? '<p class="note">Showing only tickets you ticked <b>played</b> on the race pages (or with “Mark these as played” on the bet slip).</p>' : ''}
@@ -4397,6 +4398,22 @@ function applyMult(m) {
   if (S.key) { rescoreAll(); S.dirty = false; }
   render();
 }
+
+// v120 (Marshall, Dec 30): a button that hits an error says so, instead of looking dead. And the page says when a newer
+// version is out, so both of his computers stay on the same one
+function noteBar(id, html) {
+  if (recording()) return; let b = document.getElementById(id);
+  if (!b) { b = document.createElement('div'); b.id = id; b.className = 'notebar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  b.innerHTML = `<span>${html}</span><button type="button" class="btn small" data-nbx>Close</button>`; b.querySelector('[data-nbx]').onclick = () => b.remove();
+}
+const oops = (e) => { if (!e || !e.message || /ResizeObserver|Script error|Failed to fetch|NetworkError|Load failed/i.test(e.message)) return; noteBar('oops', `<b>Something went wrong.</b> Send this to Claude: ${esc(`${e.name || 'Error'}: ${e.message}`)} (Version ${APP_VER || '?'}, ${esc(location.hash || '#/')}${e.stack ? `, ${esc((String(e.stack).match(/js\/\w+\.js[^:]*:\d+/) || [''])[0].replace(/\?v=\d+/, ''))}` : ''})`); };
+window.addEventListener('error', (e) => oops(e.error || { name: 'Error', message: e.message }));
+window.addEventListener('unhandledrejection', (e) => { if (e.reason instanceof Error && e.reason.name !== 'AbortError') oops(e.reason); });
+async function newerCheck() {
+  if (DESK || !APP_VER || document.hidden) return;
+  try { const m = (await (await fetch(location.pathname, { cache: 'no-store' })).text()).match(/id="ver">Version (\d+)/); if (m && +m[1] > APP_VER) { noteBar('newer', `<b>Version ${m[1]} is ready.</b> This page is on Version ${APP_VER}. Your data stays put. <button type="button" class="btn small primary" id="newerGo">Update now</button>`); const g = $('#newerGo'); if (g) g.onclick = () => location.reload(); } } catch { /* offline: try again later */ }
+}
+setTimeout(newerCheck, 4000); setInterval(newerCheck, 10 * 60000); document.addEventListener('visibilitychange', newerCheck);
 
 // reopen the most recent card on this device
 (async function init() {

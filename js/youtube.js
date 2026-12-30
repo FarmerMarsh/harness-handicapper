@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=119';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=119';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=119';
+import { pgmLabel, betNum } from './parse.js?v=120';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=120';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=120';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -276,7 +276,7 @@ const dol = (x) => usd(x).replace('.00', '');
 export const VER = (() => { try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch { return ''; } })();
 // v102 (Marshall, Dec 30): units risked, by track and in total. What was graded counts at its graded cost, what hasn't run
 // at its planned cost, and a refunded bet at nothing
-export function risked(bets) { const xs = bets.map((b) => [b, b.status === 'refund' ? 0 : counted(b) ? b.cost : b.left ?? betCost(b.m)]); return { n: bets.length, cost: cents(xs.reduce((a, [, c]) => a + c, 0)), u: Math.round(xs.reduce((a, [b, c]) => a + c / (b.unit || unitFor()), 0) * 100) / 100 }; }
+export function risked(bets) { const xs = bets.map((b) => [b, b.status === 'refund' ? 0 : counted(b) ? b.cost : b.left ?? betCost(b.m)]); return { n: bets.filter((b) => !b.dead).length, cost: cents(xs.reduce((a, [, c]) => a + c, 0)), u: Math.round(xs.reduce((a, [b, c]) => a + c / (b.unit || unitFor()), 0) * 100) / 100 }; }
 const cell = (x) => esc(String(x ?? '').replace(/\s+/g, ' ').trim());
 export function betsFile(date, tracks, now = Date.now()) {
   const all = tracks.flatMap((t) => t.bets), stage = stageOf(tracks), L = head('YouTube bets', date, tracks, [
