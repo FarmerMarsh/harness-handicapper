@@ -1,6 +1,6 @@
 # Practice set for the record sheet
 
-Made-up tracks, horses and prices, written by the site's own export code (Version 116). Use it in the test record only, then clear it out.
+Made-up tracks, horses and prices, written by the site's own export code (Version 117). Use it in the test record only, then clear it out.
 
 `expected.json` has the right answers after every step: rows added and changed, how many bets have each status, cost, returned, net, units, and the win-only comparison. The totals were checked by a second import written separately from the guide.
 

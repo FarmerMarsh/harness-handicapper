@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=116';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=117';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,16 +8,17 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=116';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=116';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=116';
-import { obsConnect, obsScenes } from './obs.js?v=116';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=116';
-import { cardCalls } from './calls.js?v=116';
-import { pagesToPdf } from './pdf.js?v=116';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=116';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=116';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=116';
+} from './engine.js?v=117';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=117';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=117';
+import { zip } from './kit.js?v=117';
+import { obsConnect, obsScenes } from './obs.js?v=117';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=117';
+import { cardCalls } from './calls.js?v=117';
+import { pagesToPdf } from './pdf.js?v=117';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=117';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=117';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=117';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -84,6 +85,14 @@ function migrateCards() {
   if (changed) LS.set(CARDS_KEY, cards);
 }
 const getCard = (k) => LS.get(CARD_PREFIX + k, null);
+// v117: read-only looks at a saved program. Copying a whole program just to ask whether it is there was most of the wait on YT Picks
+const peekCard = (k) => LS.peek(CARD_PREFIX + k, null), hasCard = (k) => MEM.has(CARD_PREFIX + k);
+const BASES = new Map();   // key -> [saved program, the same as text], so opening it again skips the slow part
+function baseText(key, card) {
+  const cur = peekCard(key), b = BASES.get(key); if (b && b[0] === cur && card === cur) return b[1];
+  const t = JSON.stringify(card); if (card === cur) { if (BASES.size > 11) BASES.delete(BASES.keys().next().value); BASES.set(key, [cur, t]); }
+  return t;
+}
 const STATE_PREFIX = 'hh:state:';
 // v77 (Marshall, Dec 23): picks-only. Over 180 races with real payouts every bet the program called lost money
 // — trifecta box -33%, exacta box -22%, win -29%, trifecta key -62%, good value -48%, -38.6% overall — and no
@@ -379,7 +388,7 @@ function repairDates() {
   const list = Object.entries(LS.get(CARDS_KEY, {})).sort((x, y) => cardDate(y[1]) - cardDate(x[1]));
   for (const [k, c] of list) {
     if (!/^Western Fair/i.test(c.track || '')) continue;
-    const body = getCard(k);
+    const body = peekCard(k);
     if (!body || body.format !== 'woodbine' || body.date_from) continue;
     // a program can't be from before its own horses' last races
     const last = Math.max(0, ...body.races.flatMap((r) => r.horses.flatMap((h) => (h.pp || h.lines || []).map((p) => Date.parse(`${(p.date || '').slice(2, 5)} ${(p.date || '').slice(0, 2)}, 20${(p.date || '').slice(5)} UTC`) || 0))));
@@ -433,7 +442,7 @@ function showBusy(msg) {
 }
 // switch programs, coming back to the same page (race 5 → race 5) when it exists
 function switchTo(key, hash) {
-  const card = getCard(key);
+  const card = peekCard(key);
   if (!card) return;
   openCard(key, card);
   schedulePool(800);   // v22: refresh the pool for this track (post-index + cross-night Trends), even with 0 local results yet
@@ -469,7 +478,7 @@ function daybarHtml() {
 function openCard(key, card, quiet = false) {
   S.key = key;
   if (!quiet) LS.set('hh:open', key);
-  S.base = JSON.stringify(card);
+  S.base = baseText(key, card);
   S.st = { scratches: {}, notes: {}, results: {}, snaps: {}, picks: {}, played: {}, drivers: {}, live: {}, liveOpen: {}, ...LS.get(stateKey(key), {}) };
   S.st.picks = S.st.picks || {};
   rescoreAll();
@@ -596,13 +605,16 @@ function cardGradedRows() {
   }
   return rows;
 }
+const ADJ_FIT = new Map();
 function updateCardAdj() {
   if (!S.key) { S.cardAdj = null; return; }
   const rows = cardGradedRows();
   const ck = `${S.key}|${rows.map((r) => `${r.race}:${r.win}`).join(',')}|${JSON.stringify(S.mult)}`;
   if (S._cak === ck) return;
   S._cak = ck;
-  S.cardAdj = rows.length >= CARD_MIN ? fitCardAdjust(rows, S.mult) : { n: rows.length, g: null, mult: null };
+  // v117: remembered for each card, not only the last one, so going back and forth between tracks doesn't fit it again
+  if (!ADJ_FIT.has(ck)) { if (ADJ_FIT.size > 40) ADJ_FIT.clear(); ADJ_FIT.set(ck, rows.length >= CARD_MIN ? fitCardAdjust(rows, S.mult) : { n: rows.length, g: null, mult: null }); }
+  S.cardAdj = ADJ_FIT.get(ck);
 }
 const hasResult = (n) => (S.st.results[n] || []).some(Boolean);
 function cardAdjFor(r) {
@@ -648,7 +660,16 @@ async function refreshPool() {
   try { raw = await pullPool(); } catch { raw = []; }   // best effort: never blocks on a slow or offline pool
   S._poolRaw = raw; S.poolRows = raw.map(poolRowToLearnRow).filter(Boolean).length;
   // only the pooled track book can move a score, so rescore the card only when that book changed
-  if (S.key && S.card && JSON.stringify(bookFor(S.card.track)) !== JSON.stringify(S.book)) rescoreAll();
+  const sig = `${poolStatusRaw}|${JSON.stringify(raw).length}`, moved = S.key && S.card && JSON.stringify(bookFor(S.card.track)) !== JSON.stringify(S.book), fresh = sig !== S._poolSig;
+  S._poolSig = sig; if (moved) rescoreAll();
+  // v117: this used to redraw the page about a second after every track change, even with nothing new, which could close a
+  // menu or drop you out of a note
+  if (moved || (fresh && /^#\/(trends|settings|tracks)/.test(location.hash))) calmRender();
+}
+// redraw once nobody is typing or has a menu open
+function calmRender(tries = 40) {
+  const a = document.activeElement, busy = (a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select')) || document.querySelector('#view details.yt[open],details.exportmenu[open],dialog[open]') || recording();
+  if (busy && tries > 0) { clearTimeout(S._calm); S._calm = setTimeout(() => calmRender(tries - 1), 1500); return; }
   render();
 }
 function poolStatusLine() {
@@ -1244,7 +1265,13 @@ function pickResultHtml(snap, fin) {
   if (betNum(fin[0]) === betNum(top)) return '<span class="ok">won as the entry</span>';
   return at > 0 ? `<span class="muted">${ORD[at]}</span>` : '<span class="no">out</span>';
 }
+const GRADED = new WeakMap();   // v117: a saved card's grades, until it is saved again. The open card is always graded fresh
 function gradedRows(st) {
+  if (st !== S.st && GRADED.has(st)) return GRADED.get(st);
+  const rows = gradeAll(st); if (st !== S.st) GRADED.set(st, rows);
+  return rows;
+}
+function gradeAll(st) {
   const rows = [];
   for (const [rn, fin] of Object.entries(st.results || {})) {
     const f = (fin || []).filter((x) => x);
@@ -1451,7 +1478,7 @@ function ytBetHtml(b, r, tab = false) {
       : `<span class="muted">Not counted: ${YT_WHY[b.status]}</span>`;
   return `<div class="ytb" data-ytb="${id}"><div class="ytb-l"><b class="ytb-t">${m.races ? `${esc(m.name)} R${betWhere(m)}` : esc(betName(m))}</b>${b.pod ? '<span class="pod">Pick of the Day</span>' : nBest > 1 ? `<button class="podb" data-ytpod="${id}">Make Pick of the Day</button>` : ''}<span class="ytb-h">${esc(betText(m, !m.races))}${isAcross(m) ? ` <span class="muted">$${m.base || 2} win, place and show</span>` : ''}</span>
       <span class="ytb-c">${m.shape === 'one' && !isAcross(m) ? '' : held ? (isAcross(m) ? '' : `<span class="muted">${baseLabel(m.base)}</span>`) : `<select data-ytsize="${id}" data-ytn="${m.races ? 'm' : b.n}" aria-label="Bet size">${ytSizes(m.base || 2, m)}</select>`}<b>${dollars(betCost(m))}</b><span class="muted ytu">${uText(units(betCost(m), b.unit))}</span>${held ? `<button class="ytb-k" data-ytfree="${id}" title="This bet is in your picks export. Unlock it to change or remove it.">Locked · Unlock</button>` : ''}<button class="ytb-x" ${held ? 'hidden' : ''} data-ytdel="${id}" data-ytn="${m.races ? 'm' : b.n}" aria-label="Remove this bet" title="Remove this bet">✕</button></span></div>
-    ${res || b.notes.length ? `<div class="ytb-r">${res}${b.notes.length ? `<span class="${scr ? 'no' : 'muted'}">${res ? ' · ' : ''}${esc(b.notes.join('; '))}</span>` : ''}</div>` : ''}
+    ${res || b.notes.length ? `<div class="ytb-r">${res}${b.notes.length ? `<span class="${scr ? 'no' : 'muted'}">${res ? ' · ' : ''}${esc(b.notes.join('; '))}${scr && b.dead ? '. This bet is off. It stays out of the video and is refunded when the results go in.' : ''}</span>` : ''}</div>` : ''}
     ${b.changed ? `<div class="ytb-r"><span class="ytb-w">${esc(b.changed[0].toUpperCase() + b.changed.slice(1))}</span></div>` : ''}
     <input class="ytb-n" type="text" maxlength="400" data-ytnote="${id}" data-ytn="${m.races ? 'm' : b.n}" value="${esc(m.note || '')}" placeholder="Add a note" aria-label="Your note">${tab && m.races ? ytLegsHtml(m) : ''}</div>`;
 }
@@ -1551,7 +1578,7 @@ function ytTrackHtml() {
     const bs = g.bets.filter((b) => !b.m.races && b.n === r.number), hs = ytHorseRows(r, bs.map((b) => b.m)), fin = bs[0].fin;
     return `<div class="yr"><div class="yr-h"><a href="#/race/${r.number}" data-switch="${esc(key)}" data-gohash="#/race/${r.number}"><b>Race ${r.number}</b></a><span class="muted">${[r.post_time ? esc(r.post_time) : '', esc(tc(r.gait || '')), r.purse ? money(r.purse) : ''].filter(Boolean).join(' · ')}${fin.length ? ` · Finish ${fin.map(PL).join('-')}` : ''}</span></div>
       ${bs.map((b) => ytBetHtml(b, r, true)).join('')}
-      ${ytTable(hs)}${vidEditHtml(r, bs.map((b) => b.m))}</div>`;
+      ${ytTable(hs)}${bs.some((b) => !b.dead) ? vidEditHtml(r, bs.filter((b) => !b.dead).map((b) => b.m)) : ''}</div>`;
   };
   return { bets: g.bets, pod: g.bets.find((b) => b.pod), track: S.card.track, key, unit: g.unit, html: `<section class="panel ytt" data-ytkey="${esc(key)}"><h2>${esc(S.card.track)}</h2>${g.gone.length ? `<p class="note">Removed after the picks export: ${esc(g.gone.map((x) => `${betName(x.m)} R${betWhere(x.m, x.n)} ${betText(x.m)}`).join('; '))}. ${g.gone.length === 1 ? 'It is' : 'They are'} listed as removed in the results file.</p>` : ''}${races.map(line).join('')}${multi.length ? `<div class="yr"><div class="yr-h"><b>Doubles and Pick 3/4/5</b></div>${multi.map((b) => ytBetHtml(b, null, true)).join('')}</div>` : ''}</section>` };
 }
@@ -1563,14 +1590,14 @@ function renderYt() {
   if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${vidSetupHtml()}${newsReady().length ? '<p><button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button></p>' : ''}${move}`;
   const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)} · ${uText(s.ub)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
   // v95 (Marshall, Dec 29): videos open with one Pick of the Day per track
-  const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))}` : b.status === 'refund' ? ' · Refunded' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
+  const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))}` : b.status === 'refund' ? ' · Refunded' : b.dead ? ' · <span class="no">Scratched</span>' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
   const pods = `<section class="panel ytpods"><h3>Pick of the Day</h3>${ts.map(podLine).join('')}</section>`;
   const old = ts.some((t) => t.unit !== ytUnit());
   const bank = `<div class="ytbank"><label>Bankroll $<input type="number" min="50" step="50" value="${S.prefs.ytBank || 600}" data-ytbank></label><span>1 unit = 1% = <b>${dollars(ytUnit())}</b>${old ? ' <span class="muted">Bets already exported keep the unit they had.</span>' : ''}</span></div>`;
   // v102 (Marshall, Dec 30): units risked so far, each track and the whole day
   const all = risked(bets), rk = ts.map((t) => [t.track, risked(t.bets)]);
   const risk = `<section class="panel ytrisk"><h3>Units risked</h3><table><thead><tr><th>Track</th><th>Bets</th><th>Cost</th><th>Units</th></tr></thead><tbody>${rk.map(([l, r]) => `<tr><td>${esc(l)}</td><td>${r.n}</td><td>${dollars(r.cost)}</td><td><b>${uText(r.u)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td>${all.n}</td><td>${dollars(all.cost)}</td><td><b>${uText(all.u)}</b></td></tr></tfoot></table></section>`;
-  return `${head}${bank}${risk}${res}${pods}${vidSetupHtml()}${ts.map((t) => t.html).join('')}<p class="note">Ranks are each horse's place in his race, 1st is fastest. Opening and closing quarter use his last three starts and the mile uses his last five, the same as the Full Race Grid.</p>${move}`;
+  return `${head}${readyHtml(ts)}${bank}${risk}${res}${pods}${vidSetupHtml()}${ts.map((t) => t.html).join('')}<p class="note">Ranks are each horse's place in his race, 1st is fastest. Opening and closing quarter use his last three starts and the mile uses his last five, the same as the Full Race Grid.</p>${move}`;
 }
 // ---------------- the picks video ----------------
 // v108 (Marshall, Dec 30): what a card in the recording view can show about its horse. dir 1 = higher is better, -1 = lower.
@@ -1617,23 +1644,24 @@ function vidSave(box, extra = {}) {
 }
 const vidOnly = (ms) => ms[0] && ms[0].o[0];   // one horse to choose from: every bet in the race is on him
 function vidTrack() {
-  const g = ytGrade(), u = (m) => uText(units(betCost(m), g.unit)), rk = risked(g.bets), total = uText(rk.u), track = S.card.track, across = (m) => `$${m.base || 2} win, place and show`;
+  const g = ytGrade(), u = (b) => (b.dead ? 'scratched' : uText(units(counted(b) ? b.cost : b.left ?? betCost(b.m), g.unit))), rk = risked(g.bets), total = uText(rk.u), track = S.card.track, across = (m) => `$${m.base || 2} win, place and show`;
   const out = (b) => (b.notes.some((x) => /scratched/.test(x)) ? ` (${b.notes.find((x) => /scratched/.test(x))})` : '');
+  const liveM = (b) => (b.dead || !(b.cutp || []).length ? b.m : { ...b.m, o: b.m.o.filter((p) => !b.cutp.includes(p)) });   // a scratched horse underneath isn't read out
   const stake = (m) => (isAcross(m) ? across(m) : m.shape === 'one' ? `$2 to ${m.kind}` : baseLabel(m.base)), nm = (m) => m.o.map((p) => `#${PL(p)}${m.nm[p] ? `\u00a0${m.nm[p]}` : ''}`);
-  const races = S.card.races.filter((r) => g.bets.some((b) => !b.m.races && b.n === r.number)).map((r) => {
-    const bs = g.bets.filter((b) => !b.m.races && b.n === r.number), { p, o, sel } = vidPick(r, bs.map((b) => b.m)), h = horseOf(r, p);
+  const races = S.card.races.filter((r) => g.bets.some((b) => !b.m.races && !b.dead && b.n === r.number)).map((r) => {
+    const bs = g.bets.filter((b) => !b.m.races && !b.dead && b.n === r.number), { p, o, sel } = vidPick(r, bs.map((b) => b.m)), h = horseOf(r, p);
     const say1 = (m) => (m.shape === 'one' ? `${m.o[0] === p ? '' : `${nm(m)[0]}, `}${stake(m)}` : m.shape === 'key' ? `${stake(m)}, ${m.o[0] === p ? `#${PL(p)}` : nm(m)[0]} over ${nm(m).slice(1).join(', ')}` : `${stake(m)}, ${nm(m).join(', ')}`);
     const order = (b) => (b.m.kind === 'best' ? 0 : b.m.shape === 'one' ? 1 : 2);
     return { track, n: r.number, post: r.post_time || '', num: PL(p), her: !!h && /^[fm]/i.test(h.sex || ''), horse: h ? tc(h.name) : '', pod: bs.some((b) => b.pod), scratched: !o.live, stats: o.stats, pros: o.pros, cons: o.cons, sel, total,
-      bets: [...bs].sort((a, b) => order(a) - order(b)).map((b) => ({ title: betName(b.m), text: say1(b.m) + out(b), units: u(b.m) })), notes: [...bs.map((b) => b.m.note).filter(Boolean), ...(S.st.notes[r.number] ? [S.st.notes[r.number]] : [])] };
+      bets: [...bs].sort((a, b) => order(a) - order(b)).map((b) => ({ title: betName(b.m), text: say1(liveM(b)) + out(b), units: u(b) })), notes: [...bs.map((b) => b.m.note).filter(Boolean), ...(S.st.notes[r.number] ? [S.st.notes[r.number]] : [])] };
   });
-  const tickets = g.bets.filter((b) => b.m.races).map((b) => ({ track, total, title: `${b.m.name}, races ${b.m.races[0]} to ${b.m.races[b.m.races.length - 1]}`, cost: `${baseLabel(b.m.base)} a ticket, ${dollars(betCost(b.m))} total, ${u(b.m)}`, notes: b.m.note ? [b.m.note] : [],
+  const tickets = g.bets.filter((b) => b.m.races && !b.dead).map((b) => ({ track, total, title: `${b.m.name}, races ${b.m.races[0]} to ${b.m.races[b.m.races.length - 1]}`, cost: `${baseLabel(b.m.base)} a ticket, ${dollars(betCost(b.m))} total, ${u(b)}`, notes: b.m.note ? [b.m.note] : [],
     legs: b.m.legs.map((l) => ({ n: l.n, text: l.sel.map((x) => `#${PL(x)}${l.nm && l.nm[x] ? ` ${l.nm[x]}` : ''}`).join(', ') })) }));
-  const rows = g.bets.map((b) => (b.m.races ? { k: 'x', title: `R${betWhere(b.m)} ${b.m.name}`, text: b.m.legs.map((l) => l.sel.map((x) => `#${PL(x)}`).join(',')).join(' / '), units: u(b.m), pod: b.pod }
-    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${b.m.o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${b.m.o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`) + (out(b) ? ' (scratch)' : ''), units: u(b.m), pod: b.pod }));
+  const rows = g.bets.map((b) => (b.m.races ? { k: 'x', title: `R${betWhere(b.m)} ${b.m.name}`, text: b.m.legs.map((l) => l.sel.map((x) => `#${PL(x)}`).join(',')).join(' / '), units: u(b), off: b.dead, pod: b.pod }
+    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${liveM(b).o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${liveM(b).o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`), units: u(b), off: b.dead, pod: b.pod }));
   return { key: S.key, track, first: (S.card.races[0] || {}).post_time || '', at: Math.min(...Object.values(S.postAt || {}).filter(ok), 9e15), u: rk.u, units: total, races, tickets, rows };
 }
-const vidTracks = () => dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {}))).map((k) => (k === S.key ? vidTrack() : withCard(k, () => { lockPicks(); return vidTrack(); }))).filter(Boolean).sort((a, b) => a.at - b.at);
+const vidTracks = () => dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {}))).map((k) => (k === S.key ? vidTrack() : withCard(k, () => { lockPicks(); return vidTrack(); }))).filter((t) => t && t.rows.some((x) => !x.off)).sort((a, b) => a.at - b.at);
 const vidTotal = (ts) => uText(Math.round(ts.reduce((a, t) => a + t.u, 0) * 100) / 100);
 // v109 (Marshall, Dec 30): news stories for the first part of the video, kept by date
 const newsKey = (d = S.card.date) => `hh:news:${d}`, newsAll = () => LS.get(newsKey(), []);
@@ -1699,7 +1727,7 @@ function chapHtml() {
 function vidRecap() {
   const now = cardDate({ date: S.card.date }), ev = ytEvenings().find(([d, ts]) => cardDate({ date: d }) < now && ts.some((t) => ytCount(t.st)));
   if (!ev || now - cardDate({ date: ev[0] }) > 7.5 * 864e5) return null;
-  const g = ev[1].filter((t) => ytCount(t.st)).map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: getCard(t.key), tidy: tc })), all = g.flatMap((t) => t.bets), s = sumBets(all); if (!s.n) return null;
+  const g = ev[1].filter((t) => ytCount(t.st)).map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: peekCard(t.key), tidy: tc })), all = g.flatMap((t) => t.bets), s = sumBets(all); if (!s.n) return null;
   const sg = (u) => `${u > 0 ? '+' : ''}${uText(u)}`, wait = all.filter((b) => ['noresult', 'nopay'].includes(b.status)).length;
   const row = (b, track) => ({ title: `${track ? `${shortTrack(track)} ` : ''}R${betWhere(b.m, b.n)} ${b.m.races ? b.m.name : track ? '' : betName(b.m)}`.trim(), text: betText(b.m, b.m.shape === 'one'), units: counted(b) ? sg(units(b.back - b.cost, b.unit)) : '',
     res: b.status === 'paid' ? `Paid ${dollars(b.back)}` : { lost: 'Lost', refund: 'Refunded', noprice: 'No price listed' }[b.status] || 'No result yet', c: b.status === 'paid' ? 'win' : '' });
@@ -1709,7 +1737,8 @@ function vidRecap() {
 }
 // ---- title, thumbnail and Shorts (v111) ----
 const vidDay = () => new Date(S.card.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-const vidMarked = () => dayCards().map(([k]) => [k, k === S.key ? S.st : LS.peek(stateKey(k), {})]).filter(([, st]) => ytCount(st));
+const dayBets = (k, st) => gradeTrack({ unit: stUnit(st), track: k.split('|')[0], date: S.card.date, st, card: k === S.key ? S.card : peekCard(k), tidy: tc }).bets;
+const vidMarked = () => dayCards().map(([k]) => [k, k === S.key ? S.st : LS.peek(stateKey(k), {})]).filter(([k, st]) => ytCount(st) && dayBets(k, st).some((b) => !b.dead));
 const titleKey = () => `hh:title:${S.card.date}`;
 function vidTitle() {
   const mine = LS.get(titleKey(), ''); if (mine) return mine;
@@ -1717,11 +1746,12 @@ function vidTitle() {
   const head = `${news ? `Harness Racing News${ts.length ? ' & Picks' : ''}` : 'Harness Racing Picks'}, ${new Date(S.card.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, full = list ? `${head}: ${list}` : head;
   return full.length <= 100 ? full : `${head}: ${ts.length} Tracks`;
 }
-const vidPods = () => vidMarked().map(([k, st]) => { const m = podOf(st); if (!m) return null; const hit = Object.keys(st.yt || {}).find((n) => ytList(st, n).some((x) => x.id === m.id)); return { k, track: k.split('|')[0], n: +hit, num: PL(m.o[0]), horse: (m.nm || {})[m.o[0]] || '' }; }).filter(Boolean);
+const vidPods = () => vidMarked().map(([k, st]) => { const m = podOf(st); if (!m || dayBets(k, st).some((b) => b.dead && b.m.id === m.id)) return null; const hit = Object.keys(st.yt || {}).find((n) => ytList(st, n).some((x) => x.id === m.id)); return { k, track: k.split('|')[0], n: +hit, num: PL(m.o[0]), horse: (m.nm || {})[m.o[0]] || '' }; }).filter(Boolean);
 function vidShow(c, note) { const el = $('#vidPrev'); if (!el) return; el.innerHTML = `<p class="note" role="status">${esc(note)}</p>`; c.className = 'vprev'; el.appendChild(c); }
+const thumbCanvas = (p) => thumbnail({ day: vidDay(), channel: S.prefs.ytChan || '', news: newsReady().length > 0, tracks: vidMarked().map(([k]) => shortTrack(k.split('|')[0])), pod: p && { num: p.num, horse: p.horse, where: `Pick of the Day, ${shortTrack(p.track)} race ${p.n}` } });
 async function vidThumb() {
   const pods = vidPods(), v = ($('#thPod') || {}).value, p = v === '' ? null : pods.find((x) => x.k === v) || null, day = ymd(cardDate({ date: S.card.date }));
-  const c = thumbnail({ day: vidDay(), channel: S.prefs.ytChan || '', news: newsReady().length > 0, tracks: vidMarked().map(([k]) => shortTrack(k.split('|')[0])), pod: p && { num: p.num, horse: p.horse, where: `Pick of the Day, ${shortTrack(p.track)} race ${p.n}` } });
+  const c = thumbCanvas(p);
   const path = await saveBlob(await png(c), `thumbnail-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
 }
 const fileTrack = (t) => shortTrack(t).toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -1731,7 +1761,7 @@ async function vidPicksSave(key) {
   const ts = vidTracks(), t = ts.find((x) => x.key === key), sm = (xs) => uText(Math.round(xs.reduce((a, x) => a + x, 0) * 100) / 100), tag = `Picks for ${vidDay()}`, channel = S.prefs.ytChan || '';
   const pods = ts.flatMap((x) => x.races.filter((q) => q.pod).map((q) => ({ t: `${shortTrack(x.track)} race ${q.n}`, text: `#${q.num} ${q.horse}`, u: q.bets[0].units })));
   if (!t && !pods.length) return;
-  const rows = t ? [...t.rows].sort((a, b) => !!b.pod - !!a.pod || (a.k === 's' ? 0 : 1) - (b.k === 's' ? 0 : 1)).map((q) => ({ t: q.title + (q.pod ? ', Pick of the Day' : ''), text: q.text, u: q.units, hot: q.pod })) : pods;
+  const rows = t ? t.rows.filter((x) => !x.off).sort((a, b) => !!b.pod - !!a.pod || (a.k === 's' ? 0 : 1) - (b.k === 's' ? 0 : 1)).map((q) => ({ t: q.title + (q.pod ? ', Pick of the Day' : ''), text: q.text, u: q.units, hot: q.pod })) : pods;
   const c = picksCard({ tag, title: t ? t.track : 'Picks of the Day', rows, total: t ? t.units : sm(pods.map((q) => parseFloat(q.u))), channel });
   const path = await saveBlob(await png(c), `short-${t ? `${fileTrack(t.track)}-all` : 'picks-of-the-day'}-${dayYmd()}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
 }
@@ -1744,10 +1774,11 @@ function shortFor(t) {
   return shortCard({ track: t.track, n: r.n, num: r.num, horse: r.horse, her: r.her, channel: S.prefs.ytChan || '', sub: r.scratched ? 'Scratched' : [st('ml').v ? `${st('ml').v} morning line` : '', st('win').v ? `${st('win').v} to win` : ''].filter(Boolean).join('  ·  '),
     tiles: r.stats.filter((x) => r.sel.s.includes(x.k) && !['ml', 'win', 'top3'].includes(x.k) && x.v), pros: reasons(r, r.sel), cons: r.sel.c.map(say), bet: `${b.title}: ${b.text}`, units: b.units });
 }
+const endFor = (ts) => endCard({ channel: S.prefs.ytChan || '', day: vidDay(), tracks: ts.map((t) => shortTrack(t.track)), n: ts.reduce((a, t) => a + t.rows.filter((x) => !x.off).length, 0), news: newsReady().length > 0 });
 // everything a day's Shorts need: each Pick of the Day's card, the closing card, and when each was up in the recording
 async function vidShortsSave() {
   const ts = vidTracks(), day = dayYmd(), files = ts.map((t) => [shortFor(t), `short-${fileTrack(t.track)}-${day}.png`]).filter(([c]) => c), pics = files.map(([c]) => c); if (!files.length) return;
-  const end = endCard({ channel: S.prefs.ytChan || '', day: vidDay(), tracks: ts.map((t) => shortTrack(t.track)), n: ts.reduce((a, t) => a + t.rows.length, 0), news: newsReady().length > 0 }), q = LS.get(cutKey(), null);
+  const end = endFor(ts), q = LS.get(cutKey(), null);
   files.push([end, `short-end-${day}.png`]); const names = [];
   for (const [c, name] of files) { names.push(await saveBlob(await png(c), name, 'export')); await new Promise((r) => setTimeout(r, 400)); }   // back-to-back downloads can be dropped
   if (q) names.push(await saveBlob(cutsBlob(q), `clip-times-${day}.json`, 'export'));
@@ -1777,6 +1808,7 @@ function vidSetupHtml() {
     <h3>Results from the last picks</h3>${rc ? `<label class="row note"><input type="checkbox" data-vrecap ${S.prefs.vidRecap === false ? '' : 'checked'}> Show ${esc(rc.date)}: ${esc(rc.line)} ${esc(rc.net)}${rc.wait ? `. ${esc(rc.wait)}` : ''}</label>` : '<p class="note">Nothing to show yet. Once results are in for an earlier day with marked bets, that day goes in the video after the news.</p>'}
     ${any ? `<h3>Title and pictures</h3><label class="note" for="vidTitle">Title</label><div class="row"><input class="txt vtitle" id="vidTitle" maxlength="100" value="${esc(vidTitle())}" data-vtitle><button type="button" class="btn small" data-act="vt-copy">Copy title</button></div>
     <div class="row">${pods.length ? `<label class="note">Thumbnail shows <select id="thPod">${pods.map((p) => `<option value="${esc(p.k)}">#${esc(p.num)} ${esc(p.horse)}, ${esc(shortTrack(p.track))}</option>`).join('')}<option value="">no pick</option></select></label>` : ''}<button type="button" class="btn small" data-act="vt-thumb">Save thumbnail</button></div>
+    <h4>Everything in one file</h4><p class="note">The thumbnail, Shorts cards, title, description, chapters and clip times in one zip for Claude Code. Save it after you record.</p><div class="row"><button type="button" class="btn small primary" data-act="vd-kit">Save video kit</button></div>
     <h4>Shorts</h4><p class="note">A tall card for each Pick of the Day with room for your camera underneath, a closing card for the full video, and the clip times.</p><div class="row">${pods.length ? '<button type="button" class="btn small" data-act="vt-shorts">Save Shorts files</button>' : ''}<span class="note">Or a list of picks:</span>${vidMarked().map(([k]) => `<button type="button" class="btn small" data-act="vt-picks" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))}</button>`).join('')}${pods.length > 1 ? '<button type="button" class="btn small" data-act="vt-picks" data-k="pods">Every Pick of the Day</button>' : ''}</div><div id="vidPrev"></div>` : ''}
     ${chapHtml()}
     <h3>Description</h3><button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span>
@@ -1802,6 +1834,39 @@ function vidDescription() {
   if (ts.length) L.push(`Total: ${vidTotal(ts)}. 1 unit is 1% of the bankroll.`);
   L.push('These are opinions, not guarantees. Please bet responsibly.');
   return L.join('\n').replace(/[<>]/g, '');   // YouTube won't save a description with angle brackets
+}
+// v117 (Marshall, Dec 30): what still needs a look before recording, in one place. Nothing here stops him from recording
+function readyHtml(ts) {
+  const out = [], add = (text, btn = '') => out.push(`<li><span>${text}</span>${btn}</li>`), bets = ts.flatMap((t) => t.bets.map((b) => [t, b])), nm = ([t, b]) => `${esc(shortTrack(t.track))} race ${betWhere(b.m, b.n)}, ${esc(betText(b.m, true))}`;
+  if (bets.some(([, b]) => counted(b))) return '';   // the races have been run: this is about getting ready
+  const cut = LS.get(cutKey(), null); if (cut && cut.started) add('<b>Recorded.</b> Save the video kit for Claude Code: the thumbnail, Shorts cards, title, description, chapters and clip times in one file.', '<button type="button" class="btn small primary" data-act="vd-kit">Save video kit</button>');
+  const off = bets.filter(([, b]) => b.dead), live = bets.filter(([, b]) => !b.dead);
+  if (off.length) add(`<b>Scratched, so left out of the video:</b> ${[...new Set(off.map(nm))].join('; ')}`);
+  for (const t of ts) {
+    if (!t.bets.some((b) => !b.dead)) { add(`Every bet at <b>${esc(t.track)}</b> is off, so that track isn't in the video.`); continue; }
+    if (t.pod && !t.pod.dead) continue;
+    const best = t.bets.filter((b) => b.m.kind === 'best' && !b.dead);
+    add(`<b>${esc(t.track)}</b> has no Pick of the Day${t.pod ? ' now that he scratched' : ''}.${best.length ? '' : ' Mark a best bet if you want one.'}`, best.map((b) => `<button type="button" class="btn small" data-ytpod="${esc(b.m.id)}" data-ytkey="${esc(t.key)}">Use ${esc(betText(b.m, true))}</button>`).join(' '));
+  }
+  const loose = live.filter(([, b]) => !b.m.lock && b.status === 'noresult').length;
+  if (loose) add(`${loose === live.length ? "Your picks haven't" : `${loose} bet${loose === 1 ? " hasn't" : "s haven't"}`} been exported yet. Export before the first race so the record shows when you made them.`, '<button type="button" class="btn small" data-act="yt-open">Export picks</button>');
+  const nolink = newsAll().filter((x) => x.h && !newsUrl(x.url || '')).length; if (nolink) add(`${nolink} news stor${nolink === 1 ? 'y needs its' : 'ies need their'} article link before ${nolink === 1 ? 'it goes' : 'they go'} in the video.`, '<button type="button" class="btn small" data-act="vset-go">Fix</button>');
+  if (!S.prefs.ytChan) add('Your channel name is blank.', '<button type="button" class="btn small" data-act="vset-go">Add it</button>');
+  return `<section class="panel ytready"><h3>${cut && cut.started ? 'Your video' : 'Before you record'}</h3>${out.length ? `<ul>${out.join('')}</ul>` : `<p class="note">All set: ${live.length} bet${live.length === 1 ? '' : 's'}, ${newsReady().length || 'no'} news stor${newsReady().length === 1 ? 'y' : 'ies'}.</p>`}</section>`;
+}
+// everything the video needs after recording, in one file (js/kit.js)
+async function vidKitSave() {
+  const el = $('#vidPrev'), say2 = (x) => { if (el) el.innerHTML = `<p class="note" role="status">${esc(x)}</p>`; }; say2('Making the kit...');
+  const ts = vidTracks(), day = dayYmd(), q = LS.get(cutKey(), null), pods = vidPods(), v = ($('#thPod') || {}).value, p = v === '' ? null : pods.find((x) => x.k === v) || pods[0] || null, ch = chapList(), files = [], news = newsReady();
+  files.push(['thumbnail.png', await png(thumbCanvas(p))]);
+  const shorts = []; for (const t of ts) { const c = shortFor(t), r = t.races.find((x) => x.pod); if (!c) continue; const name = `shorts/short-${fileTrack(t.track)}-${day}.png`; files.push([name, await png(c)]); const cut = q && q.cuts.find((x) => x.pick_of_the_day && x.track === t.track); shorts.push({ card: name, end_card: `shorts/short-end-${day}.png`, track: t.track, race: r.n, horse: `#${r.num} ${r.horse}`, start: cut ? cut.start : null, end: cut ? cut.end : null }); }
+  if (ts.length) files.push([`shorts/short-end-${day}.png`, await png(endFor(ts))]);
+  const title = vidTitle(), desc = vidDescription();
+  files.push(['title.txt', title], ['description.txt', desc]); if (ch.length) files.push(['chapters.txt', chapText(ch)]); if (q) files.push(['clip-times.json', cutsBlob(q)]);
+  files.unshift(['kit.json', JSON.stringify({ kind: 'video-kit', kit: 1, site_version: APP_VER, date: day, made_at: timeText(Date.now()), channel: S.prefs.ytChan || '', title, recorded: !!(q && q.started), times: 'seconds from the start of the recording',
+    chapters: ch.map(([s, name]) => ({ start: s, name })), chapters_ok_for_youtube: chapGood(ch), shorts, screens: q ? q.cuts : [], news: news.map((x) => ({ headline: x.h, source: x.src, link: x.url })), files: files.map(([n]) => n) }, null, 1)]);
+  const path = await saveBlob(await zip(files), `video-kit-${day}.zip`, 'export');
+  say2(`${DESK ? `Saved: ${path}` : `Saved video-kit-${day}.zip to your downloads`}. ${files.length} files.${q && q.started ? '' : q ? " The clip times count from when you opened the recording view, because the clock wasn't started with the recording." : ' Record first and save it again to include the clip times and chapters.'}`);
 }
 function vidOpen(key = null, n = null, prep = false) {
   if (newsAll().some((x) => !x.id)) newsEdit((xs) => xs);
@@ -1851,8 +1916,8 @@ function ytTicketToggle(id) {
 function ytEvenings() {
   const by = new Map(), add = (k, st) => { const i = k.indexOf('|'), track = k.slice(0, i), date = k.slice(i + 1); if (!cardDate({ date }) || isNaN(new Date(date))) return; if (!by.has(date)) by.set(date, []); if (!by.get(date).some((x) => x.key === k)) by.get(date).push({ key: k, track, date, st }); };
   if (S.key) add(S.key, S.st);
-  for (const [k, st] of allStates()) if (k !== S.key && (getCard(k) || Object.values(st.results || {}).some((f) => (f || []).some(Boolean)))) add(k, st);
-  for (const k of Object.keys(LS.peek(CARDS_KEY, {}))) add(k, LS.get(stateKey(k), {}));
+  for (const [k, st] of allStates()) if (k !== S.key && (hasCard(k) || Object.values(st.results || {}).some((f) => (f || []).some(Boolean)))) add(k, st);
+  for (const k of Object.keys(LS.peek(CARDS_KEY, {}))) if (k !== S.key) add(k, LS.peek(stateKey(k), {}));
   return [...by].sort((a, b) => cardDate({ date: b[0] }) - cardDate({ date: a[0] }));
 }
 // v99: bets taken off after an export. Their track has to stay in the next file, or the record never hears they were removed
@@ -1863,7 +1928,7 @@ function openYt(date, keep) {
   const cur = ev.find(([x]) => x === date) || ev.find(([x]) => S.card && x === S.card.date) || ev[0], ts = cur[1];
   const picked = (t) => (keep ? keep.has(t.key) : ts.length <= 3 || ytCount(t.st) > 0 || ytOff(t.st) > 0);   // 3 or fewer: all of them (his rule)
   const line = (t) => {
-    const body = getCard(t.key), ran = Object.entries(t.st.results || {}).filter(([, f]) => (f || []).some(Boolean)), paid = ran.filter(([n]) => (t.st.payouts || {})[n]).length, b = ytCount(t.st);
+    const body = peekCard(t.key), ran = Object.entries(t.st.results || {}).filter(([, f]) => (f || []).some(Boolean)), paid = ran.filter(([n]) => (t.st.payouts || {})[n]).length, b = ytCount(t.st);
     return `${b} bet${b === 1 ? '' : 's'} marked${ytOff(t.st) ? `, ${ytOff(t.st)} removed` : ''} · ${ran.length}${body ? ` of ${body.races.length}` : ''} results · ${!ran.length ? 'no payouts yet' : paid === ran.length ? 'all payouts in' : `<b class="no">${ran.length - paid} without payouts</b>`}`;
   };
   d.innerHTML = `<div class="yt-dh"><h2>YouTube export</h2><button class="btn small" data-act="yt-close">Close</button></div>
@@ -1884,9 +1949,9 @@ async function ytExport() {
   S.prefs.ytFiles = on; LS.set(PREF_KEY, S.prefs);
   const seal = on.bets || on.betsCsv;
   // tracks that aren't open may not have today's picks saved yet
-  for (const t of ts) if (getCard(t.key)) { if (t.key === S.key) { ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); t.details = ytDetails(); } else { t.details = withCard(t.key, () => { lockPicks(); ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); return ytDetails(); }); t.st = LS.get(stateKey(t.key), t.st); } }
+  for (const t of ts) if (hasCard(t.key)) { if (t.key === S.key) { ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); t.details = ytDetails(); } else { t.details = withCard(t.key, () => { lockPicks(); ytMint(S.key, S.st); saveState(); if (seal) ytSeal(); return ytDetails(); }); t.st = LS.get(stateKey(t.key), t.st); } }
   else if (seal) { ytEdit(t.key, (st) => { mintIds(st, ytMint(t.key, st)); st.ytUnit = stUnit(st); }); t.st = t.key === S.key ? S.st : LS.get(stateKey(t.key), t.st); }   // the program itself is gone, only its results are left
-  const g = ts.map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: getCard(t.key), tidy: tc })), day = ymd(cardDate({ date })), end = stageOf(g) === 'picks' ? 'picks' : 'results';
+  const g = ts.map((t) => gradeTrack({ ...t, unit: stUnit(t.st), card: peekCard(t.key), tidy: tc })), day = ymd(cardDate({ date })), end = stageOf(g) === 'picks' ? 'picks' : 'results';
   const files = YT_FILES.filter(([k]) => on[k]).map(([k, , , f, make]) => [k, `${f}-${day}-${end}.${/Csv/.test(k) ? 'csv' : 'md'}`, make]);
   const paths = [], now = Date.now();
   for (const [i, [k, name, make]] of files.entries()) {
@@ -2087,7 +2152,7 @@ function withCard(key, fn) {
   // in-card adjustment fitted for whichever program was scored last.
   const keep = ['key', 'card', 'st', 'base', 'today', 'year', 'driverTable', 'book', 'bets', '_noted', 'cardAdj', '_cak', 'postAt'];
   const save = keep.map((k) => S[k]);
-  try { openCard(key, getCard(key), true); return fn(); }
+  try { openCard(key, peekCard(key), true); return fn(); }
   catch { return null; }   // a program that fails to re-score just drops out
   finally { keep.forEach((k, i) => { S[k] = save[i]; }); }
 }
@@ -3969,6 +4034,8 @@ document.addEventListener('click', (e) => {
   if (act === 'vd-notes') { vidOpen(null, null, true); return; }
   if (act === 'vt-copy') { navigator.clipboard.writeText($('#vidTitle').value.trim()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy title'; }, 1500); }).catch(() => $('#vidTitle').select()); return; }
   if (act === 'vt-thumb') { vidThumb(); return; }
+  if (act === 'vd-kit') { const d = $('.vset'); if (d && !d.open) d.open = true; t.disabled = true; vidKitSave().catch((e) => { const el = $('#vidPrev'); if (el) el.innerHTML = `<p class="note no">The kit couldn't be made. ${esc(e.message)}</p>`; }).finally(() => { t.disabled = false; }); return; }
+  if (act === 'vset-go') { S.prefs.vsetOpen = true; LS.set(PREF_KEY, S.prefs); render(); const el = $('.vset'); if (el) el.scrollIntoView({ block: 'start' }); return; }
   if (act === 'vt-shorts') { vidShortsSave(); return; }
   if (act === 'pp-yt') { const n = +t.dataset.n, q = raceOf(n), m = q && quickBet(q, YT_OF[t.dataset.k], ytOrder(q), ytName(q), stUnit(S.st)); if (m && !ytList(S.st, n).some((x) => sameBet(x, m))) { ytAdd(q, m); render(); } return; }
   if (act === 'vt-picks') { vidPicksSave(t.dataset.k); return; }
@@ -4316,7 +4383,7 @@ function applyMult(m) {
   const keys = Object.keys(cards).sort((a, b) => cards[b].savedAt - cards[a].savedAt);
   const last = LS.get('hh:open', null);
   const pick = last && cards[last] ? last : keys[0];
-  if (pick && getCard(pick)) openCard(pick, getCard(pick));
+  if (pick && hasCard(pick)) openCard(pick, peekCard(pick));
   render();
   // catch up if results were entered since the last fit (or on another version); also always refreshes
   // the shared pool (v22: post-index + cross-night Trends) even for a fresh card with 0 local results yet

@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=116';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=117';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -1292,6 +1292,20 @@ export function buildMultiTicket(races, base, budget, fixed = {}) {
     combos: combos(), cost, hit, mkt, overlay, valueLegs, verdict, why, minHit };
 }
 
+// v117: linearScore for one horse with everything that doesn't change worked out first. Returns a function of the extra
+// group multipliers; the answer is the same as linearScore(f, base x extra, size)
+export function scoreParts(f, base, size = null) {
+  const U = { ...DEFAULT_MULT, ...(base || {}) }, B = upgradeBase(f.b, size), m = (k) => (U[k] ?? 1) * (B[k] ?? 1);
+  const ks = Object.keys(DEFAULT_WEIGHTS).filter((k) => k !== 'offtrack' || f.off), w = ks.map((k) => DEFAULT_WEIGHTS[k] * (k in U ? m(k) : 1)), c = ks.map((k) => f.c[k] ?? 0.5);
+  const as = Object.entries(f.a).map(([g, v]) => [g, v * (g in U ? m(g) : 1), g in U]), off = f.p.breaks * m('breaks') + f.p.layoff * m('layoff') + f.p.thin;
+  return (x) => {
+    let s = 0, ws = 0;
+    for (let i = 0; i < ks.length; i++) { const v = w[i] * (x[ks[i]] ?? 1); ws += v; s += v * c[i]; }
+    if (ws > 0) s *= BASE_SUM / ws;
+    for (const [g, v, on] of as) s += on ? v * (x[g] ?? 1) : v;
+    return s - off;
+  };
+}
 // Score from stored features with any set of multipliers (used to test weight mixes against results).
 // v55: size lets pre-v55 snapshots drop the old half-mile tilt (upgradeBase); without it only CAL is added.
 export function linearScore(f, mult, size = null) {

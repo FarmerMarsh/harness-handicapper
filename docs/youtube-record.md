@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. Written for site Version 116. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. Written for site Version 117. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
@@ -40,7 +40,7 @@ Files land in the browser's download folder:
 | `youtube-every-race-2026-12-29-picks.csv` | $2 across on the program's top pick in every race, one row per race. |
 | `youtube-every-race-2026-12-29-picks.md` | The same, to read. |
 
-A file downloaded twice gets a name like `... (1).csv`. Use the newest one. These are not part of the record, so leave them alone: `harness-record-*.json` (for improving the program), `marked-bets-*.json` (for moving bets between his computers), and `clip-times-*.json`, `short-*.png` and `thumbnail-*.png` (for the videos).
+A file downloaded twice gets a name like `... (1).csv`. Use the newest one. These are not part of the record, so leave them alone: `harness-record-*.json` (for improving the program), `marked-bets-*.json` (for moving bets between his computers), and `video-kit-*.zip`, `clip-times-*.json`, `short-*.png` and `thumbnail-*.png` (for the videos).
 
 Made-up examples. Bets: [picks](youtube-bets-sample-picks.csv) and [results](youtube-bets-sample-results.csv). Every race: [picks](youtube-every-race-sample-picks.csv) and [results](youtube-every-race-sample-results.csv).
 

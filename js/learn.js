@@ -1,5 +1,5 @@
 // The in-card adjustment. (v106: the across-cards learning report that used to live here is gone; nothing used it.)
-import { TEMP, linearScore } from './engine.js?v=116';
+import { TEMP, linearScore, scoreParts } from './engine.js?v=117';
 
 // ---------------- v56: in-card adjustment (Marshall, Dec 19) ----------------
 // The default weights stay fixed across cards. Within ONE card, once CARD_MIN races have official results, fit a
@@ -35,16 +35,16 @@ export function cardGroupMult(g) {
 export function fitCardAdjust(rows, base = {}, temp = TEMP) {
   rows = rows.filter((r) => r.feat && r.feat.length >= 2 && r.feat.some(([p]) => p === r.win));
   if (rows.length < CARD_MIN) return null;
+  // v117: each horse is unpacked once. The fit tries hundreds of tilts, and doing the full score for every one made
+  // changing tracks on a card with results take most of a second on a slow computer
+  const prep = rows.map((r) => ({ hs: r.feat.map(([, f]) => scoreParts(f, base, r.size)), w: r.feat.findIndex(([p]) => p === r.win) }));
   const obj = (lg) => {
-    const g = Object.fromEntries(CG.map((k, i) => [k, Math.exp(lg[i])]));
-    const gm = cardGroupMult(g), m = { ...base };
-    for (const [k, v] of Object.entries(gm)) m[k] = (m[k] ?? 1) * v;
+    const gm = cardGroupMult(Object.fromEntries(CG.map((k, i) => [k, Math.exp(lg[i])])));
     let ll = 0;
-    for (const r of rows) {
-      const sc = r.feat.map(([p, f]) => [p, linearScore(f, m, r.size) / temp]);
-      const mx = Math.max(...sc.map((x) => x[1]));
-      const lse = mx + Math.log(sc.reduce((a, x) => a + Math.exp(x[1] - mx), 0));
-      ll += sc.find((x) => x[0] === r.win)[1] - lse;
+    for (const { hs, w } of prep) {
+      const sc = hs.map((h) => h(gm) / temp), mx = Math.max(...sc);
+      let e = 0; for (const x of sc) e += Math.exp(x - mx);
+      ll += sc[w] - (mx + Math.log(e));
     }
     return ll - CARD_LAM * lg.reduce((a, x) => a + x * x, 0);
   };
