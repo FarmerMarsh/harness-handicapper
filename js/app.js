@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=112';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=113';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,15 +8,15 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=112';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=112';
-import { openRecording, recording, buildSlides, chosen, say, chaptersFrom, mmss } from './record.js?v=112';
-import { obsConnect, obsScenes } from './obs.js?v=112';
-import { thumbnail, shortCard, picksCard, png } from './thumb.js?v=112';
-import { pagesToPdf } from './pdf.js?v=112';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=112';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=112';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=112';
+} from './engine.js?v=113';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=113';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=113';
+import { obsConnect, obsScenes } from './obs.js?v=113';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=113';
+import { pagesToPdf } from './pdf.js?v=113';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=113';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=113';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=113';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1581,7 +1581,7 @@ function vidTrack() {
     const bs = g.bets.filter((b) => !b.m.races && b.n === r.number), { p, o, sel } = vidPick(r, bs.map((b) => b.m)), h = horseOf(r, p);
     const say1 = (m) => (m.shape === 'one' ? `${m.o[0] === p ? '' : `${nm(m)[0]}, `}${stake(m)}` : m.shape === 'key' ? `${stake(m)}, ${m.o[0] === p ? `#${PL(p)}` : nm(m)[0]} over ${nm(m).slice(1).join(', ')}` : `${stake(m)}, ${nm(m).join(', ')}`);
     const order = (b) => (b.m.kind === 'best' ? 0 : b.m.shape === 'one' ? 1 : 2);
-    return { track, n: r.number, post: r.post_time || '', num: PL(p), horse: h ? tc(h.name) : '', pod: bs.some((b) => b.pod), scratched: !o.live, stats: o.stats, pros: o.pros, cons: o.cons, sel, total,
+    return { track, n: r.number, post: r.post_time || '', num: PL(p), her: !!h && /^[fm]/i.test(h.sex || ''), horse: h ? tc(h.name) : '', pod: bs.some((b) => b.pod), scratched: !o.live, stats: o.stats, pros: o.pros, cons: o.cons, sel, total,
       bets: [...bs].sort((a, b) => order(a) - order(b)).map((b) => ({ title: betName(b.m), text: say1(b.m) + out(b), units: u(b.m) })), notes: [...bs.map((b) => b.m.note).filter(Boolean), ...(S.st.notes[r.number] ? [S.st.notes[r.number]] : [])] };
   });
   const tickets = g.bets.filter((b) => b.m.races).map((b) => ({ track, total, title: `${b.m.name}, races ${b.m.races[0]} to ${b.m.races[b.m.races.length - 1]}`, cost: `${baseLabel(b.m.base)} a ticket, ${dollars(betCost(b.m))} total, ${u(b.m)}`, notes: b.m.note ? [b.m.note] : [],
@@ -1692,18 +1692,24 @@ async function vidPicksSave(key) {
   const c = picksCard({ tag, title: t ? t.track : 'Picks of the Day', rows, total: t ? t.units : sm(pods.map((q) => parseFloat(q.u))), channel });
   const path = await saveBlob(await png(c), `short-${t ? `${fileTrack(t.track)}-all` : 'picks-of-the-day'}-${dayYmd()}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads.');
 }
-// when each screen was up in the recording, and the picture that goes with it, so Shorts can be cut from the long video
-async function vidCutsSave() {
-  const q = LS.get(cutKey(), null); if (!q) return;
-  const out = { kind: 'clip-times', date: dayYmd(), clock_started_with_recording: !!q.started, times: 'seconds from the start of the recording', clips: q.cuts.map((c) => ({ ...c, short_card: c.pick_of_the_day ? `short-${fileTrack(c.track)}-${dayYmd()}.png` : '' })) };
-  const path = await saveBlob(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }), `clip-times-${dayYmd()}.json`, 'export'); $('#vidPrev').innerHTML = `<p class="note" role="status">${DESK ? `Saved: ${esc(path)}` : 'Clip times saved to your downloads. Give them to Claude Code with the recording.'}</p>`;
+// when each screen was up in the recording, and the pictures that go with it, so Shorts can be cut from the long video
+const cutsBlob = (q) => new Blob([JSON.stringify({ kind: 'clip-times', date: dayYmd(), clock_started_with_recording: !!q.started, times: 'seconds from the start of the recording', end_card: `short-end-${dayYmd()}.png`,
+  clips: q.cuts.map((c) => ({ ...c, short_card: c.pick_of_the_day ? `short-${fileTrack(c.track)}-${dayYmd()}.png` : '' })) }, null, 1)], { type: 'application/json' });
+function shortFor(t) {
+  const r = t.races.find((x) => x.pod); if (!r) return null;
+  const st = (k) => r.stats.find((x) => x.k === k) || {}, b = r.bets[0];
+  return shortCard({ track: t.track, n: r.n, num: r.num, horse: r.horse, her: r.her, channel: S.prefs.ytChan || '', sub: r.scratched ? 'Scratched' : [st('ml').v ? `${st('ml').v} morning line` : '', st('win').v ? `${st('win').v} to win` : ''].filter(Boolean).join('  ·  '),
+    tiles: r.stats.filter((x) => r.sel.s.includes(x.k) && !['ml', 'win', 'top3'].includes(x.k) && x.v), pros: reasons(r, r.sel), cons: r.sel.c.map(say), bet: `${b.title}: ${b.text}`, units: b.units });
 }
-async function vidShortSave(key) {
-  const t = vidTracks().find((x) => x.key === key), r = t && t.races.find((x) => x.pod); if (!r) return;
-  const st = (k) => r.stats.find((x) => x.k === k) || {}, b = r.bets[0], day = dayYmd();
-  const c = shortCard({ track: t.track, n: r.n, num: r.num, horse: r.horse, channel: S.prefs.ytChan || '', sub: r.scratched ? 'Scratched' : [st('ml').v ? `${st('ml').v} morning line` : '', st('win').v ? `${st('win').v} to win` : ''].filter(Boolean).join('  ·  '),
-    tiles: r.stats.filter((x) => r.sel.s.includes(x.k) && !['ml', 'win', 'top3'].includes(x.k) && x.v), pros: [...(r.sel.own ? [r.sel.own] : []), ...r.sel.p.map(say)], cons: r.sel.c.map(say), bet: `${b.title}: ${b.text}`, units: b.units });
-  const path = await saveBlob(await png(c), `short-${fileTrack(t.track)}-${day}.png`, 'export'); vidShow(c, DESK ? `Saved: ${path}` : 'Saved to your downloads. The bottom is see-through so your camera shows behind it.');
+// everything a day's Shorts need: each Pick of the Day's card, the closing card, and when each was up in the recording
+async function vidShortsSave() {
+  const ts = vidTracks(), day = dayYmd(), files = ts.map((t) => [shortFor(t), `short-${fileTrack(t.track)}-${day}.png`]).filter(([c]) => c), pics = files.map(([c]) => c); if (!files.length) return;
+  const end = endCard({ channel: S.prefs.ytChan || '', day: vidDay(), tracks: ts.map((t) => shortTrack(t.track)), n: ts.reduce((a, t) => a + t.rows.length, 0), news: newsReady().length > 0 }), q = LS.get(cutKey(), null);
+  files.push([end, `short-end-${day}.png`]); const names = [];
+  for (const [c, name] of files) { names.push(await saveBlob(await png(c), name, 'export')); await new Promise((r) => setTimeout(r, 400)); }   // back-to-back downloads can be dropped
+  if (q) names.push(await saveBlob(cutsBlob(q), `clip-times-${day}.json`, 'export'));
+  vidShow(pics[0], DESK ? `Saved: ${names.join(', ')}` : `Saved ${files.length} pictures${q ? ' and the clip times' : ''} to your downloads.${q ? '' : ' Clip times are added once you record.'} If only one arrived, allow multiple downloads for this site.`);
+  for (const c of [...pics.slice(1), end]) { c.className = 'vprev'; $('#vidPrev').appendChild(c); }
 }
 // ---- OBS settings (v111): kept under their own name so they are never part of an export ----
 const OBS_KEY = 'hh:obs', obsCfg = () => LS.get(OBS_KEY, null);
@@ -1728,7 +1734,7 @@ function vidSetupHtml() {
     <h3>Results from the last picks</h3>${rc ? `<label class="row note"><input type="checkbox" data-vrecap ${S.prefs.vidRecap === false ? '' : 'checked'}> Show ${esc(rc.date)}: ${esc(rc.line)} ${esc(rc.net)}${rc.wait ? `. ${esc(rc.wait)}` : ''}</label>` : '<p class="note">Nothing to show yet. Once results are in for an earlier day with marked bets, that day goes in the video after the news.</p>'}
     ${any ? `<h3>Title and pictures</h3><label class="note" for="vidTitle">Title</label><div class="row"><input class="txt vtitle" id="vidTitle" maxlength="100" value="${esc(vidTitle())}" data-vtitle><button type="button" class="btn small" data-act="vt-copy">Copy title</button></div>
     <div class="row">${pods.length ? `<label class="note">Thumbnail shows <select id="thPod">${pods.map((p) => `<option value="${esc(p.k)}">#${esc(p.num)} ${esc(p.horse)}, ${esc(shortTrack(p.track))}</option>`).join('')}<option value="">no pick</option></select></label>` : ''}<button type="button" class="btn small" data-act="vt-thumb">Save thumbnail</button></div>
-    <h4>Shorts</h4><p class="note">Tall pictures with room for your camera underneath.</p><div class="row">${vidMarked().map(([k]) => `${pods.some((p) => p.k === k) ? `<button type="button" class="btn small" data-act="vt-short" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))} Pick of the Day</button>` : ''}<button type="button" class="btn small" data-act="vt-picks" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))} all picks</button>`).join('')}${pods.length > 1 ? '<button type="button" class="btn small" data-act="vt-picks" data-k="pods">Every Pick of the Day</button>' : ''}${LS.get(cutKey(), null) ? '<button type="button" class="btn small" data-act="vt-cuts">Save clip times</button>' : ''}</div><div id="vidPrev"></div>` : ''}
+    <h4>Shorts</h4><p class="note">A tall card for each Pick of the Day with room for your camera underneath, a closing card for the full video, and the clip times.</p><div class="row">${pods.length ? '<button type="button" class="btn small" data-act="vt-shorts">Save Shorts files</button>' : ''}<span class="note">Or a list of picks:</span>${vidMarked().map(([k]) => `<button type="button" class="btn small" data-act="vt-picks" data-k="${esc(k)}">${esc(shortTrack(k.split('|')[0]))}</button>`).join('')}${pods.length > 1 ? '<button type="button" class="btn small" data-act="vt-picks" data-k="pods">Every Pick of the Day</button>' : ''}</div><div id="vidPrev"></div>` : ''}
     ${chapHtml()}
     <h3>Description</h3><button type="button" class="btn small" data-act="vd-desc">Copy description</button> <span class="note">Your links, chapters, the articles and every bet.</span>
     <h3>Set once</h3>
@@ -3893,9 +3899,8 @@ document.addEventListener('click', (e) => {
   if (act === 'vd-notes') { vidOpen(null, null, true); return; }
   if (act === 'vt-copy') { navigator.clipboard.writeText($('#vidTitle').value.trim()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy title'; }, 1500); }).catch(() => $('#vidTitle').select()); return; }
   if (act === 'vt-thumb') { vidThumb(); return; }
-  if (act === 'vt-short') { vidShortSave(t.dataset.k); return; }
+  if (act === 'vt-shorts') { vidShortsSave(); return; }
   if (act === 'vt-picks') { vidPicksSave(t.dataset.k); return; }
-  if (act === 'vt-cuts') { vidCutsSave(); return; }
   if (act === 'obs-set') { obsSet(t); return; }
   if (act === 'obs-off') { LS.del(OBS_KEY); render(); return; }
   if (act === 'ch-del') { LS.del(chapKey()); LS.del(cutKey()); render(); return; }

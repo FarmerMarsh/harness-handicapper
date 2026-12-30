@@ -1,7 +1,7 @@
 // v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
 // a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
 // track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
-import { obsConnect } from './obs.js?v=112';
+import { obsConnect } from './obs.js?v=113';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // the program's pros and cons, said the way you'd say them to a camera
@@ -36,6 +36,11 @@ export function suggested(o) {
   const s = ['ml', 'win', ...(best.length ? best : ['last3'])], said = (t) => s.some((k) => SAME[k] && SAME[k].test(t));
   const p = [...o.pros.filter((t) => !said(t)), ...o.pros.filter(said)].slice(0, 2), minor = (t) => /^Broke stride in 1 of/.test(t);
   return { s, p, c: [...o.cons.filter((t) => !minor(t)), ...o.cons.filter(minor)].slice(0, 1) };
+}
+// the reasons for a Short: his own point and the ones on the card, then the rest, starting with what the numbers don't already say
+export function reasons(o, sel, n = 4) {
+  const said = (t) => sel.s.some((k) => SAME[k] && SAME[k].test(t)), rest = o.pros.filter((t) => !sel.p.includes(t));
+  return [...(sel.own ? [sel.own] : []), ...[...sel.p, ...rest.filter((t) => !said(t)), ...rest.filter(said)].map((t) => say(t).replace(/^(Fastest average mile in the field) \(.*\)$/, '$1'))].slice(0, n);
 }
 // his saved choices, minus anything that no longer applies (a scratch can change a horse's pros and cons)
 export function chosen(o, saved) {

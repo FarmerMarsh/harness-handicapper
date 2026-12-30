@@ -31,8 +31,10 @@ export function shortCard(s) {
   x.fillStyle = '#fff'; fit(x, s.horse, W - 146, 82, 800); x.fillText(s.horse, L + 146, y + 84); y += 176;
   if (s.sub) { x.fillStyle = '#fff'; fit(x, s.sub, W, 42, 600); x.fillText(s.sub, L, y); y += 36; }
   const T = s.tiles.slice(0, 3); if (T.length) { const g = 18, w = (W - g * (T.length - 1)) / T.length; T.forEach((q, i) => { const l = L + i * (w + g); box(x, l, y, w, 158, 14, '#0a2c1a'); x.fillStyle = '#d5e8db'; fit(x, q.l, w - 40, 29, 600, 16); x.fillText(q.l, l + 20, y + 42); x.fillStyle = '#fff'; fit(x, q.v, w - 40, 58, 800); x.fillText(q.v, l + 20, y + 102); if (q.rk) { x.fillStyle = '#9ff2bb'; font(x, 28); x.fillText(q.rk, l + 20, y + 140); } }); y += 158; }
-  y += 56; const room = 1090 - 84, part = (h, xs, col) => { if (!xs.length || y > room - 60) return; x.fillStyle = col; font(x, 32); x.fillText(h, L, y); y += 46; for (const p of xs) { font(x, 40, 600); x.fillStyle = '#fff'; for (const l of lines(x, p, W)) { if (y > room - 8) return; x.fillText(l, L, y); y += 50; } } y += 16; };
-  part('The case', s.pros.slice(0, 2), '#9ff2bb'); part('What could beat us', s.cons.slice(0, 1), Y);
+  // reasons as bullets, always leaving room for what could beat him
+  y += 54; const end = 1006, H = 46, risk = s.cons.slice(0, 1); font(x, 38, 600); const need = risk.length ? H + 14 + Math.min(2, lines(x, risk[0], W - 44).length) * 48 : 0;
+  const part = (h, xs, col, stop) => { if (!xs.length) return; x.fillStyle = col; font(x, 33); x.fillText(h, L, y); y += H; for (const p of xs) { font(x, 38, 600); const ls = lines(x, p, W - 44); if (y + (ls.length - 1) * 48 > stop) continue; box(x, L, y - 22, 18, 18, 3, col); x.fillStyle = '#fff'; for (const l of ls) { x.fillText(l, L + 44, y); y += 48; } } y += 14; };
+  part(`Why we like ${s.her ? 'her' : 'him'}`, s.pros, '#9ff2bb', end - need); part(`What could beat ${s.her ? 'her' : 'him'}`, risk, Y, end + 6);
   x.fillStyle = '#06200f'; x.fillRect(14, 1024, 1066, 106); x.fillStyle = '#fff'; fit(x, s.bet, W - 170, 44, 800); x.fillText(s.bet, L, 1092); x.fillStyle = Y; font(x, 48, 800); x.textAlign = 'right'; x.fillText(s.units, L + W, 1093); x.textAlign = 'left';
   x.fillStyle = Y; x.fillRect(0, 1130, 1080, 8);
   if (s.channel) { font(x, 34); const w = x.measureText(s.channel).width; box(x, L, 1164, w + 40, 58, 10, 'rgba(6,32,15,.85)'); x.fillStyle = '#fff'; x.fillText(s.channel, L + 20, 1205); }
@@ -52,6 +54,17 @@ export function picksCard(p) {
   x.fillStyle = '#06200f'; x.fillRect(14, 1024, 1066, 106); x.fillStyle = '#fff'; fit(x, 'Full breakdown in the long video', W - 200, 44, 800); x.fillText('Full breakdown in the long video', L, 1092); x.fillStyle = Y; font(x, 48, 800); x.textAlign = 'right'; x.fillText(p.total, L + W, 1093); x.textAlign = 'left';
   x.fillStyle = Y; x.fillRect(0, 1130, 1080, 8);
   if (p.channel) { font(x, 34); const w = x.measureText(p.channel).width; box(x, L, 1164, w + 40, 58, 10, 'rgba(6,32,15,.85)'); x.fillStyle = '#fff'; x.fillText(p.channel, L + 20, 1205); }
+  return c;
+}
+// v113: the last few seconds of a Short, sending people to the full video. e: { channel, day, tracks, n, news }
+export function endCard(e) {
+  const [c, x] = canvas(1080, 1920), L = 84, W = 912; green(x, 1080, 1920); x.fillStyle = G; x.fillRect(0, 0, 14, 1920); let y = 420;
+  font(x, 40); const dw = x.measureText(e.day).width; box(x, L, y - 48, dw + 44, 70, 10, Y); x.fillStyle = '#111'; x.fillText(e.day, L + 22, y + 2); y += 150;
+  x.fillStyle = '#fff'; font(x, 104, 800); for (const l of ['Want the rest', 'of our picks?']) { x.fillText(l, L, y); y += 116; }
+  y += 10; const xs = [e.n > 1 ? `All ${e.n} bets for today` : '', 'Why we like each horse', 'What could beat them', e.news ? 'Harness racing news' : ''].filter(Boolean);
+  for (const t of xs) { box(x, L, y - 34, 26, 26, 4, Y); x.fillStyle = '#fff'; fit(x, t, W - 60, 52, 600); x.fillText(t, L + 56, y); y += 78; }
+  y += 20; x.fillStyle = '#9ff2bb'; const tk = e.tracks.length > 4 ? `${e.tracks.length} tracks` : e.tracks.join('  ·  '); fit(x, tk, W, 48, 700); x.fillText(tk, L, y); y += 70;
+  box(x, L, y, W, 210, 18, '#06200f', Y, 5); x.fillStyle = Y; font(x, 40, 700); x.fillText('Watch the full video', L + 40, y + 74); x.fillStyle = '#fff'; const ch = e.channel || 'On our channel'; fit(x, ch, W - 80, 76, 800); x.fillText(ch, L + 40, y + 160);
   return c;
 }
 export const png = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
