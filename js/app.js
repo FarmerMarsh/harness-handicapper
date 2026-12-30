@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=105';
+import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=106';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,12 +8,12 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=105';
-import { learnAll, learnedMult, fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=105';
-import { pagesToPdf } from './pdf.js?v=105';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=105';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=105';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=105';
+} from './engine.js?v=106';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=106';
+import { pagesToPdf } from './pdf.js?v=106';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=106';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=106';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=106';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -115,8 +115,8 @@ function applyTheme() {
 const S = {
   key: null, base: null, card: null, st: null,
   mult: { ...DEFAULT_MULT, ...LS.get(MULT_KEY, {}) },
-  tuneOpen: false, hOpen: {}, dirty: false, shared: null, pasted: null, suggestion: null, cmp: null,
-  prefs: { sort: 'pgm', view: 'auto', pickBudget: 5, shareName: '', emailTo: '', ...LS.get(PREF_KEY, {}) },
+  tuneOpen: false, hOpen: {}, dirty: false, pasted: null, suggestion: null, cmp: null,
+  prefs: { sort: 'pgm', view: 'auto', pickBudget: 5, emailTo: '', ...LS.get(PREF_KEY, {}) },
   driverTable: [], today: null, year: null, bets: [],
 };
 
@@ -172,12 +172,6 @@ function weightsText(mult = S.mult) {
   return 'Custom weights: ' + customList(mult).map(([l, x]) => `${l} ${multText(x)}`).join(', ');
 }
 function weightsBadge() {
-  return weightsBadgeUser() + learnBadge();
-}
-function learnBadge() {
-  return '';   // v56: cross-card learning no longer changes the weights, so there's nothing to badge
-}
-function weightsBadgeUser() {
   const pk = presetName();
   if (pk === 'normal') return `<a class="pill" href="#/settings">Weights: Normal</a>`;
   if (pk) return `<a class="pill key" href="#/settings">Weights: ${esc(PRESETS[pk].label)}</a>`;
@@ -248,7 +242,7 @@ function tuneHtml(compact = false) {
 }
 // how many top picks your weights change vs the plain track normal
 function normalTops() {
-  const ck = `${S.key}|${S.learned ? S.learned.at : 0}|${S.prefs.learnUse !== false}|${S.st.cond || 'fast'}|${JSON.stringify(S.st.scratches)}|${S.prefs.baseAuto !== false}|${S.prefs.season !== false}`;
+  const ck = `${S.key}|${S.st.cond || 'fast'}|${JSON.stringify(S.st.scratches)}|${S.prefs.baseAuto !== false}|${S.prefs.season !== false}`;
   if (S._nt && S._nt.k === ck) return S._nt.v;
   const raw = JSON.parse(S.base), v = {};
   for (const r of raw.races) {
@@ -437,7 +431,7 @@ function switchTo(key, hash) {
   const card = getCard(key);
   if (!card) return;
   openCard(key, card);
-  scheduleLearning(800);   // v22: refresh the pool for this track (post-index + cross-night Trends), even with 0 local results yet
+  schedulePool(800);   // v22: refresh the pool for this track (post-index + cross-night Trends), even with 0 local results yet
   const m = (hash || '').match(/race\/(\d+)/);
   // v66 (Marshall, Dec 19): switching tracks lands on the card page every time. It used to reopen whatever page
   // you were last on for that track, which meant hopping tracks mid-card dropped you on a race or the Record.
@@ -490,7 +484,7 @@ function rescoreAll() {
   for (const r of S.card.races) scoreOne(r);
   if (!S._noted || S._noted !== S.key) {
     S._noted = S.key; const had = S.book && S.book.size != null; noteTrack(S.card); S.book = bookFor(S.card.track);
-    if (!had && S.learned && S.learned.ok) for (const r of S.card.races) scoreOne(r);   // size now known for the size layer
+    
   }
   S.bets = multiRaceBets(S.card).filter((b) => b.races.every((n) => raceOf(n)));
 }
@@ -582,12 +576,8 @@ function lockNoteHtml(r) {
   return `<div class="locknote diff">${run ? 'Graded on the pick saved for this race' : snap.late ? 'Pick saved when this program was first opened' : 'Pick locked at post time'}: <b>${seqText(snap.order)}</b>${snap.ver ? ` <span>(Version ${snap.ver})</span>` : ''}. The ranking below has moved since then.</div>`;
 }
 function effMult() { return S.mult; }
-// what learning adds for this race (all tracks × size × track × gait), plus tonight's lean if you applied one
-// v56 (Marshall, Dec 19): learning across cards is report-only now — the default weights stay fixed from card to
-// card and only change when we re-set them from a results review. Within a card, see cardAdjFor() below.
-function learnedFor(r) {
-  return { mult: {}, temp: 1 };
-}
+// The default weights stay fixed from card to card and only change when we re-set them from a results review. Within a
+// card, see cardAdjFor() below.
 // v56 (Marshall, Dec 19): in-card adjustment — fitted from THIS card's graded races only (fitCardAdjust in
 // learn.js), applied only to this card's races that don't have a result yet. Each card is independent; a new card
 // starts on plain defaults until CARD_MIN of its own races are graded.
@@ -614,42 +604,20 @@ function cardAdjFor(r) {
   return A && A.mult && !hasResult(r.number) ? A.mult : null;
 }
 function scoreOpts(r, { adj = true } = {}) {
-  const l = learnedFor(r), m = { ...S.mult };
-  for (const [k, v] of Object.entries(l.mult)) m[k] = (m[k] ?? 1) * v;
+  const m = { ...S.mult };
   const ca = adj ? cardAdjFor(r) : null;
   if (ca) for (const [k, v] of Object.entries(ca)) m[k] = (m[k] ?? 1) * v;
   // v57 (Marshall, Dec 19): the manual "lean toward speed/closers tonight" button is gone — the in-card adjustment's
   // early-speed-vs-closers tilt does the same job from the results, so a saved S.st.tonight is ignored.
   return { today: S.today, year: S.year, mult: m, driverTable: S.driverTable, scratched: S.st.scratches[r.number] || [], cond: S.st.cond || 'fast',
-    book: S.book, base: S.prefs.baseAuto !== false, season: S.prefs.season !== false, temp: l.temp,
+    book: S.book, base: S.prefs.baseAuto !== false, season: S.prefs.season !== false, temp: 1,
     blend: (S.prefs.mlBlend ?? ML_BLEND * 100) / 100, live: (S.st.live || {})[r.number] || null,
     // v22 (#52): the first live-odds reading entered for each horse, kept alongside the current one so the
     // engine can flag real drift between them. Off entirely when the pref is off, or nothing's been typed twice.
     liveOpen: S.prefs.liveDrift === false ? null : (S.st.liveOpen || {})[r.number] || null, drivers: driverOverrides(r.number) };
 }
 
-// ---------------- learning from results ----------------
-const LEARN_KEY = 'hh:learned';
-// every graded race: the model's view before the race + the official order
-function learnRows() {
-  const rows = [];
-  for (const [key, st] of allStates()) {
-    const track = key.split('|')[0];
-    const book = LS.peek(TRACKS_KEY, {})[track] || {};
-    for (const [rn, fin] of Object.entries(st.results || {})) {
-      const snap = st.snaps && st.snaps[rn];
-      const order = [];
-      for (const x of fin || []) { if (!x) break; order.push(x); }
-      if (!snap || !snap.feat || !order.length || !snap.feat.some(([p]) => p === order[0])) continue;
-      const meta = snap.meta || {};
-      const trot = snap.feat.some(([, f]) => f && f.b && f.b.form > 1.05);
-      const dateStr = ymd(meta.date ?? cardDate({ date: key.split('|')[1] }));
-      rows.push({ feat: snap.feat, fin: order.slice(0, 3), track: meta.track || track, size: trackSizeOf(meta.track || track, meta.size) ?? book.size ?? (TRACK_INFO[book.code] || {}).size ?? null,
-        gait: meta.gait || (trot ? 'TROT' : 'PACE'), card: key, key: dateStr ? poolKeyFor(normKey(meta.track || track), dateStr, +rn) : null });
-    }
-  }
-  return rows;
-}
+// ---------------- results: rescore the card, refresh the shared pool ----------------
 // v56: after a result goes in, re-fit this card's in-card adjustment and rescore its remaining races.
 // v62 (speed): only when the adjustment actually moved — below 3 graded races there is no adjustment yet, so
 // entering the first results used to rescore and re-simulate the whole card for nothing.
@@ -663,102 +631,26 @@ function scheduleCardRescore() {
     render();
   }, 400);
 }
-let LW = null;
-function learnWorker() {
-  if (LW !== null) return LW;
-  try { LW = new Worker(new URL('./learnworker.js?v=105', import.meta.url), { type: 'module' }); } catch { LW = false; }
-  return LW;
-}
-// re-learn a moment after results change (debounced so live entry doesn't thrash)
-function scheduleLearning(delay = 2500) {
-  if (S.prefs.learnFreeze) return;
+// v106 (Marshall, Dec 30): the "Learning from your results" report is gone; nothing used it. What stays is the refresh of the
+// shared results pool a moment after results change: it feeds the track's post index and the all-nights half of Trends.
+function schedulePool(delay = 2500) {
   clearTimeout(S._lt);
-  S._lt = setTimeout(runLearning, delay);
+  S._lt = setTimeout(refreshPool, delay);
 }
-async function runLearning() {
-  const local = learnRows();
-  // merge in the shared pool (every result anyone's entered, anywhere) — best-effort, never blocks on a slow/offline pool
-  let raw = [], poolRows = [];
-  try { raw = await pullPool(); poolRows = raw.map(poolRowToLearnRow).filter(Boolean); } catch { raw = []; poolRows = []; }
-  S._poolRaw = raw;   // v22 (#50/#51): kept raw (not just the learn-shaped rows) for post-index + cross-night Trends
-  const poolKeys = new Set(poolRows.map((r) => r.key));
-  const rows = [...poolRows, ...local.filter((r) => !r.key || !poolKeys.has(r.key))];
-  S.poolRows = poolRows.length;
-  // v22: nothing to (re)learn globally, but pooled post-index/Trends data for the open track may still have
-  // changed — one render covers it. Exactly one render() per call either way, so a scroll-synced bar
-  // (mini confidence bar, floating header) never gets reset twice by the same pool refresh.
-  if (!rows.length) { if (S.key) rescoreAll(); render(); return; }
-  S.learning = true; renderLearnStatus();
-  const done = (res) => {
-    S.learning = false;
-    if (!res) { renderLearnStatus(); return; }
-    const prevOk = S.learned && S.learned.ok;
-    res.v = BASE_V;   // v55: learning fitted against older defaults is ignored until it re-runs (see learnedFor)
-    S.learned = res; LS.set(LEARN_KEY, res);
-    // v62 (speed): learning is report-only since v56, so it can't move a score by itself — only the pooled track
-    // book (post index) can. Rescore the card only when that book actually changed, instead of after every result.
-    if (S.key && S.card && JSON.stringify(bookFor(S.card.track)) !== JSON.stringify(S.book)) rescoreAll();
-    render();
-  };
-  const w = learnWorker();
-  if (w) {
-    w.onmessage = (e) => done(e.data.ok ? e.data.result : (console.error(e.data.error), null));
-    w.onerror = (e) => { console.error(e); LW = false; setTimeout(() => done(learnAll(rows)), 20); };
-    w.postMessage({ rows });
-  } else setTimeout(() => done(learnAll(rows)), 20);
-}
-function renderLearnStatus() {
-  const el = $('#learnStatus');
-  if (el) el.innerHTML = learnStatusText();
+async function refreshPool() {
+  let raw = [];
+  try { raw = await pullPool(); } catch { raw = []; }   // best effort: never blocks on a slow or offline pool
+  S._poolRaw = raw; S.poolRows = raw.map(poolRowToLearnRow).filter(Boolean).length;
+  // only the pooled track book can move a score, so rescore the card only when that book changed
+  if (S.key && S.card && JSON.stringify(bookFor(S.card.track)) !== JSON.stringify(S.book)) rescoreAll();
+  render();
 }
 function poolStatusLine() {
   const n = S.poolRows || 0;
-  if (poolStatusRaw === 'ok') return n ? `Shared pool: synced — ${n} race${n === 1 ? '' : 's'} from the pool went into this.` : 'Shared pool: synced (nothing in the pool yet).';
+  if (poolStatusRaw === 'ok') return n ? `Shared pool: synced — ${n} race${n === 1 ? '' : 's'} in the pool.` : 'Shared pool: synced (nothing in the pool yet).';
   if (poolStatusRaw === 'error') return "Shared pool: couldn't reach it just now — using this browser's own results only; it'll pick back up next time it can reach the pool.";
   return 'Shared pool: not checked yet.';
 }
-function learnStatusText() {
-  const L = S.learned;
-  if (S.learning) return 'Learning from your results…';
-  if (!L || !L.n) return `No graded races yet — enter official orders on the race pages or paste them in. <span class="note">${poolStatusLine()}</span>`;
-  const when = new Date(L.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return `${L.n} graded races (${L.nPos} finish positions) · updated ${when}${S.prefs.learnFreeze ? ' · <b>frozen</b>' : ''} <span class="note">· ${poolStatusLine()}</span>`;
-}
-const KLABEL = Object.fromEntries(FACTORS.map((f) => [f.key, f.label]));
-function learnChanges(o, min = 0.09) {
-  return Object.entries(o || {}).filter(([, v]) => Math.abs(Math.log(v)) >= min).sort((a, b) => Math.abs(Math.log(b[1])) - Math.abs(Math.log(a[1])))
-    .map(([k, v]) => `<span class="pill ${v > 1 ? 'value' : 'badv'}">${esc(KLABEL[k] || k)} ${multText(+v.toFixed(2))}</span>`);
-}
-function learningHtml() {
-  const L = S.learned, on = S.prefs.learnUse !== false;
-  let body = `<p class="note" id="learnStatus">${learnStatusText()}</p>`;
-  if (L && L.n) {
-    const cv = L.cv || {};
-    const stat = '<b>Report only</b> — your default weights stay fixed from card to card. This shows what the results would suggest, for the next weights review. (Within a card, the picks still adjust slightly once 3+ of its races are graded.)';
-    body += `<p>${stat}</p>`;
-    if (cv.n) {
-      body += `<p class="note">Tested on races it hadn't seen (whole programs held out): learned weights picked <b>${cv.hitsL}</b> winners of ${cv.n}, normal weights <b>${cv.hitsN}</b>. Rating of the real finishers: ${cv.llL >= cv.llN ? '<span class="gv">better</span>' : '<span class="bv">worse</span>'} (${((cv.llL - cv.llN) / cv.n).toFixed(3)} per race).</p>`;
-      const rows = cv.calib.filter((b) => b.n >= 5).map((b) => `<tr><td>${Math.round(b.lo * 100)}–${Math.round(Math.min(1, b.hi) * 100)}%</td><td>${b.n}</td><td>${Math.round((100 * b.pred) / b.n)}%</td><td><b>${Math.round((100 * b.wins) / b.n)}%</b></td></tr>`).join('');
-      if (rows) body += `<details><summary class="note">Are our lines honest? (horses we gave X% — how often they won)</summary><table class="rec"><thead><tr><th>We said</th><th>Horses</th><th>Avg</th><th>Won</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-    }
-    if (L.model) {
-      const M = L.model, parts = [];
-      const g = learnChanges(M.G); if (g.length) parts.push(`<p><b>All tracks:</b> ${g.join(' ')}</p>`);
-      for (const [sz, o] of Object.entries(M.S || {})) { const c = learnChanges(o); if (c.length) parts.push(`<p><b>${esc(SIZE_LABEL[sz] || sz)} tracks</b> (${L.counts.size[sz] || 0}): ${c.join(' ')}</p>`); }
-      for (const [tr, o] of Object.entries(M.T || {})) { const c = learnChanges(o); if (c.length) parts.push(`<p><b>${esc(tr)}</b> (${L.counts.track[tr] || 0}): ${c.join(' ')}</p>`); }
-      for (const [ga, o] of Object.entries(M.A || {})) { const c = learnChanges(o); if (c.length) parts.push(`<p><b>${ga === 'TROT' ? 'Trotters' : 'Pacers'}</b> (${L.counts.gait[ga] || 0}): ${c.join(' ')}</p>`); }
-      if (M.temp && Math.abs(M.temp - 1) >= 0.05) parts.push(`<p><b>Lines:</b> ${M.temp > 1 ? 'spread a little tighter (favourites were winning less than we said)' : 'spread a little wider (favourites were winning more than we said)'} — ×${M.temp}</p>`);
-      body += parts.length ? `<h4>What it has learned</h4>${parts.join('')}` : '<p class="note">Nothing has moved yet — with few races every layer stays close to normal on purpose. It moves further as more results go in.</p>';
-    }
-  }
-  body += `<div class="row" style="margin-top:8px">
-    <label class="row note"><input type="checkbox" data-act="learn-freeze" ${S.prefs.learnFreeze ? 'checked' : ''}> Freeze (stop updating)</label>
-    <button class="btn small" data-act="learn-now">Re-learn now</button></div>`;
-  return `<div class="panel learnp"><h3>Learning from your results</h3>
-    <p class="note">Every result you enter is kept with what the model knew before the race, and shared into a pool every device/browser using the site adds to and learns from — the more results everyone enters, the better the model gets for everyone. It learns in layers — all tracks → track size → each track → trotters / pacers — and checks whether a horse we call 20% really wins about 20%. This is a report for reviewing the defaults — it isn't applied to the picks.</p>
-    ${body}</div>`;
-}
-
 // ---------------- tonight: how the card is playing so far ----------------
 function tonightInfo() {
   if (!S.key) return null;
@@ -2246,7 +2138,8 @@ const CMP_METRICS = [
   { k: 'Life Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.life_starts >= 5 ? h.m.life_win : null), f: (h) => (h.m.life_starts >= 5 ? pct0(h.m.life_win) : '—') },
   { k: 'Year Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.yr_mark_adj, f: (h) => fmtTime(h.m.yr_mark) || '—' },
   { k: 'Life Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.life_mark_adj, f: (h) => fmtTime(h.m.life_mark) || '—' },
-  { k: 'Fastest SR (Yr)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_best_year, f: (h) => (h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—') },
+  { k: 'Avg SR (L5)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_avg5, f: (h) => (h.m.sr_avg5 != null ? Math.round(h.m.sr_avg5) : '—') },
+  { k: 'Best SR (Yr)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_best_year, f: (h) => (h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—') },
   { k: 'Purse Step', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.purse_step, f: (h) => (h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`) },
   { k: 'Days Off', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.days_real, f: (h) => (h.m.days_real != null ? `${h.m.days_real}d` : '—') },
   { k: 'Post Rtg', dir: 1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.post_adj, f: (h) => (h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—') },
@@ -2417,6 +2310,7 @@ function fullRaceGridHtml(r) {
     lifeW: bandAhead(col((h) => (h.m.life_starts >= 5 ? h.m.life_win : null)), 1),
     yrMark: bandAhead(col((h) => h.m.yr_mark_adj), -1),
     lifeMark: bandAhead(col((h) => h.m.life_mark_adj), -1),
+    sr5: bandAhead(col((h) => (h.m.sr_avg5 != null ? Math.round(h.m.sr_avg5) : null)), 1),
     srYr: bandAhead(col((h) => h.m.sr_best_year), 1),
     pstep: bandAhead(col((h) => h.m.purse_step), -1),
     days: bandAhead(col((h) => h.m.days_real), -1),
@@ -2452,7 +2346,7 @@ function fullRaceGridHtml(r) {
       `<td>${wt(h.m.yr_starts >= 3 ? h.m.yr_win : null, h.m.yr_top3, bands.yrW.get(i) || '', bands.yrT3.get(i) || '')}</td>` +
       `<td>${h.m.life_starts >= 5 ? c(bands.lifeW, i, pct0(h.m.life_win)) : '—'}</td>` +
       `<td>${c(bands.yrMark, i, fmtTime(h.m.yr_mark))}/${c(bands.lifeMark, i, fmtTime(h.m.life_mark))}</td>` +
-      `<td>${c(bands.srYr, i, h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—')}</td>` +
+      `<td>${c(bands.sr5, i, h.m.sr_avg5 != null ? Math.round(h.m.sr_avg5) : '—')}/${c(bands.srYr, i, h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—')}</td>` +
       `<td>${c(bands.pstep, i, pstepTxt)}</td>` +
       `<td>${c(bands.days, i, h.m.days_real != null ? `${h.m.days_real}d` : '—')}</td>` +
       `<td>${c(bands.post, i, h.m.post_adj != null ? h.m.post_adj.toFixed(1) : '—')}</td>` +
@@ -2461,9 +2355,9 @@ function fullRaceGridHtml(r) {
   }).join('');
   const legend = `<div class="grid-legend"><span class="legend">${hv('best', 'best')} ${hv('mid', '2nd-3rd')} <span class="hv">4th-6th</span> ${hv('worst', '7th+')} in each column</span><span class="slidetip">Slide sideways for more columns →</span></div>`;
   return `<div class="sec-label" data-sec="grid">Full Race Grid</div>${compareHtml(r)}${legend}<div class="slidebox"><div class="grid-wrap slide"><table class="frg pin3">
-    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Time L3<span class="s">new → old</span></th><th>Post<span class="s">last 3</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Last 5 Fin<span class="s">new → old</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Fastest SR (Yr)</th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Trend</th></tr></thead>
+    <thead><tr><th class="cmp-cell" title="Tick 2 or 3 horses to compare them head to head">vs</th><th>PP</th><th>Horse</th><th>Data Rtg</th><th>Adj Avg Mile<span class="s">last 5</span></th><th>Time L3<span class="s">new → old</span></th><th>Post<span class="s">last 3</span></th><th>Opening ¼<span class="s">last 3</span></th><th>Pos ¼<span class="s">last 3</span></th><th>Middle Race<span class="s">last 3</span></th><th>Pos ¾<span class="s">last 3</span></th><th>Closing ¼<span class="s">last 3</span></th><th>Last 5 Fin<span class="s">new → old</span></th><th>Yr W/T3%</th><th>Life W%</th><th>Yr/Life Mark</th><th>Avg/Best SR<span class="s">last 5 / year</span></th><th>Purse Step</th><th>Days Off</th><th>Post Rtg</th><th>Beaten L5</th><th>Trend</th></tr></thead>
     <tbody>${rows}</tbody></table></div></div>
-    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Post</b> is the post he left from in each of those starts (not shaded, since the best post depends on the track). Read across one line and it is one race: post, opening ¼, position at the ¼, middle, position at the ¾, closing ¼; a dash means the program didn't print that number. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved. Horses are listed in our ranked order. Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
+    <details class="grid-note gridhelp"><summary>How to read this table</summary><b>Last 5 Fin</b> is the horse's last five finishing positions, newest first, with a dash where the program's line didn't give one; it is shaded on the five-race average, so the colour still scans the way the other columns do. <b>Time L3, Opening ¼, Middle Race and Closing ¼</b> each print the horse's last three timed starts, newest on top, in the size-adjusted numbers the engine uses; each cell is shaded on the average of those same three. Broken and DNF lines are left out of the timing (a break times a partial mile), so a horse's three timed starts are not always his three most recent races. <b>Post</b> is the post he left from in each of those starts (not shaded, since the best post depends on the track). Read across one line and it is one race: post, opening ¼, position at the ¼, middle, position at the ¾, closing ¼; a dash means the program didn't print that number. <b>Pos ¼</b> and <b>Pos ¾</b> are where he actually sat at the first and third calls in those same three starts, so a closing quarter can be read against the ground he had to make up. <b>Adj Avg Mile</b> is his average size-adjusted mile over the last 5 timed starts — a wider base than the three times beside it. <b>Avg/Best SR</b> is his average speed figure over his last 5 starts, leaving out breaks and qualifiers, then his best figure this year. The pros and cons use a last-4 average, so they can read a point or two different. Middle Race is the 1/4-to-3/4-pole stretch. Beaten is a plain average over the last 5 real starts (separate from the scoring engine's own windows). Yr/Life Mark is this-year / lifetime best mile (colored using the track-size-adjusted version for a fair comparison across horses). Driver/Trainer stay color-only elsewhere on the page — raw numbers aren't repeated here. ML is in the ML vs Our Line section below. Data Rtg is raw data only — speed figures plus opening/middle/closing quarter times, no model involved. Horses are listed in our ranked order. Trend is a dot: green improving, yellow steady, red declining, orange falling off a cliff (needs a sharp drop in both speed figures and finish position, so it's rare). Post Rtg is the track's post-position win index, adjusted for the horse's own opening-quarter speed — a fast-opening horse in an outside post isn't penalized as hard as a slow-opening one in that same post. The small tag next to a horse's name (Leader/Pocket/1st-Over/Closer) is the same projected trip role as the "How We See It Playing Out" section below.</details>`;
 }
 // v40: "ML vs Our Line" — every horse's morning line next to our own fair-odds line, with the line itself
 // colored green when we rate the horse stronger than the market (our decimal odds shorter than ML's) or
@@ -3095,7 +2989,6 @@ function syncGradedRace(n) {
 }
 function renderPoolStatusEl() {
   const el = $('#poolStatus'); if (el) el.textContent = poolStatusLine();
-  renderLearnStatus();
 }
 
 // ---------------- render: record ----------------
@@ -3355,17 +3248,12 @@ function methodHtml() {
   <p><b>Default weights</b>: ${wt}. Your settings multiply these (2× doubles a weight, Off sets it to zero); the race-shape bonuses and penalties scale the same way. <b>Bold</b> pros and cons are each horse's 1–2 biggest factors.</p></details>`;
 }
 function renderSettings() {
-  return `<div class="cardhead"><div><h1>Settings</h1><div class="sub">Put more or less weight on what you trust. Every race re-ranks with your settings, and they stay in this browser — a friend's phone keeps their own. <span id="wbadge2">${weightsBadge()}</span></div></div>
+  return `<div class="cardhead"><div><h1>Settings</h1><div class="sub">Put more or less weight on what you trust. Every race re-ranks with your settings. They stay in this browser, and every other browser opens on Normal. <span id="wbadge2">${weightsBadge()}</span></div></div>
     <div class="row"><button class="btn small" data-act="reset-weights">Back to normal</button></div></div>
   <div class="panel" style="margin-top:12px"><h3>Look</h3>
     <div class="row"><div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']].map(([v, l]) => `<button data-themeset="${v}" class="${(S.prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <p class="note">Auto follows your phone or computer's own light/dark setting — handy for checking picks at the track after dark.</p></div>
   ${tuneHtml()}
-  <div class="panel" style="margin-top:12px"><h3>Share your settings</h3>
-    <div class="row"><label class="note" for="shareName">Your name (optional, shown to whoever opens the link)</label></div>
-    <div class="row"><input id="shareName" class="txt" maxlength="24" value="${esc(S.prefs.shareName)}" placeholder="e.g. Marshall"><button class="btn primary" data-act="share">Copy share link</button></div>
-    <p class="note" id="shareOut">Friends who open the link get asked whether to use your weights. Their own settings stay put unless they say yes.</p>
-    <div class="row"><input id="pasteLink" class="txt" placeholder="Got a link from a friend? Paste it here"><button class="btn" data-act="use-link">Load their weights</button></div></div>
   <div class="panel" style="margin-top:12px"><h3>Email</h3>
     <div class="row"><label class="note" for="emailTo">Send-to address(es) for Email PDF — separate with commas (used when your browser opens an email draft)</label></div>
     <div class="row"><input id="emailTo" class="txt" type="email" multiple value="${esc(S.prefs.emailTo)}" placeholder="you@example.com, friend@example.com"><button class="btn" data-act="save-email">Save</button><span class="note" id="emailSaved"></span></div></div>
@@ -3373,48 +3261,9 @@ function renderSettings() {
     <div class="row"><div class="seg" role="group" aria-label="Morning line blend">${[[0, 'Off'], [25, 'Light'], [50, 'Normal'], [65, 'Heavy']].map(([v, l]) => `<button data-blend="${v}" class="${(S.prefs.mlBlend ?? ML_BLEND * 100) === v ? 'on' : ''}">${l}${v ? ` ${v}%` : ''}</button>`).join('')}</div></div>
     <p class="note">The line-maker sees things the past lines don't, so the ranking blends our numbers with the morning line. <b>Our line</b> and the good and poor value tags always compare our numbers alone — that's what makes them a second opinion.</p>
     <label class="row note" style="margin-top:10px"><input type="checkbox" data-act="toggle-livedrift" ${S.prefs.liveDrift === false ? '' : 'checked'}> Flag live-odds movement as a pro/con — once you've typed live odds in twice for a horse, a real drift from the first reading to the latest shows up as "Drifting" or "Taking money". Only shows up for a race once you've actually entered live odds there.</label></div>
-  <div style="margin-top:12px">${learningHtml()}</div>
   <div style="margin-top:12px">${methodHtml()}</div>`;
 }
 
-// ---------------- share links ----------------
-function shareUrl() {
-  const w = Object.entries(S.mult).filter(([, v]) => v !== 1).map(([k, v]) => `${k}:${v}`).join(',');
-  const q = new URLSearchParams();
-  q.set('w', w || 'normal');
-  if (S.prefs.shareName) q.set('n', S.prefs.shareName);
-  return `${DESK ? SITE : location.origin + location.pathname}?${q.toString()}`;
-}
-async function shareSettings() {
-  const url = shareUrl();
-  const title = `${S.prefs.shareName ? S.prefs.shareName + "'s" : 'My'} Harness Handicapper weights`;
-  try {
-    if (navigator.share && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ title, text: weightsText(), url }); return; }
-  } catch { /* user closed the share sheet */ }
-  let ok = false;
-  try { await navigator.clipboard.writeText(url); ok = true; } catch { /* clipboard blocked */ }
-  const el = $('#shareOut');
-  if (el) el.innerHTML = `${ok ? 'Copied! ' : ''}<a href="${esc(url)}">${esc(url)}</a>`;
-  else alert((ok ? 'Link copied:\n' : 'Share this link:\n') + url);
-}
-function readSharedFromUrl(search = location.search) {
-  const q = new URLSearchParams(search);
-  const w = q.get('w');
-  if (!w) return;
-  const mult = { ...DEFAULT_MULT };
-  if (w !== 'normal') {
-    for (const part of w.split(',')) {
-      const [k, v] = part.split(':');
-      const x = parseFloat(v);
-      if (k in DEFAULT_MULT && isFinite(x)) mult[k] = Math.max(0, Math.min(3, Math.round(x * 4) / 4));
-    }
-  }
-  S.shared = { mult, name: (q.get('n') || '').slice(0, 24) };
-}
-function clearSharedUrl() {
-  S.shared = null;
-  try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* ignore */ }
-}
 // v87 (Marshall, Dec 28): a weekly nudge to download the record, which lives only in this browser. Shows when there
 // are results since the last download and that was a week or more ago; it can be put off a day at a time.
 const WEEK = 7 * 864e5;
@@ -3425,15 +3274,6 @@ function backupBanner() {
   const when = P.bkAt ? `Last download ${new Date(P.bkAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${fresh} race${fresh === 1 ? '' : 's'} since.` : `${n} graded race${n === 1 ? '' : 's'}, not downloaded from this browser yet.`;
   return `<div class="bkbar" role="status"><div><b>Time for your weekly record download.</b> <span>${when}</span></div>
     <div class="row"><button class="btn small primary" data-act="export">Download record</button><button class="btn small" data-act="bk-later">Remind me tomorrow</button></div></div>`;
-}
-function sharedBanner() {
-  return backupBanner() + shareBar();
-}
-function shareBar() {
-  if (!S.shared) return '';
-  const who = S.shared.name ? `${esc(S.shared.name)}'s` : 'Shared';
-  return `<div class="sharebar"><div><b>${who} weights:</b> ${esc(weightsText(S.shared.mult))}</div>
-    <div class="row"><button class="btn small primary" data-act="use-shared">Use these</button><button class="btn small" data-act="dismiss-shared">Keep mine</button></div></div>`;
 }
 
 // ---------------- print / PDF ----------------
@@ -3722,7 +3562,7 @@ function render() {
   const route = hash.replace(/^#\/?/, '');
   const show = (html, navKey) => {
     upload.hidden = true; view.hidden = false;
-    view.innerHTML = (navKey === 'card' || navKey === 'record' ? sharedBanner() : shareBar()) + html;
+    view.innerHTML = (navKey === 'card' || navKey === 'record' ? backupBanner() : '') + html;
     if (navKey) nav.querySelector(`[data-nav="${navKey}"]`)?.classList.add('on');
     if (S._floatHeadBar) { S._floatHeadBar.classList.remove('show'); S._floatHeadBar.dataset.src = ''; }
     if (S._miniBar) { S._miniBar.classList.remove('show'); S._miniBar.dataset.src = ''; }
@@ -3733,7 +3573,7 @@ function render() {
   if (route === 'record') return show(renderRecord(), 'record');
   if (route === 'tracks') return show(renderTracks(), 'tracks');
   if (!S.key) {
-    upload.hidden = false; view.hidden = !S.shared; view.innerHTML = sharedBanner();
+    upload.hidden = false; const nag = backupBanner(); view.hidden = !nag; view.innerHTML = nag;
     renderRecent(); return;
   }
   if (route === 'picks') return show(renderPicks(), 'picks');
@@ -3789,12 +3629,6 @@ document.addEventListener('click', (e) => {
     saveState(); render();
     return;
   }
-  if (act === 'use-link') {
-    const v = ($('#pasteLink') || {}).value || '';
-    try { readSharedFromUrl(new URL(v.trim()).search); } catch { alert("That doesn't look like a share link."); return; }
-    if (!S.shared) { alert("That link doesn't have any weights in it."); return; }
-    render(); window.scrollTo(0, 0); return;
-  }
   if (act === 'open-data') { e.preventDefault(); DESK && DESK.invoke('open_folder', { folder: '' }).catch((x) => alert(String(x))); return; }
   if (t.dataset.ytday != null) { if (location.hash === '#/yt') render(); else location.hash = '#/yt'; return; }
   if (t.dataset.ytkind || t.dataset.ytshape || t.dataset.ythorse) { ytDraftClick(t); return; }
@@ -3826,9 +3660,6 @@ document.addEventListener('click', (e) => {
   if (act === 'live-clear') { const n = +t.dataset.n; if (S.st.live) delete S.st.live[n]; if (S.st.liveOpen) delete S.st.liveOpen[n]; saveState(); rescoreAll(); render(); return; }
   if (t.dataset.blend !== undefined) { S.prefs.mlBlend = +t.dataset.blend; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return; }
   if (t.dataset.themeset !== undefined) { S.prefs.theme = t.dataset.themeset; LS.set(PREF_KEY, S.prefs); applyTheme(); render(); return; }
-  if (act === 'learn-use') { S.prefs.learnUse = t.checked; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return; }
-  if (act === 'learn-freeze') { S.prefs.learnFreeze = t.checked; LS.set(PREF_KEY, S.prefs); render(); return; }
-  if (act === 'learn-now') { runLearning(); return; }
   if (act === 'toggle-base') { S.prefs.baseAuto = t.checked; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return; }
   if (act === 'toggle-season') { S.prefs.season = t.checked; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return; }
   if (act === 'toggle-livedrift') { S.prefs.liveDrift = t.checked; LS.set(PREF_KEY, S.prefs); if (S.key) rescoreAll(); render(); return; }
@@ -3890,14 +3721,6 @@ document.addEventListener('click', (e) => {
   } else if (act === 'print') {
     closeExport(); buildPrint(); document.documentElement.dataset.theme = 'light';
     addEventListener('afterprint', applyTheme, { once: true }); window.print();
-  } else if (act === 'share') {
-    const nm = $('#shareName');
-    if (nm) { S.prefs.shareName = nm.value.trim().slice(0, 24); LS.set(PREF_KEY, S.prefs); }
-    shareSettings();
-  } else if (act === 'use-shared') {
-    const m = S.shared.mult; clearSharedUrl(); applyMult(m);
-  } else if (act === 'dismiss-shared') {
-    clearSharedUrl(); render();
   } else if (act === 'parse-results') {
     const text = $('#pasteBox').value;
     // v60: an OffTrackBetting.com results page (select all → copy) brings the payouts along with the order
@@ -3931,7 +3754,7 @@ document.addEventListener('click', (e) => {
     }
     saveState(); S.pasted = null; location.hash = '#/record'; render();
     if (S.card) rescoreAll();
-    scheduleLearning(300);
+    schedulePool(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
   } else if (act === 'yt-open') { openYt();
   } else if (act === 'yt-add') { ytAddDraft();
@@ -3954,12 +3777,12 @@ document.addEventListener('click', (e) => {
   } else if (act === 'clear-race') {
     const n = +t.dataset.n;
     if (confirm(`Clear the result for race ${n}? The finish and any imported payouts go; what you played stays ticked.`)) {
-      clearRace(n); saveState(); if (S.card) rescoreAll(); scheduleLearning(300); render();
+      clearRace(n); saveState(); if (S.card) rescoreAll(); schedulePool(300); render();
     }
   } else if (act === 'clear-card') {
     const nres = (S.card ? S.card.races : []).filter((r) => (S.st.results[r.number] || []).some(Boolean)).length;
     if (confirm(`Clear all ${nres} result${nres === 1 ? '' : 's'} on this card? Finishes and imported payouts go; what you played stays ticked. This can't be undone.`)) {
-      clearCard(); saveState(); if (S.card) rescoreAll(); scheduleLearning(300); render();
+      clearCard(); saveState(); if (S.card) rescoreAll(); schedulePool(300); render();
     }
   } else if (act === 'export') {
     const blob = buildExport();
@@ -4005,7 +3828,7 @@ document.addEventListener('change', async (e) => {
     arr[+t.dataset.pos] = t.value ? +t.value : null;
     S.st.results[n] = arr;
     if (arr.some(Boolean)) { gradePick(n); syncGradedRace(n); } else ungradePick(n);
-    saveState(); render(); scheduleLearning(); scheduleCardRescore();
+    saveState(); render(); schedulePool(); scheduleCardRescore();
   }
   if (t.dataset.played) {
     const n = +t.dataset.n; S.st.played = S.st.played || {}; const p = S.st.played[n] = S.st.played[n] || {};
@@ -4058,7 +3881,7 @@ document.addEventListener('change', async (e) => {
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
       repairDates(); repairSizes();
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
-      render(); scheduleLearning(300);
+      render(); schedulePool(300);
     } catch { alert("That file isn't a Harness Handicapper record."); }
   }
 });
@@ -4119,11 +3942,10 @@ function applyMult(m) {
   S.prefs = { ...S.prefs, ...LS.get(PREF_KEY, {}) };
   if (!(S.prefs.blendV >= 101)) { if ([35, 50].includes(S.prefs.mlBlend)) delete S.prefs.mlBlend; else if (S.prefs.mlBlend === 20) S.prefs.mlBlend = 25; S.prefs.blendV = 101; LS.set(PREF_KEY, S.prefs); }   // v101: Normal is now 50%
   applyTheme();
-  readSharedFromUrl();
+  if (new URLSearchParams(location.search).has('w')) try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* old share link: open on normal weights */ }
   repairDates();
   repairSizes();
   pruneCards();
-  S.learned = LS.get(LEARN_KEY, null);
   const cards = LS.get(CARDS_KEY, {});
   const keys = Object.keys(cards).sort((a, b) => cards[b].savedAt - cards[a].savedAt);
   const last = LS.get('hh:open', null);
@@ -4132,5 +3954,5 @@ function applyMult(m) {
   render();
   // catch up if results were entered since the last fit (or on another version); also always refreshes
   // the shared pool (v22: post-index + cross-night Trends) even for a fresh card with 0 local results yet
-  scheduleLearning(1500);
+  schedulePool(1500);
 })();

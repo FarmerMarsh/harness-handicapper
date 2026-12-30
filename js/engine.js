@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=105';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=106';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -392,6 +392,9 @@ export function horseMetrics(h, race, today, year) {
   const timed5 = real5.filter((p) => !p.brk && !p.dnf);
   const mk5 = timed5.filter((p) => p.horse_time).map((p) => adj(p, 'horse_time'));
   m.avg_mark5 = mk5.length ? mean(mk5) : null;
+  // v106 (Marshall, Dec 30): average speed figure over the same starts, for the grid's Avg/Best SR column. Display only.
+  const sr5 = timed5.filter((p) => p.sr).map((p) => p.sr);
+  m.sr_avg5 = sr5.length ? mean(sr5) : null;
   const oq5 = timed5.filter((p) => p.open_q).map((p) => adj(p, 'open_q', 0.25));
   m.avg_open5 = oq5.length ? mean(oq5) : null;
   const cq5 = timed5.filter((p) => p.last_q).map((p) => adj(p, 'last_q', 0.25));
