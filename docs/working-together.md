@@ -23,9 +23,9 @@ Everything on the site is saved inside one browser on one computer. Nothing move
 
 | Moving | How |
 |---|---|
-| Marked bets, news and video notes | YT Picks > Save marked bets, then Load marked bets on the other computer. Bet IDs, locks and called times go with them |
-| Results, scratches, payouts and saved picks | Record > Full export, then import that file on the Record page of the other computer |
-| Programs (the PDFs) | Load the PDF on each computer |
+| News and video notes (and marked bets, if that's all you need) | YT Picks > Save marked bets, then Load marked bets on the other computer. Bet IDs, locks and called times go with them |
+| Everything: marked bets, results, scratches, payouts, saved picks and recent programs | Record > Full export, then import that file on the Record page of the other computer |
+| Programs | From Version 125 the Full export carries the last 14 days of programs, and importing it opens the recent ones. Older days: load the PDF |
 
 - Importing the same file twice is safe. What is already on the computer wins, the file fills in the rest, and scratches from both are kept. The site says how many races it added and lists any race where the two finishes differ.
 - **Mark a card's bets on one computer.** If the first picks export was made there, save the marked bets after that export, so the IDs and times go along.
