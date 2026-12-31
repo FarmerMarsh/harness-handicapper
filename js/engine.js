@@ -1,5 +1,5 @@
 // Scoring engine — port of engine.py. Points formula + simulation + plays + pros/cons.
-import { fmtTime, pgmLabel, betNum } from './parse.js?v=120';
+import { fmtTime, pgmLabel, betNum } from './parse.js?v=121';
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);   // v61: coupled entries (101 → "1A") in any text we build
 
 // seconds slower than a mile track; quarters get 1/4 of this
@@ -1220,7 +1220,8 @@ export function bigPools(card) {
 // Multi-race wagers listed in the program header, e.g. "50 CENT PICK 4 (1-2-3-4)".
 // v94 (Marshall, Dec 29): minimums for tracks whose program prints none. v95: also used for the bets suggested on race
 // pages (his call). Pick 4 is his best guess; no Western card on hand printed it. Races already graded keep their cost.
-export const TRACK_MINS = [[/^Western Fair/i, { exacta: 1, trifecta: 0.2, superfecta: 0.2, high5: 0.2, dd: 1, pick3: 1, pick4: 0.2, pick5: 0.2 }]];
+export const TRACK_MINS = [[/^Western Fair/i, { exacta: 1, trifecta: 0.2, superfecta: 0.2, high5: 0.2, dd: 1, pick3: 1, pick4: 0.2, pick5: 0.2 }],
+  [/dover/i, { exacta: 1, trifecta: 1, superfecta: 0.5 }]];   // v121 (Marshall, Dec 31)
 export const trackMins = (track) => (TRACK_MINS.find(([re]) => re.test(track || '')) || [, {}])[1];
 export function multiRaceBets(card) {
   const mins = trackMins(card.track);
@@ -1704,11 +1705,11 @@ function prosCons(h, hs, race, year) {
   [r, k] = rankOf(h, hs, 'avg_mark', false);
   if (r === 1) P(`Fastest avg mile in field (${fmtTime(m.avg_mark)} adj)`, 3, 'Speed');
   [r, k] = rankOf(h, hs, 'close_q', false);
-  if (r === 1) P(`Best closer: last 1/4 avg ${m.close_q.toFixed(1)} (best ${m.close_best.toFixed(1)})`, 3, 'Trip/Post');
-  else if (r === 2) P(`Strong closer: last 1/4 avg ${m.close_q.toFixed(1)} — behind only ${joinAnd(rivalNames(h, hs, 'close_q', false, 1))}`, 2, 'Trip/Post');
-  else if (r && r === k && k >= 4) C(`Weakest finisher: last 1/4 avg ${m.close_q.toFixed(1)} — behind ${joinAnd(rivalNames(h, hs, 'close_q', false, 2))}`, 3, 'Trip/Post');
+  if (r === 1) P(`Best closer: last 1/4 avg ${fmtTime(m.close_q)} (best ${fmtTime(m.close_best)})`, 3, 'Trip/Post');
+  else if (r === 2) P(`Strong closer: last 1/4 avg ${fmtTime(m.close_q)} — behind only ${joinAnd(rivalNames(h, hs, 'close_q', false, 1))}`, 2, 'Trip/Post');
+  else if (r && r === k && k >= 4) C(`Weakest finisher: last 1/4 avg ${fmtTime(m.close_q)} — behind ${joinAnd(rivalNames(h, hs, 'close_q', false, 2))}`, 3, 'Trip/Post');
   if (m.open_pos != null) {
-    const oq = m.open_q != null ? ` (opens in ${m.open_q.toFixed(1)})` : '';
+    const oq = m.open_q != null ? ` (opens in ${fmtTime(m.open_q)})` : '';
     if (m.leave_n >= 2 && m.leave_t != null && m.leave_t >= 0.5) P(`Gate speed: 1st–3rd at the 1/4 in ${m.leave_hits} of last ${m.leave_n}${oq}`, m.leave_t >= 0.8 ? 3 : 2, 'Trip/Post');
     else if (m.leave_n >= 2 && m.leave >= 0.6 && m.leave_t < 0.5) C(`Leaver stuck with ${m.second_tier ? 'the second tier' : 'post ' + m.post_no} — hard to make the front tonight`, 2, 'Trip/Post');
     else if (m.open_pos <= 2.0) P(`Gate speed: avg ${m.open_pos.toFixed(1)} at the 1/4${oq}`, 2, 'Trip/Post');

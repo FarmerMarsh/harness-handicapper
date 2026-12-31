@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=120';
+import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=121';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,17 +8,18 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=120';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=120';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=120';
-import { zip } from './kit.js?v=120';
-import { obsConnect, obsScenes } from './obs.js?v=120';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=120';
-import { cardCalls } from './calls.js?v=120';
-import { pagesToPdf } from './pdf.js?v=120';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=120';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=120';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=120';
+} from './engine.js?v=121';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=121';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=121';
+import { zip } from './kit.js?v=121';
+import { rawFacts } from './raw.js?v=121';
+import { obsConnect, obsScenes } from './obs.js?v=121';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=121';
+import { cardCalls } from './calls.js?v=121';
+import { pagesToPdf } from './pdf.js?v=121';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=121';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=121';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=121';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -37,7 +38,7 @@ function idbOpen() {
 }
 function idbAll(db) {
   return new Promise((res, rej) => {
-    const st = db.transaction('kv').objectStore('kv'), ks = st.getAllKeys(), vs = st.getAll();   // v88: one read, not one per key
+    const upTo = IDBKeyRange.upperBound('raw:', true), st = db.transaction('kv').objectStore('kv'), ks = st.getAllKeys(upTo), vs = st.getAll(upTo);   // v88: one read, not one per key
     vs.onsuccess = () => res(new Map(ks.result.map((k, i) => [k, vs.result[i]])));
     ks.onerror = () => rej(ks.error); vs.onerror = () => rej(vs.error);
   });
@@ -45,6 +46,22 @@ function idbAll(db) {
 function idbWrite(k, v) {
   if (!IDB) { try { if (v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } return; }
   try { const st = IDB.transaction('kv', 'readwrite').objectStore('kv'); if (v === undefined) st.delete(k); else st.put(v, k); } catch (e) { console.error(e); }
+}
+// v121 (Marshall, Dec 31): every horse's raw facts, kept with the graded races so new ideas can be tested on old ones. Saved
+// under raw:<card>, which is never read when the site opens; only the full export looks at them
+const RAW_PREFIX = 'raw:', RAW_DONE = new Set();
+function rawAll() {
+  if (!IDB) return Promise.resolve(new Map());
+  return new Promise((res) => {
+    try {
+      const range = IDBKeyRange.bound(RAW_PREFIX, `${RAW_PREFIX}\uffff`), st = IDB.transaction('kv').objectStore('kv'), ks = st.getAllKeys(range), vs = st.getAll(range);
+      vs.onsuccess = () => res(new Map(ks.result.map((k, i) => [k.slice(RAW_PREFIX.length), vs.result[i]]))); vs.onerror = ks.onerror = () => res(new Map());
+    } catch { res(new Map()); }
+  });
+}
+function keepRaw(key, card, st) {
+  if (!IDB || !card || RAW_DONE.has(key) || !Object.values((st || {}).results || {}).some((f) => (f || []).some(Boolean))) return;
+  RAW_DONE.add(key); idbWrite(RAW_PREFIX + key, rawFacts(card));
 }
 async function storageInit() {
   try {
@@ -62,6 +79,8 @@ async function storageInit() {
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('hh:')) MEM.set(k, JSON.parse(localStorage.getItem(k))); } } catch { /* blocked */ }
   }
   migrateCards();
+  for (const k of LS.keys(CARD_PREFIX)) { const c = getCard(k.slice(CARD_PREFIX.length)); if (fixTimes(c)) LS.set(k, c); }   // v121: times in fifths
+  for (const k of LS.keys(CARD_PREFIX)) { const key = k.slice(CARD_PREFIX.length); keepRaw(key, LS.peek(k, null), LS.peek(stateKey(key), null)); }
 }
 // v88: goes up whenever anything a pick could depend on is saved; what's remembered between pages is keyed on it
 let REV = 0;
@@ -909,7 +928,7 @@ function renderTrends() {
   </tbody></table>`;
   // v27 (Marshall): "no winner has opened slower than X" generalized to every scored factor — the actual
   // lowest/highest raw value seen among tonight's winners, not a rank-based hit-rate like the table above.
-  const fmtRaw = (v, unit) => v == null ? '—' : unit === 'win%' ? `${Math.round(v)}%` : unit === 'days' ? `${Math.round(v)}` : unit === 'UDR' || unit === 'score' ? v.toFixed(3) : `${Math.round(v * 10) / 10}`;
+  const fmtRaw = (v, unit) => v == null ? '—' : unit === 'win%' ? `${Math.round(v)}%` : unit === 'days' ? `${Math.round(v)}` : unit === 'UDR' || unit === 'score' ? v.toFixed(3) : unit === 'sec' ? fmtTime(v) : `${Math.round(v * 10) / 10}`;
   const rangeHtml = t.rangeRows.length ? `<table class="rec" style="margin-top:8px"><thead><tr><th>Stat</th><th>Lowest (winner)</th><th>Highest (winner)</th><th>Unit</th><th>n</th></tr></thead><tbody>
     ${t.rangeRows.map((r) => `<tr><td>${esc(r.label)}</td><td>${fmtRaw(r.lo, r.unit)}</td><td>${fmtRaw(r.hi, r.unit)}</td><td class="muted">${esc(r.unit)}</td><td>${r.n}</td></tr>`).join('')}
   </tbody></table>` : `<p class="note">Needs 3+ graded races entered since this update before a range shows up here.</p>`;
@@ -1089,13 +1108,14 @@ function noteTrack(card) {
   books[name] = b;
   if (JSON.stringify(b) !== was) LS.set(TRACKS_KEY, books);   // re-opening a program usually teaches nothing new
 }
-const saveState = () => { LS.set(stateKey(S.key), S.st); scheduleBackup(); };
-function buildExport() {
+const saveState = () => { LS.set(stateKey(S.key), S.st); keepRaw(S.key, S.card, S.st); scheduleBackup(); };
+async function buildExport() {
+  const raw = await rawAll();
   const cards = LS.get(CARDS_KEY, {});
   const out = { exported: new Date().toISOString(), cards: {}, tracks: LS.get(TRACKS_KEY, {}) };
   for (const [k, st] of allStates()) {
     const { ytUnit: _, ...state } = st;   // v97 (Marshall, Dec 29): units belong to the YouTube export only
-    out.cards[k] = { track: cards[k]?.track || k.split('|')[0], date: cards[k]?.date || k.split('|')[1] || '', state };
+    out.cards[k] = { track: cards[k]?.track || k.split('|')[0], date: cards[k]?.date || k.split('|')[1] || '', state, ...(raw.has(k) ? { raw: raw.get(k) } : {}) };
   }
   return new Blob([JSON.stringify(out)], { type: 'application/json' });   // v119: no line breaks, about half the size
 }
@@ -1106,7 +1126,7 @@ async function fullExport() {
   ov.el.addEventListener('click', (e) => { if (e.target.closest('[data-fxclose]')) { ov.close(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } });
   let url = null; await new Promise((r) => setTimeout(r, 30));
   try {
-    const blob = buildExport(), d = new Date(), name = `harness-record-${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}.json`, n = resultCount(), size = `${(blob.size / 1048576).toFixed(1)} MB`;
+    const blob = await buildExport(), d = new Date(), name = `harness-record-${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}.json`, n = resultCount(), size = `${(blob.size / 1048576).toFixed(1)} MB`;
     const what = `<p class="note">${n.toLocaleString('en-US')} graded races, ${size}. File name: <b>${esc(name)}</b></p>`, done = () => { Object.assign(S.prefs, { bkAt: Date.now(), bkN: n, bkSnooze: 0 }); LS.set(PREF_KEY, S.prefs); render(); };
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser not to clear this site's storage on its own
     if (DESK) { const path = await saveBlob(blob, name, 'export'); done(); box(`${what}<p class="note">Saved to ${esc(path)}</p><div class="row">${shut}</div>`); return; }
@@ -1124,7 +1144,7 @@ const two2 = (x) => String(x).padStart(2, '0');
 function scheduleBackup() {
   if (!(window.__TAURI__ && window.__TAURI__.core)) return;
   clearTimeout(S._bk);
-  S._bk = setTimeout(() => { deskSave(buildExport(), 'harness-record-backup.json', 'export').catch(() => {}); }, 8000);
+  S._bk = setTimeout(async () => { deskSave(await buildExport(), 'harness-record-backup.json', 'export').catch(() => {}); }, 8000);
 }
 
 // ---------------- grading ----------------
@@ -2524,20 +2544,20 @@ function meetingsFor(r, pgms) {
 // only, using the same direction per metric the grid uses (dir 1 = higher is better, -1 = lower).
 const CMP_METRICS = [
   { k: 'Data Rtg', dir: 1, q: (v) => Math.round(v), v: (h) => h.dataPower, f: (h) => (h.dataGrade ? `<b class="frg-grade grade-${h.dataGrade}">${h.dataGrade}</b> ${h.dataPower ?? '—'}` : (h.dataPower ?? '—')) },
-  { k: 'Adj Avg Mile', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark5, f: (h) => fmtTime(h.m.avg_mark5) || '—' },
-  { k: 'Time L3', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mark3, f: (h) => timeStack(h.m.marks3, fmtTime) },
+  { k: 'Adj Avg Mile', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.avg_mark5, f: (h) => fmtTime(h.m.avg_mark5) || '—' },
+  { k: 'Time L3', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.avg_mark3, f: (h) => timeStack(h.m.marks3, fmtTime) },
   { k: 'Post', dir: 0, v: () => null, f: (h) => timeStack(h.m.posts3, String) },
-  { k: 'Opening ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_open3, f: (h) => timeStack(h.m.opens3, q1) },
+  { k: 'Opening ¼', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.avg_open3, f: (h) => timeStack(h.m.opens3, q1) },
   { k: 'Pos ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos14, f: (h) => timeStack(h.m.pos14_3, posFmt) },
-  { k: 'Middle Race', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_mid3, f: (h) => timeStack(h.m.mids3, q1) },
+  { k: 'Middle Race', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.avg_mid3, f: (h) => timeStack(h.m.mids3, q1) },
   { k: 'Pos ¾', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_pos34, f: (h) => timeStack(h.m.pos34_3, posFmt) },
-  { k: 'Closing ¼', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_close3, f: (h) => timeStack(h.m.closes3, q1) },
+  { k: 'Closing ¼', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.avg_close3, f: (h) => timeStack(h.m.closes3, q1) },
   { k: 'Last 5 Fin', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.avg_fin5, f: (h) => finSeq(h) },
   { k: 'Year Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_win : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_win) : '—') },
   { k: 'Year Top 3 %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.yr_starts >= 3 ? h.m.yr_top3 : null), f: (h) => (h.m.yr_starts >= 3 ? pct0(h.m.yr_top3) : '—') },
   { k: 'Life Win %', dir: 1, q: (v) => Math.round(v * 100), v: (h) => (h.m.life_starts >= 5 ? h.m.life_win : null), f: (h) => (h.m.life_starts >= 5 ? pct0(h.m.life_win) : '—') },
-  { k: 'Year Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.yr_mark_adj, f: (h) => fmtTime(h.m.yr_mark) || '—' },
-  { k: 'Life Mark', dir: -1, q: (v) => Math.round(v * 10) / 10, v: (h) => h.m.life_mark_adj, f: (h) => fmtTime(h.m.life_mark) || '—' },
+  { k: 'Year Mark', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.yr_mark_adj, f: (h) => fmtTime(h.m.yr_mark) || '—' },
+  { k: 'Life Mark', dir: -1, q: (v) => Math.round(v * 5) / 5, v: (h) => h.m.life_mark_adj, f: (h) => fmtTime(h.m.life_mark) || '—' },
   { k: 'Avg SR (L5)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_avg5, f: (h) => (h.m.sr_avg5 != null ? Math.round(h.m.sr_avg5) : '—') },
   { k: 'Best SR (Yr)', dir: 1, q: (v) => Math.round(v), v: (h) => h.m.sr_best_year, f: (h) => (h.m.sr_best_year != null ? Math.round(h.m.sr_best_year) : '—') },
   { k: 'Purse Step', dir: -1, q: (v) => Math.round(v), v: (h) => h.m.purse_step, f: (h) => (h.m.purse_step == null ? '—' : `${h.m.purse_step >= 0 ? '+' : '-'}$${Math.abs(Math.round(h.m.purse_step)).toLocaleString()}`) },
@@ -2685,7 +2705,7 @@ function finSeq(h) {
 // v79 (Marshall, Dec 23): the timing columns print their last three starts stacked, newest on top, instead of
 // one average. fmt turns each value into text; the cell is shaded on the mean of the same three, so the colour
 // always matches the numbers shown.
-const q1 = (v) => (v == null ? '—' : (+v).toFixed(1));
+const q1 = (v) => (v == null ? '—' : fmtTime(+v));   // v121: quarters in fifths, like the program
 const posFmt = (v) => (v == null ? '–' : v === 1 ? `<b class="fin-win">1</b>` : String(v));
 function timeStack(vals, fmt) {
   if (!vals || !vals.some((v) => v != null)) return '—';
@@ -4339,9 +4359,9 @@ document.addEventListener('change', async (e) => {
     try {
       const data = JSON.parse(await t.files[0].text());
       if (data.kind === 'marked-bets') { alert(ytLoad(data)); render(); return; }
-      const sum = { races: 0, cards: 0, clash: [] };
+      const sum = { races: 0, cards: 0, clash: [] }, have = await rawAll();
       for (const [k, v] of Object.entries(data.cards || {})) {
-        const cur = LS.get(stateKey(k), null), got = addSaved(cur, v.state || {}); LS.set(stateKey(k), got.st);
+        const cur = LS.get(stateKey(k), null), got = addSaved(cur, v.state || {}); LS.set(stateKey(k), got.st); if (v.raw && !have.has(k)) idbWrite(RAW_PREFIX + k, v.raw);
         sum.races += got.added; if (got.added && !cur) sum.cards++; for (const x of got.clash) sum.clash.push(`${k.split('|')[0]}, ${k.split('|')[1]}, race ${x}`);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }

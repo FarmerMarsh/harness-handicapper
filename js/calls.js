@@ -5,8 +5,8 @@
 //   superfecta key 1 / 2,3,4  one a card, as a small shot: the 4+ star race with the most starters. The race with the best
 //                             chance to hit kept being a short field that paid nothing (-40% to -63% at three settings)
 // Always a key, never a box. The rules are fixed so the Record can judge them fairly.
-import { trackBase, interests } from './youtube.js?v=120';
-import { countCombos } from './engine.js?v=120';
+import { trackBase, interests } from './youtube.js?v=121';
+import { countCombos } from './engine.js?v=121';
 export const EX_MAX = 5, EX_STARS = 4, TRI_STARS = 5;
 const sure = (r) => { const p = (r.betRanked || r.ranked).map((h) => Math.pow(Math.max(h.win_prob, 1e-9), 1.15)); return p[0] / p.reduce((a, x) => a + x, 0); };
 const ticket = (legs, base) => ({ legs, base, cost: Math.round(countCombos(legs) * base * 100) / 100 });

@@ -17,29 +17,29 @@ const isPgm = (s) => /^\d{1,2}[A-Za-z]?$/.test(s || '');
 // in TrackMaster's text at all, so there is nothing to read for those.
 const EQUIP_RE = /(HOPPLES?\s+(?:OFF|BACK ON|ON)|(?:1ST|FIRST) TIME HOPPLES|(?:1ST|FIRST) TIME LASIX|LASIX OFF)/gi;
 
+// v121 (Dec 31): the small digit after a time is fifths of a second (27 and 4 = 27.8). It used to be added as tenths. Read as
+// fifths, the winner's time plus the lengths behind gives each horse's own printed time on 98-100% of U.S. program lines;
+// read as tenths, on about 60%.
 export function tsec(main, fifth = null) {
   if (main == null) return null;
   const m = String(main).replace(/[^0-9]/g, '');
   if (!m) return null;
   const f = fifth && isDigits(fifth) ? parseInt(fifth, 10) : 0;
-  if (m.length === 4) return +m[0] * 60 + +m.slice(1, 3) + +m[3] / 10;
+  if (m.length === 4) return +m[0] * 60 + +m.slice(1, 3) + +m[3] / 5;
   if (m.length === 3) {
-    if ('12'.includes(m[0]) && +m.slice(1) < 60) return +m[0] * 60 + +m.slice(1) + f / 10;
-    return +m.slice(0, 2) + +m[2] / 10;
+    if ('12'.includes(m[0]) && +m.slice(1) < 60) return +m[0] * 60 + +m.slice(1) + f / 5;
+    return +m.slice(0, 2) + +m[2] / 5;
   }
-  if (m.length === 2) return +m + f / 10;
-  if (m.length === 5) return +m[0] * 60 + +m.slice(1, 3) + +m[3] / 10;
+  if (m.length === 2) return +m + f / 5;
+  if (m.length === 5) return +m[0] * 60 + +m.slice(1, 3) + +m[3] / 5;
   return null;
 }
 
+// Shown the way a program prints it: the digit after the point is fifths, so 112.6 seconds is 1:52.3
 export function fmtTime(s) {
   if (s == null) return '—';
-  if (s >= 60) {
-    const mm = Math.floor(s / 60);
-    const rest = s - mm * 60;
-    return `${mm}:${rest.toFixed(1).padStart(4, '0')}`;
-  }
-  return s.toFixed(1);
+  const n = Math.round(s * 5), sec = Math.floor(n / 5), f = n - sec * 5;
+  return sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}.${f}` : `${sec}.${f}`;
 }
 
 const FRAC = { '¼': 0.25, '½': 0.5, '¾': 0.75 };
@@ -62,13 +62,13 @@ export function parseCall(tokens, field) {
   if (!raw.trim()) return null;
   const brk = raw.replace(/xp/g, 'x').includes('x');
   const parked = (raw.match(/º/g) || []).length;
-  let s = raw.trim().replace(/^(rg|og|dx|be|x|i)+/, '').replace(/ /g, '');
+  let s = raw.trim().replace(/^[^\d]+/, '').replace(/ /g, '');   // v121: any letters in front (im, ip, xip …), not just the common ones
   const m = s.match(/^(\d+)(.*)$/);
   if (!m) return { pos: null, margin: null, parked, brk, raw };
   const digits = m[1], rest = m[2];
   let pos, mar;
-  if (tokens.length >= 2 && /^[a-z]*\d+[a-z]*$/.test(tokens[0].replace(/º/g, ''))) {
-    pos = parseInt(tokens[0].replace(/\D/g, ''), 10);
+  if (tokens.length >= 2 && /^[^\d¼½¾]*\d{1,2}(p\d{1,2})?[^\d¼½¾]*$/.test(tokens[0].replace(/º/g, ''))) {
+    pos = parseInt(tokens[0].match(/\d+/)[0], 10);   // "6p7" = crossed the line 6th, placed 7th: his 6th and his real margin
     mar = parseMargin(tokens.slice(1).join(''));
   } else {
     let rest2;
@@ -211,7 +211,7 @@ function parseStatsBox(ws) {
   return res;
 }
 
-const titleCase = (s) => s.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const titleCase = (s) => s.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s");
 
 // v62 (Marshall, Dec 19 — speed): every page's words are extracted once and kept. Format detection reads the
 // first pages, then the real parser read them all over again — pages 1-12 were being text-extracted twice.
@@ -265,7 +265,31 @@ export function isWoodbine(ws) {
   return t.has('ASK') && t.has('PROGRAM') && t.has('NUMBER') && ws.some((w) => w.text.includes('CCndVar'));
 }
 
+// v121: programs saved before times were read as fifths get the same correction, so nothing has to be loaded again
+const toFifths = (t) => (t == null ? t : Math.floor(t + 1e-6) + Math.round((t - Math.floor(t + 1e-6)) * 10) / 5);
+export function fixTimes(card) {
+  if (!card || card.tv === 2 || !card.races) return false;
+  for (const r of card.races) for (const h of r.horses || []) {
+    for (const st of Object.values(h.stats || {})) if (st && st.mark != null) st.mark = toFifths(st.mark);
+    for (const p of h.pp || []) {
+      for (const k of ['lead_q1', 'lead_q2', 'lead_q3', 'lead_fin', 'last_q', 'horse_time']) if (p[k] != null) p[k] = toFifths(p[k]);
+      if (p.ind_q) p.ind_q = p.ind_q.map(toFifths);
+      const [c1, , c3] = p.calls || [], gap = (c) => (c.pos > 1 ? c.margin || 0 : 0);
+      if (p.open_q != null) p.open_q = c1 && p.lead_q1 != null && c1.pos ? p.lead_q1 + 0.2 * gap(c1) : p.ind_q ? p.ind_q[0] : p.open_q;
+      if (p.midhalf_q != null) p.midhalf_q = p.ind_q ? p.ind_q[1] + p.ind_q[2] : p.lead_q3 - p.lead_q1 + 0.2 * ((c3.margin || 0) - (c1.margin || 0));
+      if (card.format !== 'trackmaster' && p.sr != null) p.sr = usaSR(p.horse_time, p.size, (p.var || 0) / 5);
+    }
+  }
+  card.tv = 2;
+  return true;
+}
+
 export async function parseProgram(pdfDoc, name = '') {
+  const card = await readProgram(pdfDoc, name);
+  if (card) card.tv = 2;
+  return card;
+}
+async function readProgram(pdfDoc, name) {
   await cachePages(pdfDoc);
   // look past cover, ads and how-to-bet pages for the first race page
   for (let pn = 1; pn <= Math.min(12, pdfDoc.numPages); pn++) {
@@ -457,10 +481,10 @@ const OFFSET = { 1: 0.0, 0.875: 0.4, 0.625: 1.0, 0.5: 2.0 };
 const ustaSize = (trk) => { const c = trk.slice(-1); return c === 'Á' ? 0.625 : c === 'Â' ? 0.875 : c === '1' ? 1.0 : 0.5; };
 const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Speed figure on the Trackmaster scale, fitted to Trackmaster ratings on the Pocono and Monticello programs
-// (SR ≈ 388 − 2.75 × mile-adjusted seconds, after the track variant). About ±5 of the real rating.
+// (v121: 388 became 388.55 when times went to fifths, so the ratings keep their level.) (SR ≈ 388 − 2.75 × mile-adjusted seconds, after the track variant). About ±5 of the real rating.
 export function usaSR(time, size, varSec = 0) {
   if (time == null) return null;
-  return Math.round(388 - 2.75 * (time - (OFFSET[size] ?? 1.0) - varSec));
+  return Math.round(388.55 - 2.75 * (time - (OFFSET[size] ?? 1.0) - varSec));
 }
 
 function parseUSTARow(ws, dateText, year) {
@@ -626,10 +650,10 @@ async function parseUSTA(pdfDoc) {
       const bw = ws.filter((w) => w.top >= b0 && w.top < b1);
       const h = { pgm: pgmFromText(nw.text), post_no: parseInt(nw.text, 10) };
       const namew = bw.filter((w) => w.size > 12 && w.size < 15).sort((a, b) => a.x0 - b.x0);
-      h.name = namew.map((w) => w.text).join(' ').replace(/\((L|†|\+)\)/g, '').replace(/\s+/g, ' ').trim();
+      h.name = namew.map((w) => w.text).join(' ').replace(/\((LA?|A|DE|DOB|†|\+)\)/g, '').replace(/\s+/g, ' ').trim();
       const nameTop = namew.length ? namew[0].top : nw.top + 6;
       const tags = bw.filter((w) => w.x0 > 100 && w.x0 < 245 && Math.abs(w.top - nameTop) < 7 && /^\(/.test(w.text)).map((w) => w.text).join('');
-      h.lasix = /\(L\)/.test(tags) || /\(L\)/.test(namew.map((w) => w.text).join(''));
+      h.lasix = /\(LA?\)/.test(tags) || /\(LA?\)/.test(namew.map((w) => w.text).join(''));
       const firstDate = bw.filter((w) => w.x0 < 24 && /^\d{1,2}-(\d{1,2})?$/.test(w.text)).map((w) => w.top);
       const ppTop = firstDate.length ? Math.min(...firstDate) : b1;
       const ml = bw.find((w) => w.x0 >= 22 && w.x0 < 42 && w.top < ppTop - 2 && /^\d+-\d+$/.test(w.text));
