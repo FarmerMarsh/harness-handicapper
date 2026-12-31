@@ -52,7 +52,7 @@ Made-up examples. Bets: [picks](youtube-bets-sample-picks.csv) and [results](you
 
 - ID not in the sheet: add a row.
 - ID already in the sheet: overwrite that row's columns A to U, and `called_at` when the file's is not blank.
-- **Check the whole file before writing anything.** Keep a note of the last `exported_at` imported for each race date and each of the two files. If this file's is earlier, write nothing and tell Marshall. The same time again is fine.
+- **Check the whole file before writing anything.** Keep a note of the last `exported_at` imported for each race date, **track** and file type (bets or every race). If this file's time is earlier than the last one for any track in it, write nothing and tell Marshall. The same time again is fine. Go by track because a day can have more than one picks export: on December 31, 2026, three tracks were exported at 10:38 and Monticello at 12:00. Either one can be imported first.
 - Check this on every file too, since files made before Version 115 have no times: if any row would go from Cashed or Lost back to Pending or Not counted, write nothing from that file and tell Marshall. It means an old file was opened by mistake, or payouts were cleared on the site. Skipping only those rows is not enough: an old picks file also shows removed bets as Pending, so it would bring them back.
 - A Refunded row that comes in as Pending is a cancelled race Marshall told you about. Leave that row alone and carry on with the rest.
 - Never delete rows. A bet he took off arrives with the status Removed.
@@ -217,7 +217,7 @@ Keep it on its own tab and never add its totals to the bets, because a marked be
 
 **Every race** tab: columns A to U above, headers in row 1.
 
-**Imports** tab, not public: one row per import with the race date, file name, `exported_at`, rows added and changed, and whether it was refused.
+**Imports** tab, not public: one row per import with the race date, tracks, file name, `exported_at`, rows added and changed, and whether it was refused.
 
 **Summary** tab, the one viewers see first. Units are the main numbers.
 
