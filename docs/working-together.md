@@ -1,6 +1,6 @@
 # Working together: the rules both Claude projects follow
 
-Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 125, on December 31, 2026.
+Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 126, on December 31, 2026.
 
 ## Who does what
 
@@ -76,5 +76,6 @@ If a handoff and this page disagree, stop and ask Marshall.
 | 123 | New bet names: "Exacta by spot", "Trifecta by spot", "Superfecta by spot" and "Super High Five by spot", for tickets with different horses in each finishing spot. Their horses column uses slashes: `#1 Name, #2 Name / #1 Name, #2 Name / #6 Name, #7 Name` is 1st / 2nd / 3rd. Bet IDs end in `TRISPOT-1` and so on. No columns changed. Old cards can get their payouts on the Record page without the program, so a later full export may hold payouts and graded races an earlier one did not |
 | 124 | Import now says when it adds marked bets, saved picks or payouts, not only results. The files don't change |
 | 125 | YT Picks is laid out to be read from: one card per race. Video cards and notes list the horses underneath with a reason. Pros in the picks files now use the same numbers as the rank columns, so "fastest" always means ranked 1st. Post times can be typed, so post_time may be filled for tracks that don't print it. The Full export also carries the last 14 days of programs, packed, under `prog` for each card: leave those alone |
+| 126 | A day can have more than one export. When some of the day's tracks with bets aren't in an export, the file names end with the tracks that are (`youtube-bets-2026-12-31-picks-monticello.csv`) and the `.md` names the ones left out. The Pick of the Day section is left out of the `.md` when there isn't one. Marshall drops the Pick of the Day on days he doesn't have one. The notes window times each card: he is aiming for 30 to 45 seconds a race |
 
 More detail on the export files: [youtube-record.md](youtube-record.md). Practice files with answers: [practice](practice/README.md).

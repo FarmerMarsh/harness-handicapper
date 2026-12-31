@@ -1248,6 +1248,6 @@ span.chip { cursor: default; display: inline-block; }
 .yp-r > .ytb + h4 { margin-top: 14px; }
 .yp-f { display: flex; flex-wrap: wrap; gap: 0 30px; margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 8px; } .yp-f > details { margin: 0; border: 0; padding: 0; } .yp-f > details[open] { flex: 1 1 100%; min-width: 0; padding-bottom: 8px; } .yp-d summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
 .lnk { border: 0; background: none; padding: 0 0 0 8px; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
-.rv-und li { display: flex; gap: .7em; align-items: baseline; padding: .1em 0; } .rv-und b { white-space: nowrap; } .rv-und em { font-style: normal; color: var(--soft); white-space: nowrap; } .rv-und span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+.rv-und li { display: flex; flex-wrap: wrap; column-gap: .7em; align-items: baseline; padding: .08em 0 .16em; line-height: 1.22; } .rv-und em { font-style: normal; color: var(--soft); } .rv-und span { flex: 0 1 auto; color: var(--soft); text-wrap: balance; } .rv-und li + li { border-top: 1px solid var(--line); } .vpace { width: 76px !important; }
 @media (max-width: 1000px) { .yp-g { grid-template-columns: 1fr; } .yp-r { margin-top: 10px; } }
 @media (max-width: 640px) { .yp-c { grid-template-columns: 1fr; } .yp-n h3 { font-size: 23px; } .yp-s { gap: 8px 20px; } }

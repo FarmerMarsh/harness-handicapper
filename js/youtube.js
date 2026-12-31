@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=125';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=125';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=125';
+import { pgmLabel, betNum } from './parse.js?v=126';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=126';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=126';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -267,6 +267,7 @@ const STAGE = {
   part: 'Stage: PARTIAL RESULTS. Some races have no result or no payouts yet and are not in the totals.',
   results: 'Stage: RESULTS, with payouts.',
 };
+const REST = (ts) => ((ts.rest || []).length ? [`This file is only part of the day. Bets at ${ts.rest.join(', ')} are in another export. Leave their rows alone.`] : []);
 const LEAVE = (ts) => (stageOf(ts) === 'picks' ? 'A results file for this date will follow. It uses the same bet IDs.' : 'If a bet ID is already in the record, update that row. Only add a row for an ID that is not there yet.');
 // v115 (Marshall, Dec 30): the time of each export is in every file, and each bet says when it was first locked before its
 // race. Times are this computer's clock, written so a spreadsheet reads them as a date and time
@@ -293,17 +294,19 @@ export function betsFile(date, tracks, now = Date.now()) {
     'Key: the first horse must win, with the others underneath in any order. Box: the horses can finish in any order. By spot: a slash separates the horses used for 1st, 2nd, 3rd and so on. Each is priced at the bet size shown.',
     ...(all.some((b) => b.m.races) ? ['Doubles and Pick 3 to 6: one winner is needed from the horses listed in every race.'] : []),
     ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']),
-    ...unitLine(tracks), 'Each bet ID is permanent: date, track, race, bet type and number.', LEAVE(tracks),
+    ...unitLine(tracks), 'Each bet ID is permanent: date, track, race, bet type and number.', LEAVE(tracks), ...REST(tracks),
     ...(tracks.some((t) => t.gone.length) ? ['Bets listed as removed were in an earlier picks file and taken off since. Mark those rows removed and do not count them.'] : [])], now);
   const by = (xs) => {
     const kinds = [...new Map([...xs].sort((a, b) => order(a.m) - order(b.m)).map((x) => [kindLabel(x.m), 1])).keys()];
     return ['| Bet | Bets | Cashed | Cost | Returned | Net | Units returned | Net units |', '|---|---|---|---|---|---|---|---|', ...kinds.map((l) => [l, xs.filter((x) => kindLabel(x.m) === l)]).filter(([, y]) => y.some(counted)).map(([l, y]) => sumRow(l, sum(y))), sumRow('**Total**', sum(xs))];
   };
-  // Marshall opens every video with these
+  // v126 (Marshall, Dec 31): a track without a Pick of the Day is left out, and with none at all the section goes
+  if (tracks.some((t) => t.bets.some((x) => x.pod))) {
   L.push('## Pick of the Day, by track', '', '| Track | Race | Post | Horse | Bet | Cost | Units | Result | Net | Net units | Bet ID |', '|---|---|---|---|---|---|---|---|---|---|---|');
-  for (const t of tracks) { const b = t.bets.find((x) => x.pod); L.push(b ? `| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | ${dol(b.m.base || 2)} win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${counted(b) ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${b.id} |` : `| ${t.track} | — | — | No best bet marked | — | — | — | — | — | — | — |`); }
+  for (const t of tracks) { const b = t.bets.find((x) => x.pod); if (b) L.push(`| ${t.track} | ${b.n} | ${b.post || '—'} | ${cell(betText(b.m, true))} | ${dol(b.m.base || 2)} win, place and show | ${usd(betCost(b.m))} | ${uText(units(betCost(b.m), b.unit))} | ${statusOf(b)}${counted(b) ? `, ${usd(b.back)} back` : ''} | ${counted(b) ? usd(cents(b.back - b.cost)) : '—'} | ${counted(b) ? uText(units(b.back - b.cost, b.unit)) : '—'} | ${b.id} |`); }
+  L.push(''); }
   const rk = tracks.map((t) => [t.track, risked(t.bets)]), rt = risked(all), rr = (l, r) => `| ${l} | ${r.n} | ${usd(r.cost)} | ${uText(r.u)} |`;
-  L.push('', '## Units risked', '', '| Track | Bets | Cost | Units |', '|---|---|---|---|', ...rk.map(([l, r]) => rr(l, r)), rr('**Total**', rt), '');
+  L.push('## Units risked', '', '| Track | Bets | Cost | Units |', '|---|---|---|---|', ...rk.map(([l, r]) => rr(l, r)), rr('**Total**', rt), '');
   if (stage !== 'picks') L.push('## All tracks', '', ...by(all), '');
   for (const t of tracks) {
     L.push(`## ${t.track}`, '');

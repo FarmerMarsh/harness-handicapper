@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 125. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 126. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
@@ -39,6 +39,8 @@ Files land in the browser's download folder:
 | `youtube-bets-2026-12-29-picks.md` | The same bets to read, plus every horse used, with ranks, last three finishes, pros and cons. Use this for video notes. |
 | `youtube-every-race-2026-12-29-picks.csv` | $2 across on the program's top pick in every race, one row per race. |
 | `youtube-every-race-2026-12-29-picks.md` | The same, to read. |
+
+**More than one export in a day (Version 126).** If he exports only some of the day's tracks, the names end with those tracks: `youtube-bets-2026-12-31-picks-monticello.csv`. Add its rows and leave the other tracks' rows alone. Every bet ID has the track in it, so the same row can't come from two tracks. Files from before Version 126 have the plain name either way, and the browser may have added ` (1)`, so go by the Tracks line or the `track` column, not the file name.
 
 A file downloaded twice gets a name like `... (1).csv`. Use the newest one. These are not part of the record, so leave them alone: `harness-record-*.json` (for improving the program), `marked-bets-*.json` (for moving bets between his computers), and `video-kit-*.zip`, `clip-times-*.json`, `short-*.png` and `thumbnail-*.png` (for the videos).
 
@@ -236,7 +238,7 @@ Show units to two decimals, but do not round what is stored. Always show the num
 
 ## Recaps
 
-- Start with the Pick of the Day from each track, then go through all the other bets.
+- Start with the Pick of the Day from each track, then go through all the other bets. Some days have none. Then the `.md` has no Pick of the Day section, and the recap leaves it out too.
 - Say when a bet was added or changed after the picks export.
 - No betting-site names or logos. Never "lock" or "guaranteed". "Best bet" and "heavily recommend" are his words.
 - Keep his email address and any private file out of the sheet and the video descriptions.
