@@ -6,9 +6,9 @@
 //   every race  $2 to win, place and show on our top pick, as saved at post time (v92; v91 split it over picks 1, 2, 3)
 // Money counts only where the race's payouts were imported, so a losing bet is never counted while a winning one
 // with no price is left out. Nothing here changes a pick, a weight or the full record export.
-import { pgmLabel, betNum } from './parse.js?v=122';
-import { ticketReturn, legsCover, betKey } from './payouts.js?v=122';
-import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=122';
+import { pgmLabel, betNum } from './parse.js?v=123';
+import { ticketReturn, legsCover, betKey } from './payouts.js?v=123';
+import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=123';
 
 // v93 (Marshall, Dec 29): a race holds a list of bets, any number of any type, each with the horses he chose and his note.
 //   { id, kind, shape, o, nm, base, printed, sized, note, at, late, quick }
@@ -16,7 +16,9 @@ import { wagerBase, high5Base, countCombos, top3Odds } from './engine.js?v=122';
 //   o     the horses: for a key the first is on top and the rest go underneath
 export const YT_TYPES = [['best', 'one', 'Best bet'], ['atb', 'one', 'Across the board'], ['win', 'one', 'Win'], ['place', 'one', 'Place'], ['show', 'one', 'Show'],
   ['exacta', 'key', 'Exacta key'], ['exacta', 'box', 'Exacta box'], ['trifecta', 'key', 'Trifecta key'], ['trifecta', 'box', 'Trifecta box'],
-  ['superfecta', 'key', 'Superfecta key'], ['superfecta', 'box', 'Superfecta box'], ['high5', 'key', 'Super High Five key'], ['high5', 'box', 'Super High Five box']];
+  ['superfecta', 'key', 'Superfecta key'], ['superfecta', 'box', 'Superfecta box'], ['high5', 'key', 'Super High Five key'], ['high5', 'box', 'Super High Five box'],
+  // v123 (Marshall, Dec 31): his own horses in every spot, like 1, 2 / 1, 2 / 6, 7. spots holds each one, o every horse used
+  ['exacta', 'spot', 'Exacta by spot'], ['trifecta', 'spot', 'Trifecta by spot'], ['superfecta', 'spot', 'Superfecta by spot'], ['high5', 'spot', 'Super High Five by spot']];
 export const YT_QUICK = [['best', 'Best bet'], ['atb', 'Across the board'], ['exacta', 'Exacta key'], ['trifecta', 'Trifecta key'], ['superfecta', 'Superfecta key']];
 export const betName = (m) => (m.races ? m.name : YT_TYPES.find(([k, s]) => k === m.kind && s === m.shape)[2]);
 const SPOTS = { exacta: 2, trifecta: 3, superfecta: 4, high5: 5 }, DEEP = { best: 1, atb: 1, exacta: 3, trifecta: 4, superfecta: 4 };
@@ -51,13 +53,19 @@ export function trackBase(race, kind) {
   }
   return null;
 }
-const betLegs = (m) => (m.shape === 'box' ? Array(SPOTS[m.kind]).fill(m.o) : [[m.o[0]], ...Array(SPOTS[m.kind] - 1).fill(m.o.slice(1))]);
+const betLegs = (m) => (m.shape === 'spot' ? m.spots : m.shape === 'box' ? Array(SPOTS[m.kind]).fill(m.o) : [[m.o[0]], ...Array(SPOTS[m.kind] - 1).fill(m.o.slice(1))]);
 // how many horses a bet needs. A key needs one on top and enough underneath to fill the other spots; a box needs one per spot
 export const betNeeds = (kind) => SPOTS[kind] || 1;
+export const cutSpots = (m, gone) => ({ ...m, o: m.o.filter((p) => !gone.includes(p)), ...(m.shape === 'spot' ? { spots: m.spots.map((l) => l.filter((p) => !gone.includes(p))) } : {}) });
 let SEQ = 0;
 export const newId = () => `${Date.now().toString(36)}${(SEQ++).toString(36)}`;
 // null until the bet is complete, or when the race doesn't offer it
 export function makeBet(race, kind, shape, horses, nameOf, unit = 6, now = Date.now()) {
+  if (shape === 'spot') {   // horses = one list for each spot
+    const spots = horses.map(interests), o = interests(spots.flat()), b = trackBase(race, kind);
+    if (!b || spots.length !== SPOTS[kind] || spots.some((l) => !l.length) || !countCombos(spots)) return null;
+    return { id: newId(), kind, shape, spots, o, nm: Object.fromEntries(o.map((p) => [p, nameOf(p) || ''])), at: now, base: b.base, printed: b.printed };
+  }
   const o = interests(horses);
   if (shape === 'one' ? o.length !== 1 : o.length < betNeeds(kind)) return null;
   const nm = Object.fromEntries(o.map((p) => [p, nameOf(p) || ''])), m = { id: newId(), kind, shape, o, nm, base: ACROSS[kind] ? acrossBase(kind, unit) : 2, at: now };
@@ -69,7 +77,7 @@ export function makeBet(race, kind, shape, horses, nameOf, unit = 6, now = Date.
 export const quickBet = (race, kind, order, nameOf, unit = 6) => { const o = interests(order).slice(0, DEEP[kind]); return o.length < DEEP[kind] ? null : makeBet(race, kind, DEEP[kind] === 1 ? 'one' : 'key', o, nameOf, unit); };
 export function sameBet(a, b) {
   if (a.races || b.races) return !!a.races && !!b.races && a.name === b.name && a.legs.length === b.legs.length && a.legs.every((l, i) => l.n === b.legs[i].n && [...l.sel].sort().join() === [...b.legs[i].sel].sort().join());
-  const k = (m) => [m.kind, m.shape, m.shape === 'key' ? m.o[0] : '', [...m.o].sort((x, y) => x - y).join()].join('|');
+  const k = (m) => [m.kind, m.shape, m.shape === 'key' ? m.o[0] : m.shape === 'spot' ? m.spots.map((l) => [...l].sort((x, y) => x - y).join('+')).join('/') : '', [...m.o].sort((x, y) => x - y).join()].join('|');
   return k(a) === k(b);
 }
 // ---------------- units, IDs and the picks export ----------------
@@ -81,7 +89,7 @@ export const uText = (x) => `${x < 0 ? '−' : ''}${Math.abs(x)}u`;
 // Every exported bet gets a permanent number within its race and type, so the record can match the picks file with the
 // results file. st.ytSeq remembers the last one used; a removed bet's number is never handed out again.
 const CODE = { best: 'BEST', atb: 'ATB', win: 'WIN', place: 'PLACE', show: 'SHOW', exacta: 'EX', trifecta: 'TRI', superfecta: 'SUPER', high5: 'HIGH5' };
-const codeOf = (m, n) => `R${n}-${m.races ? (/Double/.test(m.name) ? 'DOUBLE' : m.name.toUpperCase().replace(/[^A-Z0-9]/g, '')) : CODE[m.kind] + (m.shape === 'one' ? '' : m.shape === 'key' ? 'KEY' : 'BOX')}`;
+const codeOf = (m, n) => `R${n}-${m.races ? (/Double/.test(m.name) ? 'DOUBLE' : m.name.toUpperCase().replace(/[^A-Z0-9]/g, '')) : CODE[m.kind] + (m.shape === 'one' ? '' : m.shape === 'key' ? 'KEY' : m.shape === 'spot' ? 'SPOT' : 'BOX')}`;
 export const allBets = (st) => [...Object.keys(st.yt || {}).map(Number).sort((a, b) => a - b).flatMap((n) => ytList(st, n).map((m) => [n, m])), ...(st.ytm || []).map((m) => [m.races[0], m])];
 export function stampBets(st) {
   const seq = st.ytSeq = { ...(st.ytSeq || {}) }, used = new Set();
@@ -111,7 +119,8 @@ export const changeOf = (st, m) => (m.lock ? (m.lock.base !== m.base ? `bet size
 export const betCost = (m) => (m.races ? cents(m.legs.reduce((a, l) => a * l.sel.length, 1) * m.base) : isAcross(m) ? cents(3 * (m.base || 2)) : m.shape === 'one' ? 2 : cents(countCombos(betLegs(m)) * m.base));
 export function betText(m, names = false) {
   if (m.races) return m.legs.map((l) => `R${l.n} ${l.sel.map((p) => `#${pgmLabel(p)}${names && l.nm && l.nm[p] ? ' ' + l.nm[p] : ''}`).join(', ')}`).join(' / ');
-  const p = m.o.map((x) => `#${pgmLabel(x)}${names && m.nm[x] ? ' ' + m.nm[x] : ''}`);
+  const show = (x) => `#${pgmLabel(x)}${names && m.nm[x] ? ' ' + m.nm[x] : ''}`, p = m.o.map(show);
+  if (m.shape === 'spot') return m.spots.map((l) => l.map(show).join(', ')).join(' / ');
   return m.shape === 'one' ? p[0] : m.shape === 'box' ? p.join(', ') : `${p[0]} over ${p.slice(1).join(', ')}`;
 }
 export const betWhere = (m, n) => (m.races ? `${m.races[0]}–${m.races[m.races.length - 1]}` : `${n}`);
@@ -281,7 +290,7 @@ const cell = (x) => esc(String(x ?? '').replace(/\s+/g, ' ').trim());
 export function betsFile(date, tracks, now = Date.now()) {
   const all = tracks.flatMap((t) => t.bets), stage = stageOf(tracks), L = head('YouTube bets', date, tracks, [
     'Best bet and Across the board are both win, place and show on one horse, and the bet size is the amount on each: $4 costs $12. A best bet is normally 2 units and Across the board 1 unit. Win, Place and Show are $2 each.',
-    'Key: the first horse must win, with the others underneath in any order. Box: the horses can finish in any order. Each is priced at the bet size shown.',
+    'Key: the first horse must win, with the others underneath in any order. Box: the horses can finish in any order. By spot: a slash separates the horses used for 1st, 2nd, 3rd and so on. Each is priced at the bet size shown.',
     ...(all.some((b) => b.m.races) ? ['Doubles and Pick 3 to 6: one winner is needed from the horses listed in every race.'] : []),
     ...(stage === 'picks' ? [] : ['Cashed means the bet returned something. Net is returned minus cost.']),
     ...unitLine(tracks), 'Each bet ID is permanent: date, track, race, bet type and number.', LEAVE(tracks),
@@ -358,7 +367,7 @@ export function picksFile(date, tracks, now = Date.now()) {
 // v98 (Marshall, Dec 29): bets marked on his work computer go home in a small file. Only the marks travel; results, notes
 // and weights stay where they are.
 export const marksOf = (st) => Object.fromEntries(['yt', 'ytm', 'ytGone', 'ytSeq', 'ytPod', 'ytLockAt', 'ytUnit', 'ytBase', 'ytv'].filter((k) => st[k] != null).map((k) => [k, st[k]]));
-const isBet = (m) => !!m && m.id != null && +m.base > 0 && (m.races ? Array.isArray(m.races) && Array.isArray(m.legs) && m.legs.every((l) => l && Array.isArray(l.sel)) : Array.isArray(m.o) && m.o.length > 0 && !!CODE[m.kind]);
+const isBet = (m) => !!m && m.id != null && +m.base > 0 && (m.races ? Array.isArray(m.races) && Array.isArray(m.legs) && m.legs.every((l) => l && Array.isArray(l.sel)) : Array.isArray(m.o) && m.o.length > 0 && !!CODE[m.kind] && (m.shape !== 'spot' || (Array.isArray(m.spots) && m.spots.length === SPOTS[m.kind])));
 // Adds the file's bets to the ones already here. The same bet is never doubled: the newer size and note win unless it is
 // locked here. A bet taken off here after an export stays off.
 export function mergeMarks(st, inc) {

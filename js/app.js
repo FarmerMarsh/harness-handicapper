@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=122';
+import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=123';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,19 +8,20 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=122';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=122';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=122';
-import { zip } from './kit.js?v=122';
-import { rawFacts } from './raw.js?v=122';
-import { readTyped } from './typed.js?v=122';
-import { obsConnect, obsScenes } from './obs.js?v=122';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=122';
-import { cardCalls } from './calls.js?v=122';
-import { pagesToPdf } from './pdf.js?v=122';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=122';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=122';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=122';
+} from './engine.js?v=123';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=123';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=123';
+import { zip } from './kit.js?v=123';
+import { rawFacts } from './raw.js?v=123';
+import { readTyped } from './typed.js?v=123';
+import { matchResults, applyResults } from './fill.js?v=123';
+import { obsConnect, obsScenes } from './obs.js?v=123';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=123';
+import { cardCalls } from './calls.js?v=123';
+import { pagesToPdf } from './pdf.js?v=123';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=123';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, cutSpots, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=123';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=123';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1549,7 +1550,7 @@ const ytGrade = () => gradeTrack({ unit: stUnit(S.st), track: S.card.track, date
 
 // the panel on a race page. Horses start blank, and nothing is saved until the bet is complete and added
 const ytDraft = (n) => (S._ytd && S._ytd.key === S.key && S._ytd.n === n ? S._ytd : null);
-const draftHorses = (d) => (d.shape === 'key' ? (d.top == null ? [] : [d.top, ...d.o.filter((p) => p !== d.top)]) : d.o);
+const draftHorses = (d) => (d.shape === 'spot' ? d.sp : d.shape === 'key' ? (d.top == null ? [] : [d.top, ...d.o.filter((p) => p !== d.top)]) : d.o);
 function ytPanelHtml(r) {
   const n = r.number, d = ytDraft(n), bets = ytGrade().bets.filter((b) => !b.m.races && b.n === n);
   const kinds = [['best', 'Best bet'], ['atb', 'Across the board'], ['win', 'Win'], ['place', 'Place'], ['show', 'Show'], ['exacta', 'Exacta'], ['trifecta', 'Trifecta'], ['superfecta', 'Superfecta'], ...(trackBase(r, 'high5') ? [['high5', 'Super High Five']] : [])];   // v95: only where the race offers it
@@ -1561,10 +1562,10 @@ function ytPanelHtml(r) {
     const row = (lbl, slot, on, skip) => `<div class="ytf-row"><span class="ytf-lbl">${lbl}</span><div class="chips">${hs.filter((h) => h.pgm !== skip).map((h) => chip(h, slot, on(h.pgm))).join('')}</div></div>`;
     const m = makeBet(r, d.kind, d.shape, draftHorses(d), ytName(r), stUnit(S.st)), need = betNeeds(d.kind), sized = d.base ?? ((m && !m.printed && (S.st.ytSize || {})[d.kind]) || (m && m.base));
     if (m && (d.shape !== 'one' || (isAcross(m) && d.base != null))) m.base = sized;
-    const dup = m && ytList(S.st, n).some((x) => sameBet(x, m)), left = need - draftHorses(d).length;
-    const ask = d.shape === 'one' ? 'Tap a horse.' : d.shape === 'box' ? `Tap ${left} more horse${left === 1 ? '' : 's'}.` : d.top == null ? 'Tap the horse you want on top.' : `Tap ${left} more to go underneath.`;
-    form = `<div class="ytf">${need > 1 ? `<div class="seg" role="group" aria-label="Key or box"><button data-ytshape="key" class="${d.shape === 'key' ? 'on' : ''}">Key</button><button data-ytshape="box" class="${d.shape === 'box' ? 'on' : ''}">Box</button></div>` : ''}
-      ${d.shape === 'key' ? row('On top', 'top', (p) => d.top === p) + row('Underneath', 'o', (p) => d.o.includes(p), d.top) : row(d.shape === 'box' ? 'Horses' : 'Horse', 'o', (p) => d.o.includes(p))}
+    const dup = m && ytList(S.st, n).some((x) => sameBet(x, m)), left = d.shape === 'spot' ? 0 : need - draftHorses(d).length;
+    const ask = d.shape === 'one' ? 'Tap a horse.' : d.shape === 'spot' ? 'Tap the horses for every spot.' : d.shape === 'box' ? `Tap ${left} more horse${left === 1 ? '' : 's'}.` : d.top == null ? 'Tap the horse you want on top.' : `Tap ${left} more to go underneath.`;
+    form = `<div class="ytf">${need > 1 ? `<div class="seg" role="group" aria-label="Key, box or by spot"><button data-ytshape="key" class="${d.shape === 'key' ? 'on' : ''}">Key</button><button data-ytshape="box" class="${d.shape === 'box' ? 'on' : ''}">Box</button><button data-ytshape="spot" class="${d.shape === 'spot' ? 'on' : ''}">By spot</button></div>` : ''}
+      ${d.shape === 'spot' ? d.sp.map((l, i) => row(['1st', '2nd', '3rd', '4th', '5th'][i], `s${i}`, (p) => l.includes(p))).join('') : d.shape === 'key' ? row('On top', 'top', (p) => d.top === p) + row('Underneath', 'o', (p) => d.o.includes(p), d.top) : row(d.shape === 'box' ? 'Horses' : 'Horse', 'o', (p) => d.o.includes(p))}
       <div class="ytf-go">${m ? `<span><b>${esc(betText(m))}</b> · ${d.shape === 'one' && !isAcross(m) ? '' : `<select data-ytdsize aria-label="Bet size">${ytSizes(m.base, m)}</select> · `}<b>${dollars(betCost(m))}</b> <span class="muted">${uText(units(betCost(m), stUnit(S.st)))}</span></span>` : `<span class="muted">${ask}</span>`}
         <button class="btn small primary" data-act="yt-add" ${m && !dup ? '' : 'disabled'}>Add bet</button><button class="btn small" data-act="yt-cancel">Cancel</button>${dup ? '<span class="muted">You already have this bet.</span>' : ''}</div>
       ${m && d.shape !== 'one' && !m.printed && d.base == null && !(S.st.ytSize || {})[d.kind] ? '<div class="note">The program doesn\'t print this minimum. Set the size if it isn\'t $1.</div>' : ''}</div>`;
@@ -1579,10 +1580,12 @@ function ytDraftClick(t) {
   const n = +((location.hash || '').match(/race\/(\d+)/) || [])[1]; let d = ytDraft(n);
   if (t.dataset.ytkind) { const k = t.dataset.ytkind; S._ytd = d && d.kind === k ? null : { key: S.key, n, kind: k, shape: betNeeds(k) > 1 ? 'key' : 'one', top: null, o: [], base: null }; }
   else if (!d) return;
-  else if (t.dataset.ytshape) { if (d.shape !== t.dataset.ytshape) { d.o = draftHorses(d).length ? draftHorses(d) : d.o; d.top = null; d.shape = t.dataset.ytshape; if (d.shape === 'key') { d.top = d.o[0] ?? null; d.o = d.o.slice(1); } } }
+  else if (t.dataset.ytshape === 'spot') { if (d.shape !== 'spot') { const o = draftHorses(d), k = betNeeds(d.kind); d.sp = Array.from({ length: k }, (_, i) => (d.shape === 'key' ? (d.top == null ? [...d.o] : i ? o.slice(1) : [d.top]) : [...o])); d.shape = 'spot'; } }
+  else if (t.dataset.ytshape) { if (d.shape === 'spot') { d.o = [...new Set(d.sp.flat())]; d.shape = 'box'; } if (d.shape !== t.dataset.ytshape) { d.o = draftHorses(d).length ? draftHorses(d) : d.o; d.top = null; d.shape = t.dataset.ytshape; if (d.shape === 'key') { d.top = d.o[0] ?? null; d.o = d.o.slice(1); } } }
   else if (t.dataset.ythorse) {
     const [slot, x] = t.dataset.ythorse.split('|'), p = +x;
-    if (slot === 'top') { d.top = d.top === p ? null : p; d.o = d.o.filter((q) => q !== p); }
+    if (d.shape === 'spot') { const i = +slot.slice(1); d.sp[i] = d.sp[i].includes(p) ? d.sp[i].filter((q) => q !== p) : [...d.sp[i], p]; }
+    else if (slot === 'top') { d.top = d.top === p ? null : p; d.o = d.o.filter((q) => q !== p); }
     else d.o = d.o.includes(p) ? d.o.filter((q) => q !== p) : d.shape === 'one' ? [p] : [...d.o, p];
   }
   ytPanelDraw();
@@ -1615,10 +1618,10 @@ function fieldRank(r, h, get) {
 // every horse used in a race's bets: how he's used, his ranks, last three finishes and main pros and cons
 function ytHorseRows(r, ms) {
   const role = new Map(), put = (p, x) => { const cur = role.get(p) || []; if (!cur.includes(x)) role.set(p, [...cur, x]); };
-  for (const m of ms) m.o.forEach((p, i) => put(p, m.leg ? m.leg : m.shape === 'one' ? betName(m) : m.shape === 'box' ? betName(m) : i ? `Under in ${betName(m).toLowerCase()}` : betName(m)));
+  for (const m of ms) m.o.forEach((p, i) => put(p, m.leg ? m.leg : m.shape === 'one' ? betName(m) : m.shape === 'box' ? betName(m) : m.shape === 'spot' ? `${m.spots.map((l, k) => (l.includes(p) ? ['1st', '2nd', '3rd', '4th', '5th'][k] : '')).filter(Boolean).join(' or ')} in ${betName(m).replace(' by spot', '').toLowerCase()}` : i ? `Under in ${betName(m).toLowerCase()}` : betName(m)));
   return [...role].map(([p, roles]) => {
     const h = horseOf(r, p); if (!h) return null;
-    const main = ms.some((m) => (m.leg ? m.o.length === 1 && m.o[0] === p : m.o[0] === p) || (m.shape === 'box' && m.o.includes(p))), f = ((h.m || {}).fins5 || []).slice(0, 3);
+    const main = ms.some((m) => (m.leg ? m.o.length === 1 && m.o[0] === p : m.o[0] === p) || (m.shape === 'box' && m.o.includes(p)) || (m.shape === 'spot' && m.spots[0].includes(p))), f = ((h.m || {}).fins5 || []).slice(0, 3);
     const live = r.ranked.some((x) => x.pgm === p);
     return { n: r.number, p, name: tc(h.name), role: roles.join(', '), main, ml: h.ml || '', win: live ? `${wpct(h)}%` : 'scratched', top3: live && h.top3 != null ? `${t3pct(h)}%` : '', open: fieldRank(r, h, (m) => m.avg_open3), close: fieldRank(r, h, (m) => m.avg_close3), mile: fieldRank(r, h, (m) => m.avg_mark5),
       last3: f.length ? f.map((x) => x ?? '–').join('-') : '', pros: main ? (h.pros || []).slice(0, 3).map((x) => x[0]) : [], cons: main ? (h.cons || []).slice(0, 3).map((x) => x[0]) : [] };
@@ -1662,7 +1665,7 @@ function typedBets() {
     const r = raceAt(x.n); if (!r) return bad(`There is no race ${x.n}`);
     const e = check(r, x.o); if (e) return bad(e);
     if (x.shape !== 'one' && !trackBase(r, x.kind)) return bad(`Race ${x.n} doesn't offer that bet`);
-    m = makeBet(r, x.kind, x.shape, x.o, nameOf(r), stUnit(c.st)); if (!m) return bad('Those count as one horse for betting');
+    m = makeBet(r, x.kind, x.shape, x.spots || x.o, nameOf(r), stUnit(c.st)); if (!m) return bad('Those count as one horse for betting');
     const size = (c.st.ytSize || {})[m.kind];
     if (x.amount && (m.shape !== 'one' || isAcross(m))) { m.base = x.amount; m.sized = true; } else if (m.shape !== 'one' && !m.printed && size) { m.base = size; m.sized = true; }
     if (past(x.n)) m.late = true;
@@ -1681,7 +1684,7 @@ function typedHtml() {
   const days = dayCards(), cur = S._tyKey && days.some(([k]) => k === S._tyKey) ? S._tyKey : S.key;
   return `<section class="panel ytty"><h3>Type your bets</h3>${days.length > 1 ? `<label class="tytrk">Track <select data-ytytrack>${days.map(([k]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(k.split('|')[0])}</option>`).join('')}</select></label>` : ''}
     <textarea data-ytty rows="4" spellcheck="false" aria-label="Your bets" placeholder="Race 2: 5 over 4-6, Race 4: 3 over 1-5">${esc(S._ty || '')}</textarea><div id="tyOut">${typedPreview()}</div>
-    <details><summary>What you can type</summary><p class="note">"5 over 4-6" is an exacta key with 4 and 6 underneath. Add a word for anything else:</p><ul class="note"><li>Race 2: 5 over 1-4-6 tri</li><li>Race 2: 5 over 4-6 exacta, tri <span class="muted">(both bets)</span></li><li>Race 7: 3 over 2-6-8 super</li><li>Race 9: exacta box 4-2</li><li>Race 9: 4 across, 4 to win, or best bet 4</li><li>Race 9: $2 exacta 4 over 2-6 <span class="muted">(otherwise the track's minimum)</span></li><li>Pick 3 race 4: 3 / 1 / 4-6</li>${days.length > 1 ? '<li>Start a line with a track name to switch tracks</li>' : ''}</ul></details></section>`;
+    <details><summary>What you can type</summary><p class="note">"5 over 4-6" is an exacta key with 4 and 6 underneath. Add a word for anything else:</p><ul class="note"><li>Race 2: 5 over 1-4-6 tri</li><li>Race 2: 5 over 4-6 exacta, tri <span class="muted">(both bets)</span></li><li>Race 7: 3 over 2-6-8 super</li><li>Race 9: exacta box 4-2</li><li>Race 4: 1-2 / 1-2 / 6-7 <span class="muted">(a trifecta with your own horses for 1st, 2nd and 3rd)</span></li><li>Race 9: 4 across, 4 to win, or best bet 4</li><li>Race 9: $2 exacta 4 over 2-6 <span class="muted">(otherwise the track's minimum)</span></li><li>Pick 3 race 4: 3 / 1 / 4-6</li>${days.length > 1 ? '<li>Start a line with a track name to switch tracks</li>' : ''}</ul></details></section>`;
 }
 function typedAdd() {
   const good = typedBets().rows.filter((x) => x.m && !x.dup); if (!good.length) return;
@@ -1732,7 +1735,7 @@ function vidStats(r, h) {
 // the horse a race's card is about: the best bet, then any key's top horse, then a straight bet, then a box's best-ranked horse
 function vidHorses(r, ms) {
   const rank = (p) => { const h = r.ranked.find((x) => x.pgm === p); return h ? h.rank : 99; }, w = (m) => (m.kind === 'best' ? 0 : m.kind === 'atb' ? 1 : m.shape === 'key' ? 2 : m.shape === 'one' ? 3 : 4), out = [];
-  for (const m of [...ms].sort((a, b) => w(a) - w(b))) for (const p of m.shape === 'box' ? [...m.o].sort((a, b) => rank(a) - rank(b)) : [m.o[0]]) if (!out.includes(p) && horseOf(r, p)) out.push(p);
+  for (const m of [...ms].sort((a, b) => w(a) - w(b))) for (const p of m.shape === 'box' || m.shape === 'spot' ? [...(m.spots ? m.spots[0] : m.o)].sort((a, b) => rank(a) - rank(b)) : [m.o[0]]) if (!out.includes(p) && horseOf(r, p)) out.push(p);
   return out;
 }
 const vidFacts = (r, p) => { const h = horseOf(r, p), live = r.ranked.some((x) => x.pgm === p); return { p, live, stats: live ? vidStats(r, h) : [], pros: live ? (h.pros || []).map((x) => x[0]) : [], cons: live ? (h.cons || []).map((x) => x[0]) : [] }; };
@@ -1758,11 +1761,12 @@ const vidOnly = (ms) => ms[0] && ms[0].o[0];   // one horse to choose from: ever
 function vidTrack() {
   const g = ytGrade(), u = (b) => (b.dead ? 'scratched' : uText(units(counted(b) ? b.cost : b.left ?? betCost(b.m), g.unit))), rk = risked(g.bets), total = uText(rk.u), track = S.card.track, across = (m) => `$${m.base || 2} win, place and show`;
   const out = (b) => (b.notes.some((x) => /scratched/.test(x)) ? ` (${b.notes.find((x) => /scratched/.test(x))})` : '');
-  const liveM = (b) => (b.dead || !(b.cutp || []).length ? b.m : { ...b.m, o: b.m.o.filter((p) => !b.cutp.includes(p)) });   // a scratched horse underneath isn't read out
+  const liveM = (b) => (b.dead || !(b.cutp || []).length ? b.m : cutSpots(b.m, b.cutp));   // a scratched horse underneath isn't read out
   const stake = (m) => (isAcross(m) ? across(m) : m.shape === 'one' ? `$2 to ${m.kind}` : baseLabel(m.base)), nm = (m) => m.o.map((p) => `#${PL(p)}${m.nm[p] ? `\u00a0${m.nm[p]}` : ''}`);
+  const bySpot = (m) => m.spots.map((l) => l.map((p) => `#${PL(p)}`).join(', ')).join(' / ');
   const races = S.card.races.filter((r) => g.bets.some((b) => !b.m.races && !b.dead && b.n === r.number)).map((r) => {
     const bs = g.bets.filter((b) => !b.m.races && !b.dead && b.n === r.number), { p, o, sel } = vidPick(r, bs.map((b) => b.m)), h = horseOf(r, p);
-    const say1 = (m) => (m.shape === 'one' ? `${m.o[0] === p ? '' : `${nm(m)[0]}, `}${stake(m)}` : m.shape === 'key' ? `${stake(m)}, ${m.o[0] === p ? `#${PL(p)}` : nm(m)[0]} over ${nm(m).slice(1).join(', ')}` : `${stake(m)}, ${nm(m).join(', ')}`);
+    const say1 = (m) => (m.shape === 'one' ? `${m.o[0] === p ? '' : `${nm(m)[0]}, `}${stake(m)}` : m.shape === 'key' ? `${stake(m)}, ${m.o[0] === p ? `#${PL(p)}` : nm(m)[0]} over ${nm(m).slice(1).join(', ')}` : `${stake(m)}, ${m.shape === 'spot' ? bySpot(m) : nm(m).join(', ')}`);
     const order = (b) => (b.m.kind === 'best' ? 0 : b.m.shape === 'one' ? 1 : 2);
     return { track, n: r.number, post: r.post_time || '', num: PL(p), her: !!h && /^[fm]/i.test(h.sex || ''), horse: h ? tc(h.name) : '', pod: bs.some((b) => b.pod), scratched: !o.live, stats: o.stats, pros: o.pros, cons: o.cons, sel, total,
       bets: [...bs].sort((a, b) => order(a) - order(b)).map((b) => ({ title: betName(b.m), text: say1(liveM(b)) + out(b), units: u(b) })), notes: [...bs.map((b) => b.m.note).filter(Boolean), ...(S.st.notes[r.number] ? [S.st.notes[r.number]] : [])] };
@@ -1770,7 +1774,7 @@ function vidTrack() {
   const tickets = g.bets.filter((b) => b.m.races && !b.dead).map((b) => ({ track, total, title: `${b.m.name}, races ${b.m.races[0]} to ${b.m.races[b.m.races.length - 1]}`, cost: `${baseLabel(b.m.base)} a ticket, ${dollars(betCost(b.m))} total, ${u(b)}`, notes: b.m.note ? [b.m.note] : [],
     legs: b.m.legs.map((l) => ({ n: l.n, text: l.sel.map((x) => `#${PL(x)}${l.nm && l.nm[x] ? ` ${l.nm[x]}` : ''}`).join(', ') })) }));
   const rows = g.bets.map((b) => (b.m.races ? { k: 'x', title: `R${betWhere(b.m)} ${b.m.name}`, text: b.m.legs.map((l) => l.sel.map((x) => `#${PL(x)}`).join(',')).join(' / '), units: u(b), off: b.dead, pod: b.pod }
-    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${liveM(b).o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${liveM(b).o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`), units: u(b), off: b.dead, pod: b.pod }));
+    : { k: b.m.shape === 'one' ? 's' : 'x', title: `R${b.n} ${betName(b.m)}`, text: (b.m.shape === 'one' ? `${nm(b.m)[0]}, ${isAcross(b.m) ? `$${b.m.base || 2} across` : '$2'}` : b.m.shape === 'key' ? `#${PL(b.m.o[0])} over ${liveM(b).o.slice(1).map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}` : `${b.m.shape === 'spot' ? bySpot(liveM(b)) : liveM(b).o.map((p) => `#${PL(p)}`).join(', ')}, ${stake(b.m)}`), units: u(b), off: b.dead, pod: b.pod }));
   return { key: S.key, track, first: (S.card.races[0] || {}).post_time || '', at: Math.min(...Object.values(S.postAt || {}).filter(ok), 9e15), u: rk.u, units: total, races, tickets, rows };
 }
 const vidTracks = () => dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {}))).map((k) => (k === S.key ? vidTrack() : withCard(k, () => { lockPicks(); return vidTrack(); }))).filter((t) => t && t.rows.some((x) => !x.off)).sort((a, b) => a.at - b.at);
@@ -3630,11 +3634,24 @@ function unpaidHtml() {
     if (!no.length) continue; races += no.length; cards++;
     by.set(track, [...(by.get(track) || []), { date, ms: cardDate({ date }) || 0, t: no.length === ran.length ? `all ${no.length}` : `race${no.length === 1 ? '' : 's'} ${no.join(', ')}`, n: no.length }]);
   }
-  if (!races) return '';
+  const log = S._fill || [], waiting = [...allStates()].reduce((t, [, st]) => t + Object.entries(st.locks || {}).filter(([n, l]) => l && l.snap && !((st.results || {})[n] || []).some(Boolean)).length, 0);
+  if (!races && !log.length) return '';
   const rows = [...by].sort((a, b) => b[1].reduce((t, x) => t + x.n, 0) - a[1].reduce((t, x) => t + x.n, 0));
-  return `<details class="panel unpaid" style="margin-top:12px"><summary><h3>Payouts still missing</h3><span class="note">${races} race${races === 1 ? '' : 's'} on ${cards} card${cards === 1 ? '' : 's'}</span></summary>
-    <p class="note">Load that day's program again, then paste its OffTrackBetting results on Enter results. The picks already graded stay as they are. The paste fills in the payouts, and a finish only changes if the results page has it differently.</p>
-    <table class="rec"><thead><tr><th>Track</th><th>Cards, newest first</th></tr></thead><tbody>${rows.map(([track, xs]) => `<tr><td><b>${esc(track)}</b><br><span class="note">${xs.reduce((t, x) => t + x.n, 0)} races</span></td><td style="text-align:left;white-space:normal">${xs.sort((a, b) => b.ms - a.ms).map((x) => `${esc(x.date.replace(/^\w+, /, '').replace(/, \d{4}$/, ''))} <span class="muted">(${x.t})</span>`).join(', ')}</td></tr>`).join('')}</tbody></table></details>`;
+  return `<details class="panel unpaid" data-unpaid style="margin-top:12px" ${S._unpaid ? 'open' : ''}><summary><h3>Payouts still missing</h3><span class="note">${races} race${races === 1 ? '' : 's'} on ${cards} card${cards === 1 ? '' : 's'}</span></summary>
+    <p class="note">You don't need the old program. On OffTrackBetting open that track and day, select the whole page (Ctrl+A), copy it and paste it here. The site finds the right card by its date and finishes, adds the payouts, and is ready for the next one. Your saved picks and finishes stay as they are.</p>
+    <textarea data-fill rows="3" spellcheck="false" aria-label="Paste an OffTrackBetting results page" placeholder="Paste an OffTrackBetting results page here"></textarea>
+    ${log.length ? `<ul class="fillog" role="status">${log.map((x) => `<li class="${x.bad ? 'no' : ''}">${esc(x.t)}</li>`).join('')}</ul>` : ''}
+    ${rows.length ? `<table class="rec"><thead><tr><th>Track</th><th>Cards, newest first</th></tr></thead><tbody>${rows.map(([track, xs]) => `<tr><td><b>${esc(track)}</b><br><span class="note">${xs.reduce((t, x) => t + x.n, 0)} races</span></td><td style="text-align:left;white-space:normal">${xs.sort((a, b) => b.ms - a.ms).map((x) => `${esc(x.date.replace(/^\w+, /, '').replace(/, \d{4}$/, ''))} <span class="muted">(${x.t})</span>`).join(', ')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${waiting ? `<p class="note">${waiting} more race${waiting === 1 ? ' has' : 's have'} a saved pick but no result. The same paste grades ${waiting === 1 ? 'it' : 'those'} too.</p>` : ''}</details>`;
+}
+function fillFrom(text) {
+  const say = (t, bad) => { S._fill = [{ t, bad }, ...(S._fill || [])].slice(0, 12); S._unpaid = true; render(); const el = $('[data-fill]'); if (el) el.focus(); };
+  const otb = parseOtb(text); if (!otb) { say("That doesn't look like an OffTrackBetting results page. Select the whole page (Ctrl+A) and copy it again.", true); return; }
+  const m = matchResults(otb.races, [...allStates()]); if (m.err) { say(m.err, true); return; }
+  if (m.pay.length || m.grade.length) ytEdit(m.key, (st) => applyResults(st, otb.races, m));
+  const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`, where = `${m.track}, ${m.date.replace(/^\w+, /, '')}`, bits = [m.pay.length ? `payouts added to ${n(m.pay.length, 'race')}` : '', m.grade.length ? `${n(m.grade.length, 'saved pick')} graded` : '', m.had ? `${n(m.had, 'race')} already had payouts` : ''].filter(Boolean);
+  if (m.key === S.key && (m.pay.length || m.grade.length)) rescoreAll();
+  say(`${where}: ${bits.join(', ') || 'nothing new to add'}.${m.clash.length ? ` Left alone because the finish is different: ${m.clash.map(([r, a, b]) => `race ${r} (saved ${a.map(PL).join('-')}, page ${b.map(PL).join('-')})`).join(', ')}.` : ''}`, !bits.length && m.clash.length > 0);
 }
 function renderRecord() {
   const cur = S.key ? gradedRows(S.st) : [];
@@ -4449,6 +4466,7 @@ document.addEventListener('change', async (e) => {
 
 document.addEventListener('toggle', (e) => {
   const t = e.target;
+  if (t.matches && t.matches('[data-unpaid]')) S._unpaid = t.open;
   if (t.matches && t.matches('details.horse')) S.hOpen[t.dataset.h] = t.open;
   if (t.matches && t.matches('details.slip')) { S.prefs.slipOpen = t.open; LS.set(PREF_KEY, S.prefs); }
 }, true);
@@ -4456,6 +4474,7 @@ document.addEventListener('toggle', (e) => {
 document.addEventListener('paste', (e) => { const t = e.target; if (t && t.dataset && t.dataset.vnpaste != null) setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); });
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.dataset.fill != null) { if (t.value.trim().length > 200 || /\n[\s\S]*\n/.test(t.value.trim())) fillFrom(t.value); return; }
   if (t.dataset.ytty != null) { S._ty = t.value; const o = $('#tyOut'); if (o) o.innerHTML = typedPreview(); return; }
   if (t.dataset.notes) { S.st.notes[t.dataset.notes] = t.value; saveState(); }
   if (t.dataset.ytnote) { ytChange(t, t.dataset.ytnote, t.dataset.ytn, (m) => { m.note = t.value; return m; }); return; }

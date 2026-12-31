@@ -1,5 +1,5 @@
 // The in-card adjustment. (v106: the across-cards learning report that used to live here is gone; nothing used it.)
-import { TEMP, linearScore, scoreParts } from './engine.js?v=122';
+import { TEMP, linearScore, scoreParts } from './engine.js?v=123';
 
 // ---------------- v56: in-card adjustment (Marshall, Dec 19) ----------------
 // The default weights stay fixed across cards. Within ONE card, once CARD_MIN races have official results, fit a

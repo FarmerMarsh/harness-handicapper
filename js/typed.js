@@ -3,7 +3,7 @@
 //   out: { key, n, kind, shape, o, amount, raw }   a race bet
 //        { key, multi, start, count, legs, amount, raw }   a double or Pick 3-6
 //        { key, n, err, raw }   something it couldn't read
-import { pgmFromText } from './parse.js?v=122';
+import { pgmFromText } from './parse.js?v=123';
 
 const KINDS = [
   ['atb', /\b(?:across(?:\s+the\s+board)?|atb|wps|w\/p\/s|win[\s,\/]+place[\s,\/&]+(?:and\s+)?show)\b/g], ['best', /\bbest(?:\s+bet)?\b/g],
@@ -45,7 +45,8 @@ function readBet(raw, prev) {
   return build(k.kinds, k.box, over, legs, m.amount);
 }
 function build(kinds, box, over, legs, amount) {
-  const bets = [], ks = kinds.length ? kinds : over || box ? ['exacta'] : null, src = { over, legs };
+  // no kind given: the number of spots says it (5 / 4-6 is an exacta, 1-2 / 1-2 / 6-7 a trifecta)
+  const bets = [], ks = kinds.length ? kinds : over || box ? [box ? 'exacta' : { 3: 'trifecta', 4: 'superfecta', 5: 'high5' }[legs.length] || 'exacta'] : null, src = { over, legs };
   if (!ks) return { err: legs[0].length > 1 ? 'Say "over" or "box", or the type of bet' : 'Is that win, place, show, across or best bet?' };
   for (const kind of ks) {
     const need = NEED[kind];
@@ -56,7 +57,13 @@ function build(kinds, box, over, legs, amount) {
     if (box) { const o = once(legs.flat()); if (o.length < need) return { err: `${WORD[kind]} box needs at least ${need} horses` }; bets.push({ kind, shape: 'box', o, amount }); continue; }
     const tops = over ? legs[0] : legs[0].slice(0, 1), unders = over ? legs.slice(1) : [legs[0].slice(1)];
     if (!tops.length || unders.some((u) => !u.length)) return { err: over ? 'A horse is missing on one side of "over"' : `${WORD[kind]} needs ${need} horses` };
-    if (unders.some((u) => [...u].sort().join() !== [...unders[0]].sort().join())) return { err: "The spots underneath have to use the same horses. A ticket with different horses in each spot can't be saved yet" };
+    const same = unders.every((u) => [...u].sort().join() === [...unders[0]].sort().join());
+    if (over && legs.length > 2 && legs.length === need && !(same && tops.length === 1 && !unders[0].includes(tops[0]))) {   // v123: his own horses in each spot
+      const fits = (i, used) => i === legs.length || legs[i].some((p) => !used.includes(p) && fits(i + 1, [...used, p]));
+      if (!fits(0, [])) return { err: "Those spots can't be filled without using a horse twice" };
+      bets.push({ kind, shape: 'spot', o: once(legs.flat()), spots: legs, amount }); continue;
+    }
+    if (legs.length > 2 && legs.length !== need) return { err: `${WORD[kind]} has ${need} spots, and you gave ${legs.length}` };
     for (const t of tops) {   // "5, 3 over 4-6" is the same as 5 over 4-6 and 3 over 4-6
       const u = unders[0].filter((p) => p !== t);
       if (u.length < need - 1) return { err: `${WORD[kind]} key needs at least ${need - 1} horse${need > 2 ? 's' : ''} underneath` };

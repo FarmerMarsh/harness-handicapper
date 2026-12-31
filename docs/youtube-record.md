@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 122. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 123. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 
@@ -147,8 +147,8 @@ If values are written as if typed in, a spreadsheet will change some text. A not
 | D | race | A race number, or `6 to 9` for a double or Pick ticket |
 | E | post_time | As printed, no AM or PM. Often blank |
 | F | pick_of_the_day | `yes` on one best bet per track |
-| G | bet | Best bet, Across the board, Win, Place, Show, a key, a box, Daily Double, Pick 3 and so on |
-| H | horses | |
+| G | bet | Best bet, Across the board, Win, Place, Show, a key, a box, by spot, Daily Double, Pick 3 and so on |
+| H | horses | On a by-spot bet, slashes separate the horses for 1st, 2nd, 3rd and so on |
 | I | bet_size | Dollars per combination. For a best bet or Across the board, the dollars on each of win, place and show |
 | J | cost | Dollars. The planned cost while Pending, the real cost once graded |
 | K | units | cost ÷ unit_value |

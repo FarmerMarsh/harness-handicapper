@@ -1230,3 +1230,4 @@ span.chip { cursor: default; display: inline-block; }
 .tylist li:first-child { border-top: 0; }
 .tylist .tyerr > b, .tylist .tyerr > span:not(.muted) { color: var(--red); font-weight: 600; }
 .tylist .tydup { opacity: .65; }
+.unpaid textarea { min-height: 70px; } .fillog { list-style: none; margin: 10px 0; padding: 0; } .fillog li { padding: 5px 0; border-top: 1px solid var(--rule); } .fillog li:first-child { border-top: 0; font-weight: 600; }
