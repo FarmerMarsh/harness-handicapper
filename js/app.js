@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=121';
+import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=122';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,18 +8,19 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=121';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=121';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=121';
-import { zip } from './kit.js?v=121';
-import { rawFacts } from './raw.js?v=121';
-import { obsConnect, obsScenes } from './obs.js?v=121';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=121';
-import { cardCalls } from './calls.js?v=121';
-import { pagesToPdf } from './pdf.js?v=121';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=121';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=121';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=121';
+} from './engine.js?v=122';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=122';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=122';
+import { zip } from './kit.js?v=122';
+import { rawFacts } from './raw.js?v=122';
+import { readTyped } from './typed.js?v=122';
+import { obsConnect, obsScenes } from './obs.js?v=122';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=122';
+import { cardCalls } from './calls.js?v=122';
+import { pagesToPdf } from './pdf.js?v=122';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=122';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=122';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=122';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -1637,12 +1638,68 @@ function ytTrackHtml() {
   };
   return { bets: g.bets, pod: g.bets.find((b) => b.pod), track: S.card.track, key, unit: g.unit, html: `<section class="panel ytt" data-ytkey="${esc(key)}"><h2>${esc(S.card.track)}</h2>${g.gone.length ? `<p class="note">Removed after the picks export: ${esc(g.gone.map((x) => `${betName(x.m)} R${betWhere(x.m, x.n)} ${betText(x.m)}`).join('; '))}. ${g.gone.length === 1 ? 'It is' : 'They are'} listed as removed in the results file.</p>` : ''}${races.map(line).join('')}${multi.length ? `<div class="yr"><div class="yr-h"><b>Doubles and Pick 3/4/5</b></div>${multi.map((b) => ytBetHtml(b, null, true)).join('')}</div>` : ''}</section>` };
 }
+// v122 (Marshall, Dec 31): bets typed the way he'd say them, for any track loaded for this date. Everything is shown back
+// with names and cost first; nothing is saved until he presses Add
+function typedBets() {
+  const days = dayCards().map(([k]) => k), tracks = (days.includes(S.key) ? days : [S.key, ...days]).map((k) => ({ key: k, name: k.split('|')[0] })), seen = new Map();
+  const cardOf = (k) => { if (!seen.has(k)) { const card = k === S.key ? S.card : peekCard(k), st = k === S.key ? S.st : LS.peek(stateKey(k), {}) || {}; seen.set(k, { card, st, mins: trackMins(card.track), had: [] }); } return seen.get(k); };
+  return { many: tracks.length > 1, rows: readTyped(S._ty || '', tracks, S._tyKey && tracks.some((t) => t.key === S._tyKey) ? S._tyKey : S.key).map((x) => {
+    const c = cardOf(x.key), out = { ...x, track: c.card.track }, bad = (err) => ({ ...out, err });
+    if (x.err) return out;
+    const raceAt = (n) => { const r = c.card.races.find((q) => q.number === n); return r && { ...r, mins: c.mins }; }, nameOf = (r) => (p) => { const h = r.horses.find((q) => q.pgm === p); return h ? tc(h.name) : ''; };
+    const check = (r, ps) => { const no = ps.find((p) => !r.horses.some((h) => h.pgm === p)), off = ps.find((p) => ((c.st.scratches || {})[r.number] || []).map(Number).includes(p)); return no != null ? `There is no #${PL(no)} in race ${r.number}` : off != null ? `#${PL(off)} is scratched in race ${r.number}` : ''; };
+    const past = (n) => ((c.st.results || {})[n] || []).some(Boolean);
+    let m;
+    if (x.multi) {
+      const want = x.multi === 2 ? /Double/i : new RegExp(`^Pick ${x.multi}$`, 'i'), fit = multiRaceBets(c.card).filter((b) => want.test(b.name) && (x.start == null || b.races[0] === x.start) && (!x.late || /late/i.test(b.name)));
+      if (fit.length !== 1) return bad(fit.length ? 'Which race does it start in?' : `${c.card.track} doesn't list that ${x.multi === 2 ? 'double' : `Pick ${x.multi}`}${x.start != null ? ` starting in race ${x.start}` : ''}`);
+      const b = fit[0]; for (let i = 0; i < b.races.length; i++) { const r = raceAt(b.races[i]), e = r ? check(r, x.legs[i]) : `There is no race ${b.races[i]}`; if (e) return bad(e); }
+      m = { id: newId(), name: b.name, races: b.races, base: x.amount || b.base, at: Date.now(), legs: b.races.map((n, i) => ({ n, sel: x.legs[i], nm: Object.fromEntries(x.legs[i].map((p) => [p, nameOf(raceAt(n))(p)])) })) };
+      if (past(b.races[0])) m.late = true;
+      if ([...(c.st.ytm || []), ...c.had].some((y) => sameBet(y, m))) return { ...out, m, n: 0, dup: true };
+      c.had.push(m); return { ...out, m, n: 0 };
+    }
+    const r = raceAt(x.n); if (!r) return bad(`There is no race ${x.n}`);
+    const e = check(r, x.o); if (e) return bad(e);
+    if (x.shape !== 'one' && !trackBase(r, x.kind)) return bad(`Race ${x.n} doesn't offer that bet`);
+    m = makeBet(r, x.kind, x.shape, x.o, nameOf(r), stUnit(c.st)); if (!m) return bad('Those count as one horse for betting');
+    const size = (c.st.ytSize || {})[m.kind];
+    if (x.amount && (m.shape !== 'one' || isAcross(m))) { m.base = x.amount; m.sized = true; } else if (m.shape !== 'one' && !m.printed && size) { m.base = size; m.sized = true; }
+    if (past(x.n)) m.late = true;
+    const flat = x.amount && x.amount !== 2 && m.shape === 'one' && !isAcross(m);
+    if (ytList(c.st, x.n).some((y) => sameBet(y, m)) || c.had.some((y) => y.hn === x.n && sameBet(y, m))) return { ...out, m, dup: true };
+    m.hn = x.n; c.had.push(m); return { ...out, m, flat };
+  }) };
+}
+function typedPreview() {
+  const { rows, many } = typedBets(), good = rows.filter((x) => x.m && !x.dup), cost = good.reduce((a, x) => a + betCost(x.m), 0);
+  const line = (x) => `<li class="${x.err ? 'tyerr' : x.dup ? 'tydup' : ''}">${many ? `<span class="muted">${esc(x.track)}</span> ` : ''}<b>${x.m && x.m.races ? `${esc(x.m.name)} R${betWhere(x.m)}` : x.n ? `Race ${x.n}` : ''}</b> ${x.err ? `<span>${esc(x.err)}</span> <span class="muted">You typed: ${esc(x.raw)}</span>` : `${x.m.races ? '' : `${esc(betName(x.m))}: `}${esc(betText(x.m, true))} · ${baseLine(x.m)}<b>${dollars(betCost(x.m))}</b>${x.dup ? ' <span class="muted">already marked</span>' : ''}${x.flat ? ' <span class="muted">win, place and show bets are kept at $2</span>' : ''}${x.m.late && !x.dup ? ' <span class="muted">this race has a result, so it will be marked as added late</span>' : ''}`}</li>`;
+  return `${rows.length ? `<ul class="tylist">${rows.map(line).join('')}</ul>` : ''}<div class="row"><button type="button" class="btn primary" data-act="yt-typed" ${good.length ? '' : 'disabled'}>${good.length ? `Add ${good.length} bet${good.length === 1 ? '' : 's'}, ${dollars(cost)}` : 'Add bets'}</button>${rows.some((x) => x.err) ? '<span class="muted">Lines in red won\'t be added. Fix them above and they turn black.</span>' : ''}</div>`;
+}
+const baseLine = (m) => (m.shape === 'one' ? (isAcross(m) ? `$${m.base} win, place and show, ` : '') : `${baseLabel(m.base)}, `);
+function typedHtml() {
+  const days = dayCards(), cur = S._tyKey && days.some(([k]) => k === S._tyKey) ? S._tyKey : S.key;
+  return `<section class="panel ytty"><h3>Type your bets</h3>${days.length > 1 ? `<label class="tytrk">Track <select data-ytytrack>${days.map(([k]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(k.split('|')[0])}</option>`).join('')}</select></label>` : ''}
+    <textarea data-ytty rows="4" spellcheck="false" aria-label="Your bets" placeholder="Race 2: 5 over 4-6, Race 4: 3 over 1-5">${esc(S._ty || '')}</textarea><div id="tyOut">${typedPreview()}</div>
+    <details><summary>What you can type</summary><p class="note">"5 over 4-6" is an exacta key with 4 and 6 underneath. Add a word for anything else:</p><ul class="note"><li>Race 2: 5 over 1-4-6 tri</li><li>Race 2: 5 over 4-6 exacta, tri <span class="muted">(both bets)</span></li><li>Race 7: 3 over 2-6-8 super</li><li>Race 9: exacta box 4-2</li><li>Race 9: 4 across, 4 to win, or best bet 4</li><li>Race 9: $2 exacta 4 over 2-6 <span class="muted">(otherwise the track's minimum)</span></li><li>Pick 3 race 4: 3 / 1 / 4-6</li>${days.length > 1 ? '<li>Start a line with a track name to switch tracks</li>' : ''}</ul></details></section>`;
+}
+function typedAdd() {
+  const good = typedBets().rows.filter((x) => x.m && !x.dup); if (!good.length) return;
+  const by = new Map(); for (const x of good) by.set(x.key, [...(by.get(x.key) || []), x]);
+  for (const [key, xs] of by) {
+    const put = () => { for (const { n, m } of xs) { const { hn: _, ...b } = m; if (b.races) (S.st.ytm = S.st.ytm || []).push(ytBack(S.st, b)); else ytPut(S.st, n, [...ytList(S.st, n), ytBack(S.st, b)]); } saveState(); };
+    if (key === S.key) put(); else withCard(key, () => { put(); return 1; });
+  }
+  // what couldn't be read stays in the box
+  S._ty = typedBets().rows.filter((x) => x.err).map((x) => `${x.track === S.card.track ? '' : `${x.track} `}${x.n ? `Race ${x.n}: ` : ''}${x.raw}`).join('\n'); S._tyMsg = `Added ${good.length} bet${good.length === 1 ? '' : 's'}.`;
+  render(); setStatus(S._tyMsg);
+}
 function renderYt() {
   const on = dayCards().map(([k]) => k).filter((k) => ytCount(k === S.key ? S.st : LS.peek(stateKey(k), {})));
   const ts = on.map((k) => (k === S.key ? ytTrackHtml() : withCard(k, () => { lockPicks(); return ytTrackHtml(); }))).filter(Boolean), bets = ts.flatMap((t) => t.bets), s = sumBets(bets);
   const head = `<div class="cardhead"><div><h1>YT Picks</h1><div class="sub">${esc(S.card.date)}${bets.length ? ` · ${bets.length} bet${bets.length === 1 ? '' : 's'}` : ''}</div></div>${bets.length || dayCards().some(([k]) => ytOff(k === S.key ? S.st : LS.peek(stateKey(k), {}))) ? `<div class="row">${bets.length ? '<button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button>' : ''}<button class="btn small" data-act="yt-open">YouTube export</button></div>` : ''}</div>${S._ytMsg ? `<p class="note ytmsg" role="status">${esc(S._ytMsg)}</p>` : ''}`;
   const move = `<div class="ytmove"><span class="muted">Marking bets on two computers?</span>${bets.length || newsAll().length ? '<button class="btn small" data-act="yt-save">Save marked bets</button>' : ''}<label class="btn small">Load marked bets<input type="file" accept=".json,application/json" data-act="yt-load" hidden></label></div>`;
-  if (!bets.length) return `${head}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${vidSetupHtml()}${newsReady().length ? '<p><button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button></p>' : ''}${move}`;
+  if (!bets.length) return `${head}${typedHtml()}<section class="panel"><p>No bets marked for this date yet.</p><p class="note">Type them above, or open a race and use <b>YouTube bets</b> near the top to choose your own horses, tick <b>YouTube bet</b> on a race tile to use our picks, or add a ticket from the Pick 3/4/5 page. Bets from every track loaded for this date show here.</p></section>${vidSetupHtml()}${newsReady().length ? '<p><button class="btn small" data-act="vd-notes">Write my notes</button> <button class="btn small primary" data-act="vd-open">Record video</button></p>' : ''}${move}`;
   const res = s.n ? `<section class="panel ytsum"><b>Results so far</b> <span>${s.hit} of ${s.n} cashed</span><span>Cost ${dollars(s.cost)}</span><span>Back ${dollars(s.back)} · ${uText(s.ub)}</span><span>Net <b class="${s.net >= 0 ? 'ok' : 'no'}">${s.net >= 0 ? '+' : '−'}${dollars(Math.abs(s.net))} · ${s.u >= 0 ? '+' : ''}${uText(s.u)}</b></span></section>` : '';
   // v95 (Marshall, Dec 29): videos open with one Pick of the Day per track
   const podLine = (t) => { const b = t.pod; return `<div class="podl"><b>${esc(t.track)}</b><span>${b ? `<a href="#/race/${b.n}" data-switch="${esc(t.key)}" data-gohash="#/race/${b.n}">Race ${b.n}</a> ${esc(betText(b.m, true))}${counted(b) ? ` · ${b.back > 0 ? '<span class="ok">Cashed</span>' : '<span class="no">Lost</span>'} ${b.back >= b.cost ? '+' : ''}${uText(units(b.back - b.cost, b.unit))}` : b.status === 'refund' ? ' · Refunded' : b.dead ? ' · <span class="no">Scratched</span>' : ''}` : '<span class="muted">No best bet marked</span>'}</span></div>`; };
@@ -1652,7 +1709,7 @@ function renderYt() {
   // v102 (Marshall, Dec 30): units risked so far, each track and the whole day
   const all = risked(bets), rk = ts.map((t) => [t.track, risked(t.bets)]);
   const risk = `<section class="panel ytrisk"><h3>Units risked</h3><table><thead><tr><th>Track</th><th>Bets</th><th>Cost</th><th>Units</th></tr></thead><tbody>${rk.map(([l, r]) => `<tr><td>${esc(l)}</td><td>${r.n}</td><td>${dollars(r.cost)}</td><td><b>${uText(r.u)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td>${all.n}</td><td>${dollars(all.cost)}</td><td><b>${uText(all.u)}</b></td></tr></tfoot></table></section>`;
-  return `${head}${readyHtml(ts)}${bank}${risk}${res}${pods}${vidSetupHtml()}${ts.map((t) => t.html).join('')}<p class="note">Ranks are each horse's place in his race, 1st is fastest. Opening and closing quarter use his last three starts and the mile uses his last five, the same as the Full Race Grid.</p>${move}`;
+  return `${head}${typedHtml()}${readyHtml(ts)}${bank}${risk}${res}${pods}${vidSetupHtml()}${ts.map((t) => t.html).join('')}<p class="note">Ranks are each horse's place in his race, 1st is fastest. Opening and closing quarter use his last three starts and the mile uses his last five, the same as the Full Race Grid.</p>${move}`;
 }
 // ---------------- the picks video ----------------
 // v108 (Marshall, Dec 30): what a card in the recording view can show about its horse. dir 1 = higher is better, -1 = lower.
@@ -3565,6 +3622,20 @@ function cardProfit(rows) {
   }
   return { n: paid.length, cost, ret, p: ret - cost };
 }
+// v122 (Marshall, Dec 31: going back through old programs to fill in the OTB results): which graded cards still have no payouts
+function unpaidHtml() {
+  const by = new Map(); let races = 0, cards = 0;
+  for (const [k, st] of allStates()) {
+    const [track, date] = k.split('|'), ran = Object.entries(st.results || {}).filter(([, f]) => (f || []).some(Boolean)).map(([n]) => +n), no = ran.filter((n) => !(st.payouts || {})[n]).sort((a, b) => a - b);
+    if (!no.length) continue; races += no.length; cards++;
+    by.set(track, [...(by.get(track) || []), { date, ms: cardDate({ date }) || 0, t: no.length === ran.length ? `all ${no.length}` : `race${no.length === 1 ? '' : 's'} ${no.join(', ')}`, n: no.length }]);
+  }
+  if (!races) return '';
+  const rows = [...by].sort((a, b) => b[1].reduce((t, x) => t + x.n, 0) - a[1].reduce((t, x) => t + x.n, 0));
+  return `<details class="panel unpaid" style="margin-top:12px"><summary><h3>Payouts still missing</h3><span class="note">${races} race${races === 1 ? '' : 's'} on ${cards} card${cards === 1 ? '' : 's'}</span></summary>
+    <p class="note">Load that day's program again, then paste its OffTrackBetting results on Enter results. The picks already graded stay as they are. The paste fills in the payouts, and a finish only changes if the results page has it differently.</p>
+    <table class="rec"><thead><tr><th>Track</th><th>Cards, newest first</th></tr></thead><tbody>${rows.map(([track, xs]) => `<tr><td><b>${esc(track)}</b><br><span class="note">${xs.reduce((t, x) => t + x.n, 0)} races</span></td><td style="text-align:left;white-space:normal">${xs.sort((a, b) => b.ms - a.ms).map((x) => `${esc(x.date.replace(/^\w+, /, '').replace(/, \d{4}$/, ''))} <span class="muted">(${x.t})</span>`).join(', ')}</td></tr>`).join('')}</tbody></table></details>`;
+}
 function renderRecord() {
   const cur = S.key ? gradedRows(S.st) : [];
   const cards = LS.get(CARDS_KEY, {});
@@ -3589,6 +3660,7 @@ function renderRecord() {
   ${tab === 'card' && tickets.length ? `<div class="panel" style="margin-top:12px"><h3>Multi-race tickets${op ? ' — played' : ''}</h3><table class="rec"><thead><tr><th>Ticket</th><th>Call</th><th>Used</th><th>Cost</th><th>Result</th><th>It paid</th><th>Returned</th></tr></thead><tbody>${tickets.map((t) => { const ret = pickReturn(t); return `<tr><td>${esc(t.b.name)} R${t.b.races[0]}–${t.b.races[t.b.races.length - 1]}</td><td>${verdictPill(t)}</td><td>${ticketLine(t)}</td><td>${dollars(t.cost)}</td><td>${t.graded ? '<span class="ok">hit</span>' : '<span class="no">miss</span>'}</td><td class="pk-paid">${pickPaidHtml(t)}</td><td>${ret == null ? '<span class="muted">—</span>' : dollars(ret)}</td></tr>`; }).join('')}</tbody></table>
     <p class="note"><b>It paid</b> is the official payout for that sequence, whether or not we played it — so a pass can be judged against what sitting out cost. <b>Cost</b> and <b>Returned</b> are what our own selections would have staked and brought back, which on a <b>PASS</b> is what the call was worth rather than money won.</p></div>` : ''}
   ${tab === 'all' ? recordChart(per) : ''}
+  ${tab === 'all' ? unpaidHtml() : ''}
   ${tab === 'all' && per.length ? `<div class="panel" style="margin-top:12px"><h3>Cards</h3><table class="rec"><thead><tr><th>Card</th><th>Graded</th><th>Winners</th><th>$2 win + the Record's tickets</th></tr></thead><tbody>${[...per].sort((a, b) => cardMs(b[0]) - cardMs(a[0]) || String(a[0].track).localeCompare(b[0].track)).map(([v, rows]) => { const pr = cardProfit(rows); return `<tr><td>${esc(v.track)} · ${esc(v.date)}</td><td>${rows.length}</td><td>${rows.filter((x) => x.win).length}</td><td>${pr ? `<span class="${pr.p >= 0 ? 'ok' : 'no'}">${pr.p >= 0 ? '+' : '−'}${dollars(Math.abs(pr.p))}</span> <span class="muted">on ${dollars(pr.cost)} · ${pr.n} races</span>` : '<span class="muted">—</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
 }
 
@@ -4238,6 +4310,7 @@ document.addEventListener('click', (e) => {
     schedulePool(300);
     if (nApplied) setTimeout(() => alert(`Applied results for ${nApplied} race${nApplied > 1 ? 's' : ''}.`), 50);
   } else if (act === 'yt-open') { openYt();
+  } else if (act === 'yt-typed') { typedAdd();
   } else if (act === 'yt-add') { ytAddDraft();
   } else if (act === 'yt-cancel') { S._ytd = null; ytPanelDraw();
   } else if (act === 'yt-close') { $('#ytDlg').close();
@@ -4290,6 +4363,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.vdown != null) { vidSave(t.closest('.vd')); return; }
   if (t.dataset.ytchan != null) { S.prefs.ytChan = t.value.trim().slice(0, 40); LS.set(PREF_KEY, S.prefs); return; }
   if (t.dataset.ytbank != null) { const v = Math.round(+t.value); if (v >= 1) { S.prefs.ytBank = v; LS.set(PREF_KEY, S.prefs); } ytRefresh(); return; }
+  if (t.dataset.ytytrack != null) { S._tyKey = t.value; const o = $('#tyOut'); if (o) o.innerHTML = typedPreview(); return; }
   if (t.dataset.ytdate != null) { openYt(t.value); return; }
   if (t.dataset.other !== undefined && t.value) return switchTo(t.value, '#/');
   if (t.dataset.plays) {
@@ -4382,6 +4456,7 @@ document.addEventListener('toggle', (e) => {
 document.addEventListener('paste', (e) => { const t = e.target; if (t && t.dataset && t.dataset.vnpaste != null) setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); });
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.dataset.ytty != null) { S._ty = t.value; const o = $('#tyOut'); if (o) o.innerHTML = typedPreview(); return; }
   if (t.dataset.notes) { S.st.notes[t.dataset.notes] = t.value; saveState(); }
   if (t.dataset.ytnote) { ytChange(t, t.dataset.ytnote, t.dataset.ytn, (m) => { m.note = t.value; return m; }); return; }
   if (t.dataset.m || t.dataset.g) {

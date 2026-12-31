@@ -1,6 +1,6 @@
 # YouTube record: how the export files work
 
-For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 121. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
+For the Claude project that keeps the public record sheet. The rules both projects follow are in [working-together.md](working-together.md). Written for site Version 122. This page is updated whenever the files change, so read it again at the start of a job instead of working from memory.
 
 ## What changed since Version 102
 

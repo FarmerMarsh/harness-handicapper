@@ -1,6 +1,6 @@
 # Working together: the rules both Claude projects follow
 
-Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 121, on December 31, 2026.
+Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 122, on December 31, 2026.
 
 ## Who does what
 
@@ -72,5 +72,6 @@ If a handoff and this page disagree, stop and ask Marshall.
 | 119 | Full export says what it saved, and offers a place to save it if the download doesn't arrive. The file is about half the size |
 | 120 | Full export and YouTube export are plain buttons on the Record page. Errors show on screen. The page says when a newer version is out. The video kit names the OBS recording |
 | 121 | Times are read as fifths of a second, the way programs print them (they were added as tenths). Odd call symbols (im, ip, 10p9) are read. Dover's bet minimums. The full export has a new `raw` part on each graded card |
+| 122 | Bets can be typed in words on the YT Picks tab ("Race 2: 5 over 4-6"). They are saved the same way as marked bets, so the files don't change. The Record page lists cards still missing payouts |
 
 More detail on the export files: [youtube-record.md](youtube-record.md). Practice files with answers: [practice](practice/README.md).

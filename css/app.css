@@ -1218,3 +1218,15 @@ span.chip { cursor: default; display: inline-block; }
 /* v120 */
 .notebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 1100; display: flex; gap: 12px; align-items: center; max-width: min(860px, calc(100vw - 28px)); padding: 10px 14px; background: var(--card); color: var(--ink); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 14px; } .notebar + .notebar { bottom: 78px; }
 @media print { .notebar { display: none !important; } }
+
+/* v122: bets typed in words */
+.ytty { margin-bottom: 14px; }
+.ytty textarea { min-height: 96px; font-size: 16px; }
+.ytty .tytrk { display: block; margin: 0 0 8px; }
+.ytty select { border: 1px solid var(--rule); border-radius: 7px; padding: 4px 6px; background: var(--card); }
+.ytty details { margin-top: 10px; }
+.tylist { list-style: none; margin: 10px 0; padding: 0; }
+.tylist li { padding: 6px 0; border-top: 1px solid var(--rule); }
+.tylist li:first-child { border-top: 0; }
+.tylist .tyerr > b, .tylist .tyerr > span:not(.muted) { color: var(--red); font-weight: 600; }
+.tylist .tydup { opacity: .65; }
