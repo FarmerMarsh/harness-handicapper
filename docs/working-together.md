@@ -1,6 +1,6 @@
 # Working together: the rules both Claude projects follow
 
-Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 120, on December 30, 2026.
+Marshall uses two Claude projects and two computers. This page keeps them from getting in each other's way. Read it at the start of every job. It was last updated for site Version 120, on December 31, 2026.
 
 ## Who does what
 
@@ -39,7 +39,8 @@ Everything on the site is saved inside one browser on one computer. Nothing move
 - Test bets stay in the test record. Nothing is public until he gives a start date.
 - No betting site names or logos. Never "lock" or "guaranteed".
 - His email address, passwords, private notes and full record never go in this repo, the public sheet or a video. He types the OBS password himself.
-- He uploads and publishes videos himself.
+- Claude Code may upload a video, but only as **private**: never public, unlisted or scheduled. Marshall watches it and makes it public himself.
+- YouTube may lock a video as private for good when it comes from an app Google hasn't audited, and its own pages disagree on this. Upload one throwaway test first and check that Marshall can switch it to public or unlisted. If he can't, he uploads the file by hand in YouTube Studio.
 
 ## Handoffs
 
