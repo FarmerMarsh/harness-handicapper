@@ -1,13 +1,16 @@
 // v108 (Marshall, Dec 30): the recording view for the picks video. A 16:9 stage for viewers (green, yellow and black, with
 // a space for his camera at the bottom right) and a private notes window for his second monitor. Order, his choice: each
 // track's Pick of the Day, then every other race by number, then one page with every bet split into straights and exotics.
-import { obsConnect } from './obs.js?v=124';
+import { obsConnect } from './obs.js?v=125';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // the program's pros and cons, said the way you'd say them to a camera
 const SAY = [
   [/^Top speed figures in field.*$/, 'Best speed figures in the field'],
-  [/^2nd-best speed figures.*$/, '2nd-best speed figures in the field'],
+  [/^(\d\w\w)-best speed figures.*$/, '$1-best speed figures in the field'],
+  [/^(\d\w\w)-fastest avg mile in field \((.*?) adj\)$/, '$1-fastest average mile in the field ($2)'],
+  [/^Tied for (\S+) speed figures.*$/, 'Tied for $1 speed figures in the field'], [/^Tied for (\S+) avg mile in field \((.*?) adj\)$/, 'Tied for $1 average mile in the field ($2)'], [/^Tied for (\S+) closing quarter: last 1\/4 avg ([\d.]+)$/, 'Tied for $1 closing quarter in the field, $2'],
+  [/^(\d\w\w)-best closer: last 1\/4 avg ([\d.]+).*$/, '$1-best closer in the field, last quarter averages $2'],
   [/^Fastest avg mile in field \((.*?) adj\)$/, 'Fastest average mile in the field ($1)'],
   [/^Best closer: last 1\/4 avg ([\d.]+).*$/, 'Best closer in the field, last quarter averages $1'],
   [/^Strong closer: last 1\/4 avg ([\d.]+).*$/, 'Strong closer, last quarter averages $1'],
@@ -21,16 +24,50 @@ const SAY = [
   [/^Opens slow: avg .* \(opens in ([\d.]+)\).*$/, 'Slow starter, opening quarter around $1'],
   [/^No win in last 3 \((.*)\)$/, 'No win in the last 3 ($1)'],
   [/^Broke stride in (\d+) of last (\d+)$/, 'Broke stride in $1 of the last $2'],
+  // v125: the rest of them, so nothing on the page he reads from needs translating
+  [/^Broke stride in 1 of last (\d+) \(last start\)$/, 'Broke stride last start'],
+  [/^Broke in (\d+) of last (\d+)$/, 'Broke stride in $1 of the last $2'],
+  [/^Breaker: broke in (\d+) of last (\d+)(, including last start)?$/, 'Broke stride in $1 of the last $2$3'],
+  [/^Gate speed: avg ([\d.]+) at the 1\/4.*$/, 'Leaves well, usually around position $1 at the quarter'],
+  [/^Leaver stuck with (post \d+|the second tier).*$/, 'Likes to leave but drew $1'],
+  [/^Sharp form: (\S+) last 3$/, 'Sharp form: $1 in the last 3'],
+  [/^Poor recent form: (\S+) last 3$/, 'Poor form lately: $1 in the last 3'],
+  [/^Consistent: top 4 in each of last 3 \((.*)\)$/, 'Consistent: top 4 in all of the last 3 ($1)'],
+  [/^(Class (?:drop|rise)): (\$[\d,]+) → (\$[\d,]+)$/, '$1: from $2 to $3'],
+  [/^Has faced tougher: .*$/, 'Has been facing tougher'], [/^Faced softer: .*$/, 'Has been facing softer'],
+  [/^Lone speed: .*$/, 'The only true early speed in the field'],
+  [/^Projected pocket trip behind (#\S+)$/, 'Should sit the pocket behind $1'],
+  [/^Likely has to come first-over — the hard trip$/, 'Likely has to come first-over, the hard trip'],
+  [/^Driver upgrade: (.*?) \(UDR [\d.]+\) for (.*?) \([\d.]+\)$/, 'Driver upgrade: $1 for $2'],
+  [/^Driver downgrade: (.*?) \([\d.]+\) for (.*?) \([\d.]+\)$/, 'Driver downgrade: $1 for $2'],
+  [/^Picks up top driver (.*?) \(UDR [\d.]+, was (.*)\)$/, 'Picks up top driver $1, was $2'],
+  [/^Clean-gaited: no breaks in last (\d+)$/, 'No breaks in the last $1'],
+  [/^(Hot|Cold) (driver|barn): .*$/, '$1 $2 over the last 30 days'],
+  [/^Driver\/trainer team wins (\d+)% together \((\d+) starts\)$/, 'Driver and trainer win $1% together, $2 starts'],
+  [/^Driver\/trainer team (\d+)% together \((\d+) starts\)$/, 'Driver and trainer win only $1% together, $2 starts'],
+  [/^Likes this track: (\d+) starts (\S+) here$/, 'Likes this track: $2 from $1 starts here'],
+  [/^Poor record here: (\d+) starts (\S+)$/, 'Poor record here: $2 from $1 starts'],
+  [/^(\S+ start for a (?:better|weaker) barn) .*$/, '$1'],
+  [/^((?:Handles|Struggles on) off tracks): (\d+) starts (\S+)$/, '$1: $3 from $2 starts'],
+  [/^Off (\d+) days since last race( \(qualified since\))?$/, '$1 days since the last race$2'],
+  [/^Only (\d) clean line\(s\).*$/, 'Not much recent form to go on'],
+  [/^Low-percentage driver.*$/, 'Low-percentage driver'],
+  [/^(Better|Not as good) on (.*?) tracks: speed figures .*$/, '$1 on $2 tracks'],
+  [/^First try on (an? .*?) track lately.*$/, 'First try on $1 track lately'],
+  [/^Gains late: .*$/, 'Gains ground late'], [/^Fades late: .*$/, 'Fades late'],
+  [/^(Improving|Declining): speed figures (.*)$/, (t, w, n) => `${w} speed figures: ${n.replace(/ → /g, ', ')}`],
 ];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const plainDate = (t) => t.replace(/\bfinished (\d+)(?=,|$)/, (x, n) => `finished ${n}${n === '1' ? 'st' : n === '2' ? 'nd' : n === '3' ? 'rd' : 'th'}`).replace(/\b(\d{1,2})[- ]?([A-Z][a-z]{2})\b/g, (x, d, m) => (MON.includes(m) ? `${m} ${+d}` : x)).replace(/\b(\d{2})\/(\d{2})\b/, (x, m, d) => (+m >= 1 && +m <= 12 ? `${MON[m - 1]} ${+d}` : x));
 export function say(t) {
-  for (const [re, to] of SAY) if (re.test(t)) return t.replace(re, to);
+  for (const [re, to] of SAY) if (re.test(t)) return plainDate(t.replace(re, to));
   return t.replace(/ \((?:UDR|UTR|avg SR) [\d.]+\)/g, '').replace(/ \(0\.\d+\)/g, '').replace(/ — behind .*$/, '').replace(/last 1\/4/g, 'last quarter').replace(/\bavg\b/g, 'average');
 }
 
 // what a card shows before he changes anything: the three numbers the horse ranks best on, two reasons the numbers don't
 // already say, and the biggest knock
 const AUTO = ['mile', 'close', 'open', 'sr', 'data'];
-const SAME = { mile: /avg mile/, close: /closer|finisher/i, open: /Gate speed|Opens slow/, sr: /^(Top|2nd-best) speed/, last3: /last 3/ };
+const SAME = { mile: /avg mile/, close: /closer|finisher|closing quarter/i, open: /Gate speed|Opens slow/, sr: /^(Top|\d\w\w-best|Tied for \S+) speed/, last3: /last 3/ };
 export function suggested(o) {
   const best = AUTO.map((k) => o.stats.find((x) => x.k === k)).filter((x) => x && x.v && x.r && x.r <= 3).sort((a, b) => a.r - b.r).slice(0, 3).map((x) => x.k);
   const s = ['ml', 'win', ...(best.length ? best : ['last3'])], said = (t) => s.some((k) => SAME[k] && SAME[k].test(t));
@@ -109,6 +146,7 @@ function slideHtml(x, i, n) {
       ${tiles.length ? `<div class="rv-tiles">${tiles.map((y) => `<div><span>${esc(y.l)}</span><b class="${y.v.length > 11 && tiles.length > 3 ? 'long' : ''}">${esc(y.v)}</b>${y.rk ? `<em class="${y.r === 1 ? 'one' : ''}">${esc(y.rk)}</em>` : ''}</div>`).join('')}</div>` : ''}
       <div class="rv-body">${pros.length ? `<h2>The case</h2><ul class="rv-pro">${pros.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       ${x.sel.c.length ? `<h2 class="risk">What could beat us</h2><ul class="rv-con">${x.sel.c.map((t) => `<li>${esc(say(t))}</li>`).join('')}</ul>` : ''}
+      ${x.under && x.under.on ? `<h2>${x.under.title}</h2><ul class="rv-und">${x.under.list.slice(0, 5).map((u) => `<li><b>#${esc(u.num)} ${esc(u.name)}</b><em>${esc(u.ml)}</em><span>${esc(u.why)}</span></li>`).join('')}</ul>` : ''}
       <h2>The bet${x.bets.length > 1 ? 's' : ''}</h2><ul class="rv-bets">${x.bets.map(betRow).join('')}</ul></div>${foot(`${x.track}: ${x.total} today`)}`;
   }
   if (x.t === 'ticket') return `<div class="rv-top"><span>${esc(x.track)}</span></div><div class="rv-name"><h1>${esc(x.title)}</h1></div><p class="rv-sub">${esc(x.cost)}</p>
@@ -132,6 +170,7 @@ function notesMain(x, J) {
     out = card(x.pod ? 'Pick of the Day' : '', `#${esc(x.num)} ${esc(x.horse)}`, `${esc(x.track)}, race ${x.n}${x.post ? `, post ${esc(x.post)}` : ''}`, `${mine(x.notes)}<p class="nums">${st.filter(on).map(num).join('')}</p>
       <h2>The case</h2><ul>${x.sel.own ? pt('own', esc(x.sel.own)) : ''}${x.sel.p.map((t) => pt(`p:${t}`, esc(say(t)))).join('')}</ul>
       ${x.sel.c.length ? `<h2 class="risk">What could beat us</h2><ul>${x.sel.c.map((t) => pt(`c:${t}`, esc(say(t)))).join('')}</ul>` : ''}
+      ${x.under && x.under.list.length ? `<h2>${x.under.title}</h2><ul>${x.under.list.map((u) => pt(`u:${u.num}`, `<b>#${esc(u.num)} ${esc(u.name)}</b> ${esc([u.ml, u.win ? `${u.win} to win` : ''].filter(Boolean).join(', '))}`, `<br>${esc([...u.pros.map(say), ...(u.con ? [`But: ${say(u.con)}`] : [])].join('. ') || u.why)}`)).join('')}</ul>` : ''}
       <h2>The bet${x.bets.length > 1 ? 's' : ''}</h2><ul>${x.bets.map((b) => pt(`b:${b.title}`, `<b>${esc(b.title)}</b> ${esc(b.text)}, ${esc(b.units)}`)).join('')}</ul>`)
       + (offP.length || offC.length || offS.length ? `<div class="off"><h2>Not on screen</h2>${offP.length || offC.length ? `<ul>${offP.map((t) => `<li>${esc(say(t))}</li>`).join('')}${offC.map((t) => `<li class="risk">${esc(say(t))}</li>`).join('')}</ul>` : ''}<p class="nums">${offS.map(num).join('')}</p></div>` : '');
   } else if (x.t === 'ticket') out = card('', esc(x.title), `${esc(x.track)}, ${esc(x.cost)}`, `${mine(x.notes)}<ul>${x.legs.map((l) => pt(`l:${l.n}`, `<b>Race ${l.n}</b> ${esc(l.text)}`)).join('')}</ul>`);
