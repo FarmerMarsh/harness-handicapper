@@ -3,7 +3,7 @@
 //   out: { key, n, kind, shape, o, amount, raw }   a race bet
 //        { key, multi, start, count, legs, amount, raw }   a double or Pick 3-6
 //        { key, n, err, raw }   something it couldn't read
-import { pgmFromText } from './parse.js?v=123';
+import { pgmFromText } from './parse.js?v=124';
 
 const KINDS = [
   ['atb', /\b(?:across(?:\s+the\s+board)?|atb|wps|w\/p\/s|win[\s,\/]+place[\s,\/&]+(?:and\s+)?show)\b/g], ['best', /\bbest(?:\s+bet)?\b/g],

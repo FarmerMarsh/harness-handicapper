@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=123';
+import { parseProgram, fixTimes, dateLabel, fmtTime, pgmLabel, pgmFromText, betNum } from './parse.js?v=124';
 // v61: program numbers on screen — coupled entries are stored as 101 (1A), 201 (1B) … and shown as "1A"
 const PL = (p) => (Number.isFinite(+p) ? pgmLabel(+p) : p);
 const pgmOrd = (p) => betNum(p) + (p >= 100 ? Math.floor(p / 100) / 100 : 0);   // 1, 1A, 2 … in program order
@@ -8,20 +8,20 @@ import {
   multiRaceBets, setHome, trackSizeOf, trackCodeOf, ML_BLEND, ML_SHARP, top3Odds, trackMins, buildMultiTicket, linearScore, underFlags, scoredWith, legsHit, legsText, TEMP,
   SIZE_MULT, SIZE_LABEL, GAIT_MULT, PLAYS_MULT, COLD_MULT, TRACK_INFO, GENERIC_POST, isCold, TREND_RAW,
   bestBetOfCard, bestExoticOfCard, countCombos, CAL_GAMMA, bigPools, racePools, isBigPool, KEY_AT, KEY_AT_EXOTIC, WIN_MAX, BASE_V, CAL,
-} from './engine.js?v=123';
-import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=123';
-import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=123';
-import { zip } from './kit.js?v=123';
-import { rawFacts } from './raw.js?v=123';
-import { readTyped } from './typed.js?v=123';
-import { matchResults, applyResults } from './fill.js?v=123';
-import { obsConnect, obsScenes } from './obs.js?v=123';
-import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=123';
-import { cardCalls } from './calls.js?v=123';
-import { pagesToPdf } from './pdf.js?v=123';
-import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=123';
-import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, cutSpots, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=123';
-import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=123';
+} from './engine.js?v=124';
+import { fitCardAdjust, CARD_MIN, CARD_GROUP_LABEL } from './learn.js?v=124';
+import { openRecording, recording, buildSlides, chosen, say, reasons, chaptersFrom, mmss } from './record.js?v=124';
+import { zip } from './kit.js?v=124';
+import { rawFacts } from './raw.js?v=124';
+import { readTyped } from './typed.js?v=124';
+import { matchResults, applyResults } from './fill.js?v=124';
+import { obsConnect, obsScenes } from './obs.js?v=124';
+import { thumbnail, shortCard, picksCard, endCard, png } from './thumb.js?v=124';
+import { cardCalls } from './calls.js?v=124';
+import { pagesToPdf } from './pdf.js?v=124';
+import { parseOtb, ticketReturn, winPrice, betKey } from './payouts.js?v=124';
+import { YT_QUICK, ytList, ytCount, makeBet, quickBet, sameBet, betName, betCost, betText, betWhere, betNeeds, cutSpots, newId, trackBase, interests, gradeTrack, betsFile, picksFile, betsCsv, picksCsv, calledAt, timeText, allBets, stampBets, mintIds, idBase, marksOf, mergeMarks, podOf, unitFor, units, uText, isAcross, risked, snapTop3, stageOf, counted, sum as sumBets, WHY as YT_WHY } from './youtube.js?v=124';
+import { pushToPool, pullPool, poolRowToLearnRow, poolKeyFor, normKey, ymd, firstRun, poolStatus as poolStatusRaw } from './sync.js?v=124';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -351,6 +351,11 @@ function addSaved(cur, inc) {
   if (inc.ytm || cur.ytm) st.ytm = ytmMerge(inc.ytm, cur.ytm);
   const three = (f) => (f || []).filter(Boolean).slice(0, 3).join('-'), clash = Object.keys(inc.results || {}).filter((n) => ran(inc.results[n]) && ran((cur.results || {})[n]) && three(inc.results[n]) !== three(cur.results[n])).map((n) => `${n}: here ${three(cur.results[n])}, file ${three(inc.results[n])}`);
   return { st: { ...st, ...ytExtras(inc, cur) }, added: fresh.length, clash };
+}
+// v124 (Dec 31): what an import brought in besides results. It used to say "nothing new" over a file that had just added his bets
+function newIn(cur, st) {
+  const c = cur || {}, ran = (n) => ((st.results || {})[n] || []).some(Boolean), keys = (o) => Object.keys(o || {}), ids = (x) => allBets(x).map(([, m]) => m.id), had = new Set(ids(c));
+  return { bets: ids(st).filter((i) => !had.has(i)).length, picks: keys(st.locks).filter((n) => !ran(n) && !(c.locks || {})[n]).length, pays: keys(st.payouts).filter((n) => !(c.payouts || {})[n]).length };
 }
 // v95: removed bets stay listed, and the bet numbers never go backwards
 const ytExtras = (a, b) => ({ ...(a.ytGone || b.ytGone ? { ytGone: ytmMerge(a.ytGone, b.ytGone) } : {}),
@@ -3635,14 +3640,14 @@ function unpaidHtml() {
     by.set(track, [...(by.get(track) || []), { date, ms: cardDate({ date }) || 0, t: no.length === ran.length ? `all ${no.length}` : `race${no.length === 1 ? '' : 's'} ${no.join(', ')}`, n: no.length }]);
   }
   const log = S._fill || [], waiting = [...allStates()].reduce((t, [, st]) => t + Object.entries(st.locks || {}).filter(([n, l]) => l && l.snap && !((st.results || {})[n] || []).some(Boolean)).length, 0);
-  if (!races && !log.length) return '';
+  if (!races && !log.length && !waiting) return '';
   const rows = [...by].sort((a, b) => b[1].reduce((t, x) => t + x.n, 0) - a[1].reduce((t, x) => t + x.n, 0));
-  return `<details class="panel unpaid" data-unpaid style="margin-top:12px" ${S._unpaid ? 'open' : ''}><summary><h3>Payouts still missing</h3><span class="note">${races} race${races === 1 ? '' : 's'} on ${cards} card${cards === 1 ? '' : 's'}</span></summary>
+  return `<details class="panel unpaid" data-unpaid style="margin-top:12px" ${S._unpaid ? 'open' : ''}><summary><h3>Payouts still missing</h3><span class="note">${races ? `${races} race${races === 1 ? '' : 's'} on ${cards} card${cards === 1 ? '' : 's'}` : `${waiting} saved pick${waiting === 1 ? '' : 's'} waiting for a result`}</span></summary>
     <p class="note">You don't need the old program. On OffTrackBetting open that track and day, select the whole page (Ctrl+A), copy it and paste it here. The site finds the right card by its date and finishes, adds the payouts, and is ready for the next one. Your saved picks and finishes stay as they are.</p>
     <textarea data-fill rows="3" spellcheck="false" aria-label="Paste an OffTrackBetting results page" placeholder="Paste an OffTrackBetting results page here"></textarea>
     ${log.length ? `<ul class="fillog" role="status">${log.map((x) => `<li class="${x.bad ? 'no' : ''}">${esc(x.t)}</li>`).join('')}</ul>` : ''}
     ${rows.length ? `<table class="rec"><thead><tr><th>Track</th><th>Cards, newest first</th></tr></thead><tbody>${rows.map(([track, xs]) => `<tr><td><b>${esc(track)}</b><br><span class="note">${xs.reduce((t, x) => t + x.n, 0)} races</span></td><td style="text-align:left;white-space:normal">${xs.sort((a, b) => b.ms - a.ms).map((x) => `${esc(x.date.replace(/^\w+, /, '').replace(/, \d{4}$/, ''))} <span class="muted">(${x.t})</span>`).join(', ')}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${waiting ? `<p class="note">${waiting} more race${waiting === 1 ? ' has' : 's have'} a saved pick but no result. The same paste grades ${waiting === 1 ? 'it' : 'those'} too.</p>` : ''}</details>`;
+    ${waiting ? `<p class="note">${waiting}${races ? ' more' : ''} race${waiting === 1 ? ' has' : 's have'} a saved pick but no result. The same paste grades ${waiting === 1 ? 'it' : 'those'} too.</p>` : ''}</details>`;
 }
 function fillFrom(text) {
   const say = (t, bad) => { S._fill = [{ t, bad }, ...(S._fill || [])].slice(0, 12); S._unpaid = true; render(); const el = $('[data-fill]'); if (el) el.focus(); };
@@ -4450,16 +4455,18 @@ document.addEventListener('change', async (e) => {
     try {
       const data = JSON.parse(await t.files[0].text());
       if (data.kind === 'marked-bets') { alert(ytLoad(data)); render(); return; }
-      const sum = { races: 0, cards: 0, clash: [] }, have = await rawAll();
+      const sum = { races: 0, cards: 0, bets: 0, picks: 0, pays: 0, clash: [] }, have = await rawAll();
       for (const [k, v] of Object.entries(data.cards || {})) {
         const cur = LS.get(stateKey(k), null), got = addSaved(cur, v.state || {}); LS.set(stateKey(k), got.st); if (v.raw && !have.has(k)) idbWrite(RAW_PREFIX + k, v.raw);
+        const more = newIn(cur, got.st); for (const f of ['bets', 'picks', 'pays']) sum[f] += more[f];
         sum.races += got.added; if (got.added && !cur) sum.cards++; for (const x of got.clash) sum.clash.push(`${k.split('|')[0]}, ${k.split('|')[1]}, race ${x}`);
       }
       if (data.tracks) { const cur = LS.get(TRACKS_KEY, {}); for (const [k, v] of Object.entries(data.tracks)) cur[k] = { ...v, ...(cur[k] || {}), cards: { ...(v.cards || {}), ...((cur[k] || {}).cards || {}) } }; LS.set(TRACKS_KEY, cur); }
       repairDates(); repairSizes();
       if (S.key) { S.st = { ...S.st, ...LS.get(stateKey(S.key), {}) }; rescoreAll(); }
       render(); schedulePool(300);
-      alert(`${sum.races ? `Added ${sum.races} graded race${sum.races === 1 ? '' : 's'}${sum.cards ? `, including ${sum.cards} card${sum.cards === 1 ? '' : 's'} this computer didn't have` : ''}.` : 'No new results in that file. Everything in it was already here.'}${sum.clash.length ? `\n\nDifferent finish in the file. This computer's was kept:\n${sum.clash.slice(0, 12).join('\n')}` : ''}`);
+      const ct = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`, got = [sum.races ? `${ct(sum.races, 'graded race')}${sum.cards ? `, including ${ct(sum.cards, 'card')} this computer didn't have` : ''}` : '', sum.bets ? `${ct(sum.bets, 'marked bet')}` : '', sum.picks ? `saved picks for ${ct(sum.picks, 'race')} not graded yet` : '', sum.pays ? `payouts for ${ct(sum.pays, 'race')}` : ''].filter(Boolean);
+      alert(`${got.length > 1 ? `Added:\n${got.map((x) => `- ${x}`).join('\n')}` : got.length ? `Added ${got[0]}.` : 'Nothing new in that file. Everything in it was already here.'}${sum.clash.length ? `\n\nDifferent finish in the file. This computer's was kept:\n${sum.clash.slice(0, 12).join('\n')}` : ''}`);
     } catch { alert("That file isn't a Harness Handicapper record."); }
   }
 });
